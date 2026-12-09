@@ -1,0 +1,14 @@
+/* Shared Voracle Material-inspired tokens. No external runtime. */
+:root{color-scheme:dark;--bg:#0d1119;--surface:#161b22;--line:#26363e;--text:#e6edf3;--muted:#9aabb5;--cyan:#00c9b0;--purple:#8064ef}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:none}
+button,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:44px}
+button{cursor:pointer}button:hover,select:hover{border-color:var(--cyan)}
+button.primary{background:var(--cyan);color:var(--bg);border-color:var(--cyan);font-weight:650}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+select{appearance:none;width:100%;padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%239aabb5' d='m7 10 5 5 5-5z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:24px}
+input[type=range]{accent-color:var(--cyan);width:100%;cursor:pointer}
+input[type=checkbox]{accent-color:var(--cyan)}
+.section-title{color:var(--cyan);font-size:12px;font-weight:650;letter-spacing:1px;text-transform:uppercase}

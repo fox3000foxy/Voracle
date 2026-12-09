@@ -4,80 +4,24 @@
 <meta charset="UTF-8">
 <meta name="viewport"
       content="width=device-width, initial-scale=1">
-<title>Voracle Studio 2.7</title>
+<title>Voracle Studio</title>
 
 <style>
-* { box-sizing: border-box; }
-body {
-    background: #101114;
-    color: #e8e8ed;
-    font: 15px system-ui, sans-serif;
-    margin: 0;
-    padding: 24px;
-}
-main {
-    max-width: 700px;
-    margin: 40px auto;
-}
-h1 { margin-bottom: 4px; }
-p { color: #9295a0; }
-.panel {
-    background: #1b1d23;
-    border: 1px solid #30323b;
-    border-radius: 12px;
-    padding: 20px;
-    margin: 16px 0;
-}
-label {
-    display: flex;
-    justify-content: space-between;
-    margin: 16px 0 8px;
-}
-input[type=range] {
-    width: 100%;
-    accent-color: #8b9dff;
-}
-button, select {
-    background: #303440;
-    color: white;
-    border: 1px solid #414655;
-    border-radius: 8px;
-    padding: 12px;
-}
-select { width: 100%; }
-button { cursor: pointer; }
-button.primary {
-    background: #5269da;
-    border-color: #5269da;
-}
-canvas {
-    width: 100%;
-    height: 90px;
-    background: #111217;
-    border-radius: 8px;
-}
-.stats {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    color: #a9aeba;
-}
-/* Voracle shared visual language — visual-only, preserves all controls and IDs. */
-:root{color-scheme:dark;--bg:#0b0f14;--surface:#131a22;--line:#273846;--text:#e6eef5;--muted:#91a6b5;--cyan:#00d4b3;--purple:#7c5cff}
-body{background:radial-gradient(ellipse at 50% -12%,#11363a 0,transparent 42%),var(--bg);color:var(--text);font-family:Inter,system-ui,sans-serif;padding:24px}
-main{max-width:980px;margin:24px auto}h1{font-size:34px;letter-spacing:-1.3px;margin:0 0 5px;color:var(--text)}main>p{color:var(--muted)}
-.panel{background:linear-gradient(145deg,#16232d,#111922);border:1px solid var(--line);border-radius:18px;padding:24px;margin:18px 0;box-shadow:0 12px 36px #00000020}
-label{color:#d5e5ee;font-size:13px;font-weight:550;align-items:center}input[type=range],input[type=checkbox]{accent-color:var(--cyan)}
-button,select{background:#1b2b36;color:var(--text);border:1px solid #34505e;border-radius:10px;padding:11px 14px;transition:border-color .15s,background .15s}button:hover,select:hover{border-color:var(--cyan)}button.primary{background:var(--cyan);border-color:var(--cyan);color:#06251f;font-weight:700}
-canvas{background:#081219;border:1px solid #203944;border-radius:12px;height:110px}.stats{color:var(--muted);flex-wrap:wrap;font-size:12px;line-height:1.7}
-#start,#stop,#record,#save{margin:4px 5px 8px 0}input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
-@media(max-width:650px){body{padding:12px}.panel{padding:17px}h1{font-size:28px}.stats{display:block}}
-
-.studio-header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:12px 0 24px}.studio-brand{display:flex;align-items:center;gap:17px}.studio-brand img{width:56px;height:64px;object-fit:contain;filter:drop-shadow(0 0 14px #00d4b344)}.studio-brand h1 span{font-weight:400;color:#a6b8c5}.studio-brand p{margin:3px 0 0;color:var(--muted);font-size:12px}.engine-label{border:1px solid var(--line);border-radius:999px;background:var(--surface);padding:10px 14px;color:#b9d1da;font-size:12px;white-space:nowrap}.engine-led{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--cyan);margin-right:8px}.studio-grid{display:grid;grid-template-columns:minmax(290px, .9fr) minmax(340px,1.3fr);gap:20px;align-items:start}.studio-grid .panel{margin:0 0 18px}.studio-settings,.studio-monitor{min-width:0}.studio-monitor canvas{height:132px}.studio-monitor .panel:nth-child(2){position:relative}.studio-monitor #start{min-width:140px}.studio-settings label:first-child{margin-top:0}
-@media(max-width:780px){.studio-grid{grid-template-columns:1fr}.studio-header{align-items:flex-start}.engine-label{display:none}}
-.voracle-devices{display:grid;gap:8px}.voracle-devices strong{color:var(--cyan);font-size:12px;letter-spacing:.04em;text-transform:uppercase}.voracle-devices label{margin:5px 0 0}.voracle-devices select{width:100%}.voracle-devices small{color:var(--muted)}
-.legacy-input-label,.legacy-input-select{display:none!important}
-.studio-header{margin-bottom:20px}.studio-brand{min-width:0}.studio-brand h1{line-height:1.15}.studio-grid{margin-top:0}
+/* Shared Voracle Material-inspired tokens. No external runtime. */
+:root{color-scheme:dark;--bg:#0d1119;--surface:#161b22;--line:#26363e;--text:#e6edf3;--muted:#9aabb5;--cyan:#00c9b0;--purple:#8064ef}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:none}
+button,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:44px}
+button{cursor:pointer}button:hover,select:hover{border-color:var(--cyan)}
+button.primary{background:var(--cyan);color:var(--bg);border-color:var(--cyan);font-weight:650}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+select{appearance:none;width:100%;padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%239aabb5' d='m7 10 5 5 5-5z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:24px}
+input[type=range]{accent-color:var(--cyan);width:100%;cursor:pointer}
+input[type=checkbox]{accent-color:var(--cyan)}
+.section-title{color:var(--cyan);font-size:12px;font-weight:650;letter-spacing:1px;text-transform:uppercase}
+body{margin:0;padding:24px;font-size:15px}main{max-width:980px;margin:24px auto}h1{font-size:32px;margin:0}p{color:var(--muted)}.panel{padding:22px;margin:0 0 18px}label{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:16px 0 8px;color:var(--text);font-size:14px}canvas{width:100%;height:132px;background:var(--bg);border-radius:12px}.stats{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;color:var(--muted);font-size:12px}.studio-header,.studio-brand{display:flex;align-items:center;gap:16px}.studio-header{justify-content:space-between;margin-bottom:24px}.studio-brand img{width:42px;height:42px}.studio-brand p{margin:4px 0;font-size:12px}.studio-brand h1 span{font-weight:400;color:var(--muted)}.engine-label{color:var(--cyan);font-size:12px}.studio-grid{display:grid;grid-template-columns:minmax(280px,1fr) minmax(320px,1.3fr);gap:20px;align-items:start}.studio-settings,.studio-monitor{min-width:0}.voracle-devices{display:grid;gap:8px}.voracle-devices strong{color:var(--cyan);text-transform:uppercase;font-size:12px}.voracle-devices small{color:var(--muted)}.legacy-input-label,.legacy-input-select{display:none!important}#start,#stop,#record,#save{margin:4px 4px 8px 0}#start{min-width:140px}input[type=checkbox]{appearance:none;width:44px;height:26px;border-radius:20px;background:#46525b;position:relative;cursor:pointer;flex-shrink:0}input[type=checkbox]:before{content:'';position:absolute;left:3px;top:3px;width:20px;height:20px;background:#c3cbd0;border-radius:50%}input[type=checkbox]:checked{background:#285b59}input[type=checkbox]:checked:before{left:21px;background:var(--cyan)}@media(max-width:780px){body{padding:14px}.studio-grid{grid-template-columns:1fr}.engine-label{display:none}.panel{padding:16px}}
 </style>
 <script src="/static/devices.js"></script>
 <script>
@@ -92,7 +36,7 @@ if (!useWasm) {
 </head>
 <body>
 <main>
-<div class="studio-header"><div class="studio-brand"><img src="/static/voracle-logo.svg" alt="Logo Voracle"><div><h1>Voracle <span>Studio</span></h1><p id="backendDescription">MeanVC2 · Vocos · WebAssembly</p></div></div><div class="engine-label"><span class="engine-led"></span>Traitement local · 48 kHz</div></div>
+<div class="studio-header"><div class="studio-brand"><svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#00c9b0" stroke-width="1.7" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></svg><div><h1>Voracle <span>Studio</span></h1><p id="backendDescription">MeanVC2 · Vocos · WebAssembly</p></div></div><div class="engine-label"><span class="engine-led"></span>Traitement local · 48 kHz</div></div>
 <div class="studio-grid"><div class="studio-settings">
 
 <div class="panel settings-panel">
