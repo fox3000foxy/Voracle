@@ -110,6 +110,10 @@ chrome.runtime.onMessage.addListener((message) => {
 	}
 });
 
+chrome.storage.onChanged.addListener((changes,area)=>{
+ if(area==="local"&&(changes.inputDevice||changes.outputDevice||changes.bufferMs))
+ chrome.storage.local.get({inputDevice:"",outputDevice:"",bufferMs:350}).then(settings=>chrome.runtime.sendMessage({destination:"offscreen",type:"monitorSettings",settings})).catch(()=>{});
+});
 let logChain = Promise.resolve();
 chrome.runtime.onMessage.addListener((message) => {
 	if (message.destination !== "diagnostics") return;
@@ -126,5 +130,5 @@ chrome.runtime.onMessage.addListener((message) => {
 
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(message.destination!=="monitor")return;
- (async()=>{await ensureOffscreen();syncSettings();const result=await chrome.runtime.sendMessage({destination:"offscreen",type:"monitor",enabled:message.enabled,external:!!owner});if(!result?.ok)throw Error(result?.error||"Monitoring failed");await chrome.storage.local.set({monitorEnabled:message.enabled});return {ok:true};})().then(reply,e=>reply({ok:false,error:String(e)}));return true;
+ (async()=>{await ensureOffscreen();syncSettings();const result=await chrome.runtime.sendMessage({destination:"offscreen",type:"monitor",enabled:message.enabled,external:!!owner,settings:await chrome.storage.local.get({inputDevice:"",outputDevice:"",bufferMs:350})});if(!result?.ok)throw Error(result?.error||"Monitoring failed");await chrome.storage.local.set({monitorEnabled:message.enabled});return {ok:true};})().then(reply,e=>reply({ok:false,error:String(e)}));return true;
 });
