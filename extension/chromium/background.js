@@ -5,7 +5,7 @@ async function ensureOffscreen() {
 	creating ??= chrome.offscreen
 		.createDocument({
 			url: "offscreen.html",
-			reasons: ["WORKERS"],
+			reasons: ["WORKERS","USER_MEDIA","AUDIO_PLAYBACK"],
 			justification:
 				"Keep one shared Voracle WASM inference worker for active virtual microphones.",
 		})
@@ -53,6 +53,7 @@ chrome.runtime.onConnect.addListener((port) => {
 			if (!owner) owner = id;
 			try {
 				await ensureOffscreen();
+                chrome.runtime.sendMessage({destination:"offscreen",type:"monitorOwner",external:true}).catch(()=>{});
                 syncSettings();
 				// The service worker may have restarted while the offscreen worker stayed alive.
 				chrome.runtime
@@ -84,6 +85,7 @@ chrome.runtime.onConnect.addListener((port) => {
 			owner = clients.keys().next().value ?? null;
 			if (owner) clients.get(owner)?.postMessage({ type: "role", owner: true });
 		}
+		if (!clients.size) chrome.runtime.sendMessage({destination:"offscreen",type:"monitorOwner",external:false}).catch(()=>{});
 		if (!clients.size)
 			chrome.runtime
 				.sendMessage({ destination: "offscreen", type: "reset" })
@@ -120,4 +122,9 @@ chrome.runtime.onMessage.addListener((message) => {
 			await chrome.storage.local.set({ debugLog: debugLog.slice(-100) });
 		})
 		.catch(() => {});
+});
+
+chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+ if(message.destination!=="monitor")return;
+ (async()=>{await ensureOffscreen();syncSettings();const result=await chrome.runtime.sendMessage({destination:"offscreen",type:"monitor",enabled:message.enabled,external:!!owner});if(!result?.ok)throw Error(result?.error||"Monitoring failed");await chrome.storage.local.set({monitorEnabled:message.enabled});return {ok:true};})().then(reply,e=>reply({ok:false,error:String(e)}));return true;
 });

@@ -31,6 +31,7 @@ let maxOutputPacket = 0;
 let lastReport = performance.now();
 worker.onmessage = ({ data }) => {
 	if (data instanceof ArrayBuffer) {
+        monitorAudio(data);
 		outputSamples += data.byteLength / 4;
 		outputPackets++;
         maxOutputPacket = Math.max(maxOutputPacket, data.byteLength / 4);
@@ -99,3 +100,40 @@ chrome.runtime.onMessage.addListener((message) => {
         worker.postMessage({ ...audioSettings, target: selectedVoice, rnnoise: rnnoiseEnabled, rnnoisePost: rnnoisePostEnabled });
     }
 });
+
+let monitorContext,monitorStream,monitorNode,monitorSource,monitorExternal=false,monitorOn=false,monitorNext=0,monitorGeneration=0;
+const scheduled=new Set();
+function stopCapture(){monitorNode?.disconnect();monitorSource?.disconnect();monitorStream?.getTracks().forEach(t=>t.stop());monitorNode=monitorSource=monitorStream=null;}
+async function configureMonitor(){
+ const generation=++monitorGeneration;
+ stopCapture();
+ if(!monitorOn){for(const source of scheduled)try{source.stop();}catch{};scheduled.clear();await monitorContext?.close();monitorContext=null;monitorNext=0;return;}
+ const settings=await chrome.storage.local.get({inputDevice:"",outputDevice:"",bufferMs:350});
+ if(!monitorContext){monitorContext=new AudioContext({sampleRate:48000});await monitorContext.resume();}
+ if(monitorContext.setSinkId)await monitorContext.setSinkId(settings.outputDevice||"");
+ else if(settings.outputDevice)throw Error("Audio output selection unsupported");
+ if(monitorExternal)return;
+ const stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:settings.inputDevice?{exact:settings.inputDevice}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+ if(generation!==monitorGeneration){stream.getTracks().forEach(t=>t.stop());return;}
+ monitorStream=stream;monitorSource=monitorContext.createMediaStreamSource(stream);
+ await monitorContext.audioWorklet.addModule(chrome.runtime.getURL("monitor-capture.js"));
+ if(generation!==monitorGeneration)return;
+ monitorNode=new AudioWorkletNode(monitorContext,"monitor-capture");
+ monitorNode.port.onmessage=({data})=>{if(ready&&monitorOn&&!monitorExternal)worker.postMessage(data,[data]);};
+ const mute=monitorContext.createGain();mute.gain.value=0;monitorSource.connect(monitorNode).connect(mute).connect(monitorContext.destination);
+}
+function monitorAudio(data){
+ if(!monitorOn||!monitorContext)return;
+ const ctx=monitorContext, samples=new Float32Array(data);
+ if(!samples.length)return;
+ if(monitorNext<ctx.currentTime)monitorNext=ctx.currentTime+0.35;
+ if(monitorNext>ctx.currentTime+0.8)return;
+ const buffer=ctx.createBuffer(1,samples.length,48000);buffer.copyToChannel(samples,0);
+ const source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);scheduled.add(source);source.onended=()=>scheduled.delete(source);source.start(monitorNext);monitorNext+=buffer.duration;
+}
+chrome.runtime.onMessage.addListener((message,sender,reply)=>{
+ if(message.destination!=="offscreen")return;
+ if(message.type==="monitor"){monitorOn=message.enabled;monitorExternal=message.external;configureMonitor().then(()=>reply({ok:true}),async e=>{monitorOn=false;await configureMonitor().catch(()=>{});reply({ok:false,error:String(e)});});return true;}
+ if(message.type==="monitorOwner"){monitorExternal=message.external;if(monitorOn)configureMonitor().catch(e=>diagnostic("monitor-error",{error:String(e)}));}
+});
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&monitorOn&&(changes.inputDevice||changes.outputDevice))configureMonitor().catch(e=>diagnostic("monitor-error",{error:String(e)}));});

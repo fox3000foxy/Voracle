@@ -24,3 +24,20 @@ document.getElementById("settingsBack").onclick=()=>{document.getElementById("se
 const rate=document.getElementById("outputRate");
 chrome.storage.local.get({outputRate:48000}).then(v=>{rate.value=v.outputRate;});
 rate.onchange=()=>chrome.storage.local.set({outputRate:Number(rate.value)});
+
+const monitor=document.getElementById("monitor"), status=document.getElementById("monitorStatus");
+async function devices(){
+ const list=await navigator.mediaDevices.enumerateDevices();
+ const saved=await chrome.storage.local.get({inputDevice:"",outputDevice:""});
+ for(const [id,kind] of [["inputDevice","audioinput"],["outputDevice","audiooutput"]]){
+  const el=document.getElementById(id);
+  el.replaceChildren(new Option("Par défaut",""),...list.filter(d=>d.kind===kind&&d.deviceId&&d.deviceId!=="default").map((d,i)=>new Option(d.label||kind+" "+(i+1),d.deviceId)));
+  el.value=saved[id];if(el.selectedIndex<0)el.selectedIndex=0;
+  el.onchange=()=>chrome.storage.local.set({[id]:el.value});
+ }
+}
+document.getElementById("devices").onclick=async()=>{try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop());await devices();}catch(e){status.textContent=e.message;}};
+devices().catch(e=>status.textContent=e.message);
+function renderMonitor(on){monitor.setAttribute("aria-pressed",String(on));monitor.textContent=on?"Arrêter le monitoring":"Activer le monitoring";}
+chrome.storage.local.get({monitorEnabled:false}).then(v=>renderMonitor(v.monitorEnabled));
+monitor.onclick=async()=>{try{const on=monitor.getAttribute("aria-pressed")!=="true";if(on){const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop());}const result=await chrome.runtime.sendMessage({destination:"monitor",enabled:on});if(!result?.ok)throw Error(result?.error||"Monitoring indisponible");renderMonitor(on);status.textContent="";}catch(e){status.textContent=e.message;}};
