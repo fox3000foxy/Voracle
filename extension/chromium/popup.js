@@ -36,8 +36,15 @@ async function devices(){
   el.onchange=()=>chrome.storage.local.set({[id]:el.value});
  }
 }
-document.getElementById("devices").onclick=async()=>{try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop());await devices();}catch(e){status.textContent=e.message;}};
+async function requestMicrophone(action){
+ const permission=await navigator.permissions.query({name:"microphone"});
+ if(permission.state==="granted")return true;
+ await chrome.tabs.create({url:chrome.runtime.getURL("permission.html?action="+action)});
+ return false;
+}
+document.getElementById("devices").onclick=async()=>{try{if(await requestMicrophone("devices"))await devices();}catch(e){status.textContent=e.message;}};
+
 devices().catch(e=>status.textContent=e.message);
 function renderMonitor(on){monitor.setAttribute("aria-pressed",String(on));monitor.textContent=on?"Arrêter le monitoring":"Activer le monitoring";}
 chrome.storage.local.get({monitorEnabled:false}).then(v=>renderMonitor(v.monitorEnabled));
-monitor.onclick=async()=>{try{const on=monitor.getAttribute("aria-pressed")!=="true";if(on){const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop());}const result=await chrome.runtime.sendMessage({destination:"monitor",enabled:on});if(!result?.ok)throw Error(result?.error||"Monitoring indisponible");renderMonitor(on);status.textContent="";}catch(e){status.textContent=e.message;}};
+monitor.onclick=async()=>{try{const on=monitor.getAttribute("aria-pressed")!=="true";if(on&&!(await requestMicrophone("monitor")))return;const result=await chrome.runtime.sendMessage({destination:"monitor",enabled:on});if(!result?.ok)throw Error(result?.error||"Monitoring indisponible");renderMonitor(on);status.textContent="";}catch(e){status.textContent=e.message;}};
