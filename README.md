@@ -21,7 +21,7 @@ The first use downloads approximately 176 MiB of models from GitHub. Subsequent 
 
 ## Android
 
-1. Download **voracle-android.apk** from the [application release](https://github.com/fox3000foxy/Voracle/releases/tag/v1.0.0).
+1. Download **voracle-android.apk** from the [application release](https://github.com/fox3000foxy/Voracle/releases/tag/v1.0.1).
 2. Open the APK and allow installation from the downloading app if Android asks.
 3. Launch Voracle, grant microphone and notification permissions, and select a voice.
 4. Start conversion and enable monitoring if desired. Use headphones to avoid feedback.
