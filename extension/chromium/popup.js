@@ -27,3 +27,15 @@ fetch(chrome.runtime.getURL("wasm/assets/voices.json")).then(r=>r.json()).then(a
  voiceSelector.value=selectedVoice;
  voiceSelector.onchange=()=>chrome.storage.local.set({selectedVoice:voiceSelector.value});
 });
+
+const defaults = {inputGain:100,volume:80,preStrength:100,postStrength:70,steps:2};
+chrome.storage.local.get(defaults).then(values=>{
+ for(const key of Object.keys(defaults)){
+  const input=document.getElementById(key), output=document.getElementById(key+"Value");
+  const render=()=>{output.textContent=input.value+(key==="steps"?"":"%");};
+  input.value=values[key];render();
+  input.oninput=render;input.onchange=()=>chrome.storage.local.set({[key]:Number(input.value)});
+ }
+});
+document.getElementById("settingsOpen").onclick=()=>{document.getElementById("controls").hidden=true;document.getElementById("settings").hidden=false;};
+document.getElementById("settingsBack").onclick=()=>{document.getElementById("settings").hidden=true;document.getElementById("controls").hidden=false;};

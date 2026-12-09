@@ -21,6 +21,7 @@ const worker = new Worker(chrome.runtime.getURL("wasm/wasm-worker.mjs"), {
 	type: "module",
 });
 let ready = false;
+let audioSettings={inputGain:100,volume:80,preStrength:100,postStrength:70,steps:2};
 let selectedVoice = "skye";
 let rnnoiseEnabled = false;
 let rnnoisePostEnabled = true;
@@ -47,7 +48,7 @@ worker.onmessage = ({ data }) => {
 	if (data?.ready) {
 		ready = true;
         diagnostic("ready-forward-attempt");
-		worker.postMessage({ vc: true, steps: 2, target: selectedVoice, rnnoise: rnnoiseEnabled, rnnoisePost: rnnoisePostEnabled });
+		worker.postMessage({ vc: true, ...audioSettings, target: selectedVoice, rnnoise: rnnoiseEnabled, rnnoisePost: rnnoisePostEnabled });
 	}
 	chrome.runtime
 		.sendMessage({
@@ -89,11 +90,12 @@ chrome.runtime.onMessage.addListener((message) => {
 				payload: { type: "status", ready: true },
 			})
 			.catch(() => {});
-	if (message.type === "reset") worker.postMessage({ vc: true, steps: 2, target: selectedVoice, rnnoise: rnnoiseEnabled, rnnoisePost: rnnoisePostEnabled });
+	if (message.type === "reset") worker.postMessage({ vc: true, ...audioSettings, target: selectedVoice, rnnoise: rnnoiseEnabled, rnnoisePost: rnnoisePostEnabled });
     if (message.type === "settings") {
         selectedVoice = message.target || selectedVoice;
         rnnoiseEnabled = message.rnnoise === true;
         rnnoisePostEnabled = message.rnnoisePost !== false;
-        worker.postMessage({ target: selectedVoice, rnnoise: rnnoiseEnabled, rnnoisePost: rnnoisePostEnabled });
+        for(const k of Object.keys(audioSettings)) if(message[k]!==undefined) audioSettings[k]=message[k];
+        worker.postMessage({ ...audioSettings, target: selectedVoice, rnnoise: rnnoiseEnabled, rnnoisePost: rnnoisePostEnabled });
     }
 });

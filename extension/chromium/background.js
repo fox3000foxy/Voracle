@@ -29,14 +29,17 @@ let selectedVoice = "skye";
 let rnnoiseEnabled = false;
 let rnnoisePostEnabled = true;
 chrome.storage.local.get({rnnoise:false,rnnoisePost:true,selectedVoice:"skye"}).then(({rnnoise,rnnoisePost,selectedVoice:voice}) => {selectedVoice=voice;rnnoiseEnabled=rnnoise===true;rnnoisePostEnabled=rnnoisePost!==false;}).catch(()=>{});
+let audioSettings={inputGain:100,volume:80,preStrength:100,postStrength:70,steps:2};
+chrome.storage.local.get(audioSettings).then(v=>{audioSettings=v;syncSettings();});
 function syncSettings() {
-    chrome.runtime.sendMessage({destination:"offscreen",type:"settings",target:selectedVoice,rnnoise:rnnoiseEnabled,rnnoisePost:rnnoisePostEnabled}).catch(()=>{});
+    chrome.runtime.sendMessage({destination:"offscreen",type:"settings",...audioSettings,target:selectedVoice,rnnoise:rnnoiseEnabled,rnnoisePost:rnnoisePostEnabled}).catch(()=>{});
 }
 chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || (!changes.rnnoise && !changes.rnnoisePost && !changes.selectedVoice)) return;
+    if (area !== "local" || (!changes.rnnoise && !changes.rnnoisePost && !changes.selectedVoice && !Object.keys(audioSettings).some(k=>changes[k]))) return;
     if(changes.selectedVoice) selectedVoice=changes.selectedVoice.newValue;
     if(changes.rnnoise) rnnoiseEnabled = changes.rnnoise.newValue === true;
     if(changes.rnnoisePost) rnnoisePostEnabled = changes.rnnoisePost.newValue !== false;
+    for(const k of Object.keys(audioSettings)) if(changes[k]) audioSettings[k]=changes[k].newValue;
     syncSettings();
 });
 chrome.runtime.onConnect.addListener((port) => {

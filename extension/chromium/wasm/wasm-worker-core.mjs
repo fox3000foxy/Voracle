@@ -7,7 +7,7 @@ let engine;
 let catalog;
 let denoiser;
 let postDenoiser;
-let options = { vc: true, steps: 2, rnnoise: false, rnnoisePost: true };
+let options = { vc: true, steps: 2, rnnoise: false, rnnoisePost: true, inputGain:100, volume:80, preStrength:100, postStrength:70 };
 let first = null;
 let started = 0;
 let packets = 0;
@@ -57,12 +57,15 @@ self.onmessage = ({ data }) => {
 			const start = performance.now();
 			if (!started) started = start;
 			const input = new Float32Array(data);
+            for(let i=0;i<input.length;i++) input[i]=Math.max(-1,Math.min(1,input[i]*options.inputGain/100));
             inputSamples += input.length;
-            const cleaned = options.rnnoise ? denoiser.process(input) : input;
+            const blend=(dry,wet,strength)=>{if(dry.length!==wet.length)return wet; const a=strength/100;return wet.map((v,i)=>v*a+dry[i]*(1-a));};
+            const cleaned = options.rnnoise ? blend(input,denoiser.process(input.slice()),options.preStrength) : input;
 			const converted = options.vc
 				? await engine.process(cleaned, options.steps)
 				: input;
-			const output = options.rnnoisePost ? postDenoiser.process(converted) : converted;
+			const output = options.rnnoisePost ? blend(converted,postDenoiser.process(converted.slice()),options.postStrength) : converted;
+            for(let i=0;i<output.length;i++) output[i]=Math.max(-1,Math.min(1,output[i]*options.volume/100));
             if (output.length) {
 				if (!output.every(Number.isFinite))
 					throw new Error("WASM produced non-finite audio");
