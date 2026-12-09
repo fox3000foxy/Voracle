@@ -21,20 +21,11 @@ refresh();
 
 
 const voiceSelector = document.querySelector("#voice");
-async function loadVoices(){
- try {
-  const response=await fetch(chrome.runtime.getURL("wasm/assets/voices.json"));
-  if(!response.ok) throw new Error("Voice catalog HTTP "+response.status);
-  const catalog=await response.json();
-  if(!Array.isArray(catalog.voices)||!catalog.voices.length) throw new Error("Empty voice catalog");
-  voiceSelector.replaceChildren(...catalog.voices.map(v=>new Option(v.name,v.id)));
-  const {selectedVoice}=await chrome.storage.local.get({selectedVoice:"skye"});
-  voiceSelector.value=selectedVoice;
-  if(!voiceSelector.value) voiceSelector.selectedIndex=0;
- } catch(error){console.error("Voice catalog",error);}
-}
+// The packaged selector is generated from the same public voice catalog.
+chrome.storage.local.get({selectedVoice:"skye"}).then(({selectedVoice})=>{
+ if(Array.from(voiceSelector.options).some(option=>option.value===selectedVoice)) voiceSelector.value=selectedVoice;
+});
 voiceSelector.onchange=()=>chrome.storage.local.set({selectedVoice:voiceSelector.value});
-loadVoices();
 
 const defaults = {inputGain:100,volume:80,preStrength:100,postStrength:70,steps:2};
 chrome.storage.local.get(defaults).then(values=>{
