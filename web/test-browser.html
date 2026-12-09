@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><pre id="result">pending</pre><script type="module">
+import * as ort from './runtime/ort.wasm.min.mjs';
+import {createEngine} from './wasm-engine.mjs';
+import {loadAsset,loadCatalog} from './model-assets.mjs';
+try {
+ const engine=await createEngine(ort,loadAsset,'skye',await loadCatalog());
+ let samples=0;
+ for(let i=0;i<100;i++){const out=await engine.process(new Float32Array(960),2);if(!out.every(Number.isFinite))throw Error('nonfinite');samples+=out.length;}
+ await engine.close();
+ document.querySelector('#result').textContent=JSON.stringify({ok:samples>0,samples});
+} catch(e){document.querySelector('#result').textContent='FAIL '+e.stack;}
+</script>

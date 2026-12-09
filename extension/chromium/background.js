@@ -1,0 +1,120 @@
+// MV3 coordinator. A single offscreen document owns the WASM runtime.
+let creating;
+async function ensureOffscreen() {
+	if (await chrome.offscreen.hasDocument()) return;
+	creating ??= chrome.offscreen
+		.createDocument({
+			url: "offscreen.html",
+			reasons: ["WORKERS"],
+			justification:
+				"Keep one shared Voracle WASM inference worker for active virtual microphones.",
+		})
+		.finally(() => {
+			creating = null;
+		});
+	await creating;
+}
+// Do not initialize WASM at browser startup. The first virtual microphone
+// subscription triggers ensureOffscreen(), and subsequent clients share it.
+const clients = new Map();
+const debug = (phase, detail = {}) =>
+	chrome.storage.local.get({ coordinatorLog: [] }, ({ coordinatorLog }) => {
+		coordinatorLog.push({ time: Date.now(), phase, ...detail });
+		chrome.storage.local.set({ coordinatorLog: coordinatorLog.slice(-60) });
+	});
+let owner = null;
+let engineReady = false;
+const waiters = new Set();
+let selectedVoice = "skye";
+let rnnoiseEnabled = false;
+let rnnoisePostEnabled = true;
+chrome.storage.local.get({rnnoise:false,rnnoisePost:true,selectedVoice:"skye"}).then(({rnnoise,rnnoisePost,selectedVoice:voice}) => {selectedVoice=voice;rnnoiseEnabled=rnnoise===true;rnnoisePostEnabled=rnnoisePost!==false;}).catch(()=>{});
+function syncSettings() {
+    chrome.runtime.sendMessage({destination:"offscreen",type:"settings",target:selectedVoice,rnnoise:rnnoiseEnabled,rnnoisePost:rnnoisePostEnabled}).catch(()=>{});
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || (!changes.rnnoise && !changes.rnnoisePost && !changes.selectedVoice)) return;
+    if(changes.selectedVoice) selectedVoice=changes.selectedVoice.newValue;
+    if(changes.rnnoise) rnnoiseEnabled = changes.rnnoise.newValue === true;
+    if(changes.rnnoisePost) rnnoisePostEnabled = changes.rnnoisePost.newValue !== false;
+    syncSettings();
+});
+chrome.runtime.onConnect.addListener((port) => {
+	if (port.name !== "voracle-audio") return;
+	const id = `${port.sender?.tab?.id ?? "tab"}:${port.sender?.frameId ?? 0}:${Math.random()}`;
+	clients.set(id, port);
+	debug("connect", { id });
+	port.onMessage.addListener(async (message) => {
+		if (message.type === "subscribe") {
+			debug("subscribe", { id });
+			if (!owner) owner = id;
+			try {
+				await ensureOffscreen();
+                syncSettings();
+				// The service worker may have restarted while the offscreen worker stayed alive.
+				chrome.runtime
+					.sendMessage({ destination: "offscreen", type: "probe" })
+					.catch(() => {});
+				if (engineReady)
+					port.postMessage({ type: "role", owner: owner === id });
+				else waiters.add(id);
+				debug("subscribed", { id, engineReady });
+			} catch (error) {
+				debug("offscreen-error", { error: String(error) });
+				port.postMessage({ type: "error", error: String(error) });
+			}
+		} else if (message.type === "capture" && owner === id) {
+			chrome.runtime
+				.sendMessage({
+					destination: "offscreen",
+					type: "capture",
+					samples: message.samples,
+				})
+				.catch(() => {});
+		}
+	});
+	port.onDisconnect.addListener(() => {
+		debug("disconnect", { id, lastError: chrome.runtime.lastError?.message });
+		clients.delete(id);
+		waiters.delete(id);
+		if (owner === id) {
+			owner = clients.keys().next().value ?? null;
+			if (owner) clients.get(owner)?.postMessage({ type: "role", owner: true });
+		}
+		if (!clients.size)
+			chrome.runtime
+				.sendMessage({ destination: "offscreen", type: "reset" })
+				.catch(() => {});
+	});
+});
+chrome.runtime.onMessage.addListener((message) => {
+	if (message.destination !== "clients") return;
+    if (message.payload?.ready) debug("ready-received", {clients: clients.size, waiters: waiters.size});
+	if (message.payload?.type === "status" && message.payload.ready) {
+		engineReady = true;
+        syncSettings();
+		debug("engine-ready", { waiters: waiters.size, clients: clients.size });
+		for (const id of waiters)
+			clients.get(id)?.postMessage({ type: "role", owner: owner === id });
+		waiters.clear();
+	}
+	for (const port of clients.values()) {
+		try {
+			port.postMessage(message.payload);
+		} catch {}
+	}
+});
+
+let logChain = Promise.resolve();
+chrome.runtime.onMessage.addListener((message) => {
+	if (message.destination !== "diagnostics") return;
+	logChain = logChain
+		.then(async () => {
+			const { debugLog = [] } = await chrome.storage.local.get({
+				debugLog: [],
+			});
+			debugLog.push(message.entry);
+			await chrome.storage.local.set({ debugLog: debugLog.slice(-100) });
+		})
+		.catch(() => {});
+});

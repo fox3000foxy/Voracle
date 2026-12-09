@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "models": {
+    "asr": {
+      "asset": "models_int8/asr.onnx",
+      "size": 75781489,
+      "sha256": "27b03b3c64ef89d7d0b60e686b62f84ee5ef4f9ca943d1fab6def306721e33d9"
+    },
+    "dit": {
+      "asset": "models_int8/dit.onnx",
+      "size": 53572968,
+      "sha256": "6e56208ad1de532ffac9c0fc622049049908096dabb1b9816e9ded45a505dce3"
+    },
+    "fbank": {
+      "asset": "models_int8/fbank.onnx",
+      "size": 908339,
+      "sha256": "ecbe193170abe98a8c0ba9299e8fe21b418145aca924e351c667b9257c3e28c8"
+    },
+    "gtm": {
+      "asset": "models_int8/gtm.onnx",
+      "size": 17441893,
+      "sha256": "f03ff1e9da3c373445f7518fa36fc99980fe4326447235fa89ea1923f57ee224"
+    },
+    "vocos": {
+      "asset": "models_int8/vocos.onnx",
+      "size": 36489112,
+      "sha256": "f5f08602215204d1da27df5f74939084f0a9f7709fa1a1c976e330fa0391c95d"
+    }
+  },
+  "voices": [
+    {
+      "id": "skye",
+      "name": "Skye",
+      "engine": "meanvc2",
+      "embedding": {
+        "asset": "voices/skye.f32",
+        "size": 1024,
+        "sha256": "3542dfa239d636b47fab72588c73f705007eb4b556d9a2ff58b7508440b9e4ad"
+      },
+      "vocoder": {
+        "type": "vocos",
+        "asset": "models_int8/vocos.onnx",
+        "sample_rate": 16000
+      }
+    },
+    {
+      "id": "sebastien",
+      "name": "Sebastien",
+      "engine": "meanvc2",
+      "embedding": {
+        "asset": "voices/sebastien.f32",
+        "size": 1024,
+        "sha256": "6ae6f8c21c9426bf9c407017e7e2345d3789b4e1d67add40dda0522512b0f044"
+      },
+      "vocoder": {
+        "type": "vocos",
+        "asset": "models_int8/vocos.onnx",
+        "sample_rate": 16000
+      }
+    },
+    {
+      "id": "axel",
+      "name": "Axel",
+      "engine": "meanvc2",
+      "embedding": {
+        "asset": "voices/axel.f32",
+        "size": 1024,
+        "sha256": "be09c53c489fd6ee6bfe0cfb8c5b6e6b23459110dd52a2b389343eeb791c7014"
+      },
+      "vocoder": {
+        "type": "vocos",
+        "asset": "models_int8/vocos.onnx",
+        "sample_rate": 16000
+      }
+    },
+    {
+      "id": "harper",
+      "name": "Harper",
+      "engine": "meanvc2",
+      "embedding": {
+        "asset": "voices/harper.f32",
+        "size": 1024,
+        "sha256": "59ab78fd0bfe2e1f7e93cd569bb426739b9c4ea3c796df6ae856d046fd555ec4"
+      },
+      "vocoder": {
+        "type": "vocos",
+        "asset": "models_int8/vocos.onnx",
+        "sample_rate": 16000
+      }
+    },
+    {
+      "id": "quinn",
+      "name": "Quinn",
+      "engine": "meanvc2",
+      "embedding": {
+        "asset": "voices/quinn.f32",
+        "size": 1024,
+        "sha256": "93f90df4aebaa9390e728a5c51c2d4b89b5cc3c0e954780e4a1f7a7aa75b7050"
+      },
+      "vocoder": {
+        "type": "vocos",
+        "asset": "models_int8/vocos.onnx",
+        "sample_rate": 16000
+      }
+    },
+    {
+      "id": "justus",
+      "name": "Justus",
+      "engine": "meanvc2",
+      "embedding": {
+        "asset": "voices/justus.f32",
+        "size": 1024,
+        "sha256": "74a70c9539b2a199339bcb2e0cbc8b9f0547ef46985fe62acfc3ee3ad3f8d466"
+      },
+      "vocoder": {
+        "type": "vocos",
+        "asset": "models_int8/vocos.onnx",
+        "sample_rate": 16000
+      }
+    },
+    {
+      "id": "solara",
+      "name": "Solara",
+      "engine": "meanvc2",
+      "embedding": {
+        "asset": "voices/solara.f32",
+        "size": 1024,
+        "sha256": "c4cb9f792f600f9176f079e4acad44fce7eba629f29997f2802075c0a9fac3b5"
+      },
+      "vocoder": {
+        "type": "vocos",
+        "asset": "models_int8/vocos.onnx",
+        "sample_rate": 16000
+      }
+    }
+  ]
+}
