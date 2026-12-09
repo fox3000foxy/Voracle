@@ -10,6 +10,7 @@
 	);
 	let enabled = true;
 	let workletUrl = null;
+ let bufferMs=350, outputRate=48000;
 	let sessionCounter = 0;
 	const active = new Set();
 	const pending = new Set();
@@ -21,6 +22,8 @@
 		)
 			return;
 		enabled = event.data.enabled === true;
+ bufferMs=Math.max(40,Math.min(350,Number(event.data.bufferMs)||350));
+ outputRate=[8000,16000,22050,24000,32000,44100,48000].includes(event.data.outputRate)?event.data.outputRate:48000;
 		if (
 			typeof event.data.workletUrl === "string" &&
 			event.data.workletUrl.startsWith("chrome-extension://")
@@ -102,6 +105,7 @@
 				numberOfInputs: 1,
 				numberOfOutputs: 1,
 				outputChannelCount: [1],
+ processorOptions:{bufferMs,outputRate},
 			});
 			destination = context.createMediaStreamDestination();
 			source.connect(processor).connect(destination);

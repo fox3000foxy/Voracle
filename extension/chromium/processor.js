@@ -1,6 +1,6 @@
 // Real-time PCM FIFO with fixed prebuffer and underrun diagnostics.
 class VoracleProcessor extends AudioWorkletProcessor {
-	constructor() {
+	constructor(options) {
 		super();
 		this.ring = new Float32Array(96000);
 		this.read = 0;
@@ -11,8 +11,11 @@ class VoracleProcessor extends AudioWorkletProcessor {
 		this.playing = false;
 		this.fade = 0;
 		this.last = 0;
-		this.prebuffer = 7680;
-		this.gapStartFrame = -1;
+		this.prebuffer = Math.round(sampleRate * Math.max(40,Math.min(350,options.processorOptions?.bufferMs || 350))/1000);
+		this.outputRate=options.processorOptions?.outputRate || 48000;
+ this.filterState=0;
+ this.filterState2=0;
+ this.gapStartFrame = -1;
 		this.gapSamples = 0;
 		this.maxGapSamples = 0;
 		this.gapEvents = 0;
@@ -37,7 +40,7 @@ class VoracleProcessor extends AudioWorkletProcessor {
 				this.read = this.write = this.count = 0;
 				this.playing = false;
 				this.gapStartFrame = -1;
-				this.prebuffer = 7680;
+
 				// Fade out from the last audible sample instead of clicking to zero.
 				this.fade = Math.min(this.fade, 1);
 				return;
@@ -127,7 +130,9 @@ class VoracleProcessor extends AudioWorkletProcessor {
 				this.count--;
                 this.played++;
 				this.fade = Math.min(1, this.fade + 1 / 240);
-				output[i] = sample * this.fade;
+				let value=sample;
+ if(this.outputRate<sampleRate){const a=1-Math.exp(-2*Math.PI*this.outputRate*0.45/sampleRate);this.filterState+=a*(value-this.filterState);this.filterState2+=a*(this.filterState-this.filterState2);value=this.filterState2;}
+ output[i] = value * this.fade;
 				this.last = sample;
 			}
 		}

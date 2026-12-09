@@ -1,11 +1,12 @@
 // The virtual device is always advertised. The engine is started only when
 // a page explicitly requests the Voracle device through getUserMedia().
-const publish = () => window.postMessage({
+const publish = async () => { const {bufferMs,outputRate}=await chrome.storage.local.get({bufferMs:350,outputRate:48000}); window.postMessage({
     source: "voracle-extension",
     type: "settings",
-    enabled: true,
+    enabled: true, bufferMs, outputRate,
     workletUrl: chrome.runtime.getURL("processor.js"),
-}, "*");
+}, "*"); };
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&(changes.bufferMs||changes.outputRate))publish();});
 window.addEventListener("message", (event) => {
 	if (
 		event.source === window &&
