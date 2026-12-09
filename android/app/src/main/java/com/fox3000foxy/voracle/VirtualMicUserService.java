@@ -168,7 +168,7 @@ public final class VirtualMicUserService extends IVirtualMicRoute.Stub {
         // Exclude Voracle itself: its physical AudioRecord must never be routed
         // to the injected virtual microphone (feedback / silence loop).
         int ownUid = app.getPackageManager().getApplicationInfo(
-                "com.fox3000foxy.voracle", 0).uid;
+                BuildConfig.APPLICATION_ID, 0).uid;
         ruleBuilder.getMethod("excludeMixRule", int.class, Object.class).invoke(rules,
                 rule.getField("RULE_MATCH_UID").getInt(null), ownUid);
         Object builtRules = ruleBuilder.getMethod("build").invoke(rules);
