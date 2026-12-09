@@ -48,3 +48,20 @@ devices().catch(e=>status.textContent=e.message);
 function renderMonitor(on){monitor.setAttribute("aria-pressed",String(on));monitor.textContent=on?"Arrêter le monitoring":"Activer le monitoring";}
 chrome.storage.local.get({monitorEnabled:false}).then(v=>renderMonitor(v.monitorEnabled));
 monitor.onclick=async()=>{try{const on=monitor.getAttribute("aria-pressed")!=="true";if(on&&!(await requestMicrophone("monitor")))return;const result=await chrome.runtime.sendMessage({destination:"monitor",enabled:on});if(!result?.ok)throw Error(result?.error||"Monitoring indisponible");renderMonitor(on);status.textContent="";}catch(e){status.textContent=e.message;}};
+
+const waves={input:{canvas:document.getElementById("waveIn"),color:"#00c9b0",time:0},output:{canvas:document.getElementById("waveOut"),color:"#8064ef",time:0}};
+function drawWave(w,values=[]){
+ const c=w.canvas,ctx=c.getContext("2d");ctx.clearRect(0,0,c.width,c.height);ctx.strokeStyle=w.color;ctx.lineWidth=1.5;ctx.beginPath();
+ if(values.length<2){ctx.moveTo(0,c.height/2);ctx.lineTo(c.width,c.height/2);}
+ else values.forEach((v,i)=>{const x=i*c.width/(values.length-1),y=c.height/2-Math.max(-1,Math.min(1,v))*c.height*.46;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+ ctx.stroke();
+}
+let waveConnection;
+function connectWaves(){
+ const port=chrome.runtime.connect({name:"voracle-wave-popup"});waveConnection=port;
+ port.onMessage.addListener(({kind,values})=>{if(waves[kind]){waves[kind].time=performance.now();drawWave(waves[kind],values);}});
+ port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(waveConnection===port)waveConnection=null;});
+}
+for(const w of Object.values(waves))drawWave(w);
+connectWaves();
+setInterval(()=>{if(!waveConnection)connectWaves();for(const w of Object.values(waves))if(w.time&&performance.now()-w.time>250){w.time=0;drawWave(w);}},250);

@@ -1,7 +1,7 @@
 // MV3 coordinator. A single offscreen document owns the WASM runtime.
 let creating;
 async function ensureOffscreen() {
-	if (await chrome.offscreen.hasDocument()) return;
+	if (await chrome.offscreen.hasDocument()) {attachWaveRelay();return;}
 	creating ??= chrome.offscreen
 		.createDocument({
 			url: "offscreen.html",
@@ -13,6 +13,7 @@ async function ensureOffscreen() {
 			creating = null;
 		});
 	await creating;
+ attachWaveRelay();
 }
 // Do not initialize WASM at browser startup. The first virtual microphone
 // subscription triggers ensureOffscreen(), and subsequent clients share it.
@@ -131,4 +132,21 @@ chrome.runtime.onMessage.addListener((message) => {
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(message.destination!=="monitor")return;
  (async()=>{await ensureOffscreen();syncSettings();const result=await chrome.runtime.sendMessage({destination:"offscreen",type:"monitor",enabled:message.enabled,external:!!owner,settings:await chrome.storage.local.get({inputDevice:"",outputDevice:"",bufferMs:350})});if(!result?.ok)throw Error(result?.error||"Monitoring failed");await chrome.storage.local.set({monitorEnabled:message.enabled});return {ok:true};})().then(reply,e=>reply({ok:false,error:String(e)}));return true;
+});
+
+const waveClients=new Set();
+let waveRelay=null;
+function attachWaveRelay(){
+ if(waveRelay||!waveClients.size)return;
+ chrome.offscreen.hasDocument().then(exists=>{
+  if(!exists||waveRelay||!waveClients.size)return;
+  const port=chrome.runtime.connect({name:"voracle-wave"});waveRelay=port;
+  port.onMessage.addListener(data=>{for(const client of waveClients)try{client.postMessage(data);}catch{}});
+  port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(waveRelay===port)waveRelay=null;});
+ }).catch(()=>{});
+}
+chrome.runtime.onConnect.addListener(port=>{
+ if(port.name!=="voracle-wave-popup")return;
+ waveClients.add(port);attachWaveRelay();
+ port.onDisconnect.addListener(()=>{waveClients.delete(port);if(!waveClients.size&&waveRelay){waveRelay.disconnect();waveRelay=null;}});
 });

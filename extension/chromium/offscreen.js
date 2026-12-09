@@ -32,6 +32,7 @@ let lastReport = performance.now();
 worker.onmessage = ({ data }) => {
 	if (data instanceof ArrayBuffer) {
         monitorAudio(data);
+        publishWave("output",new Float32Array(data));
 		outputSamples += data.byteLength / 4;
 		outputPackets++;
         maxOutputPacket = Math.max(maxOutputPacket, data.byteLength / 4);
@@ -82,6 +83,7 @@ chrome.runtime.onMessage.addListener((message) => {
 	if (message.destination !== "offscreen") return;
 	if (message.type === "capture" && ready) {
 		const buffer = new Float32Array(message.samples).buffer;
+        publishWave("input",new Float32Array(buffer));
 		worker.postMessage(buffer, [buffer]);
 	}
 	if (message.type === "probe" && ready)
@@ -120,7 +122,7 @@ async function configureMonitor(){
  await monitorContext.audioWorklet.addModule(chrome.runtime.getURL("monitor-capture.js"));
  if(generation!==monitorGeneration)return;
  monitorNode=new AudioWorkletNode(monitorContext,"monitor-capture");
- monitorNode.port.onmessage=({data})=>{if(ready&&monitorOn&&!monitorExternal)worker.postMessage(data,[data]);};
+ monitorNode.port.onmessage=({data})=>{if(ready&&monitorOn&&!monitorExternal){publishWave("input",new Float32Array(data));worker.postMessage(data,[data]);}};
  const mute=monitorContext.createGain();mute.gain.value=0;monitorSource.connect(monitorNode).connect(mute).connect(monitorContext.destination);
 }
 function monitorAudio(data){
@@ -138,3 +140,17 @@ chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(message.type==="monitorOwner"){monitorExternal=message.external;if(monitorOn)configureMonitor().catch(e=>diagnostic("monitor-error",{error:String(e)}));}
 });
 chrome.runtime.onMessage.addListener(message=>{if(message.destination==="offscreen"&&message.type==="monitorSettings"){monitorSettings=message.settings;if(monitorOn)configureMonitor().catch(e=>diagnostic("monitor-error",{error:String(e)}));}});
+
+let wavePort=null;
+const waveTimes={input:0,output:0};
+chrome.runtime.onConnect.addListener(port=>{
+ if(port.name!=="voracle-wave")return;
+ wavePort=port;port.onDisconnect.addListener(()=>{if(wavePort===port)wavePort=null;});
+});
+function publishWave(kind,samples){
+ if(!wavePort||!samples.length)return;
+ const now=performance.now();if(now-waveTimes[kind]<50)return;waveTimes[kind]=now;
+ const count=Math.min(96,samples.length), values=[];
+ for(let i=0;i<count;i++){const start=Math.floor(i*samples.length/count),end=Math.floor((i+1)*samples.length/count);let peak=0;for(let j=start;j<end;j++)if(Math.abs(samples[j])>Math.abs(peak))peak=samples[j];values.push(peak);}
+ try{wavePort.postMessage({kind,values});}catch{wavePort=null;}
+}
