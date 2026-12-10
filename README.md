@@ -1,5 +1,7 @@
 # Voracle
 
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+
 [![Release](https://img.shields.io/github/v/release/fox3000foxy/Voracle)](https://github.com/fox3000foxy/Voracle/releases)
 [![Android](https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&logoColor=white)](#android)
 [![Chromium](https://img.shields.io/badge/Chromium-extension-4285F4?logo=googlechrome&logoColor=white)](#chromium)
@@ -47,3 +49,7 @@ See the model release NOTICE and licenses for upstream attribution.
 - `catalog/`: voice profiles
 
 The standalone browser studio is experimental and is not part of the validated application release.
+
+## License
+
+Original Voracle source code is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. Third-party code and dependencies retain their respective licenses. Model weights and voice embeddings are not relicensed by the project source license; see [model notices and licenses](docs/model-licenses/NOTICE) and the applicable asset terms.
