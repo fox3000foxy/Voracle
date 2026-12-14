@@ -1,5 +1,10 @@
 # Voracle
 
+> [!IMPORTANT]
+> **Deprecated / No longer maintained.** Voracle is no longer actively developed or supported. For an actively developed alternative, see **[VoiceMaude](https://github.com/joynix28/VoiceMaude)**.
+>
+> Existing Voracle releases and source code remain available for archival purposes. VoiceMaude is a separate project, not an official Voracle update.
+
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 [![Release](https://img.shields.io/github/v/release/fox3000foxy/Voracle)](https://github.com/fox3000foxy/Voracle/releases)
