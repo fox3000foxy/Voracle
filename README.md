@@ -31,3 +31,10 @@ The multispeaker model is available at [Hugging Face](https://huggingface.co/fox
 The Android engine incorporates the [Beatrice Kotlin port by IchiGirl](https://github.com/ichigirl/beatrice-v2-kotlin-port), licensed under MIT. See NOTICE and android/third-party/beatrice-kotlin-MIT.txt.
 
 Voracle's original code is Apache-2.0. Third-party components and model assets retain their own licenses.
+
+## Building Android
+
+Use JDK 17, Android SDK 36, NDK 27.0.12077973, CMake 3.22.1 and Gradle 9.6.1.
+Run `tools/prepare-android.sh` to obtain the model and ONNX Runtime dependencies.
+From the android directory, run `gradle assembleRelease -PrnnoiseRoot="$(realpath ../vendor/rnnoise)"`.
+Sign the resulting APK with your own key.
