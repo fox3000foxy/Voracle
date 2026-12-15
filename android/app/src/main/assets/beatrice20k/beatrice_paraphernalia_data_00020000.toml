@@ -1,0 +1,202 @@
+[model]
+version = "2.0.0-rc.0"
+name = "data_00020000"
+description = """
+No description for this model.
+このモデルの説明はありません。
+"""
+
+[voice.0]
+name = "axel"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 46.875
+
+[voice.0.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.1]
+name = "harper"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 48.25
+
+[voice.1.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.2]
+name = "justus"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 46.25
+
+[voice.2.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.3]
+name = "lina"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 55.0
+
+[voice.3.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.4]
+name = "maelle"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 53.625
+
+[voice.4.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.5]
+name = "malo"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 46.125
+
+[voice.5.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.6]
+name = "noe"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 43.75
+
+[voice.6.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.7]
+name = "quinn"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 53.625
+
+[voice.7.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.8]
+name = "sebastien"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 43.125
+
+[voice.8.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.9]
+name = "siwis"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 53.75
+
+[voice.9.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.10]
+name = "skye"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 55.625
+
+[voice.10.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.11]
+name = "solara"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 52.25
+
+[voice.11.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.12]
+name = "tom"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 48.875
+
+[voice.12.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.13]
+name = "tristan"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 45.25
+
+[voice.13.portrait]
+path = "noimage.png"
+description = """
+"""
+
+[voice.14]
+name = "zoe"
+description = """
+No description for this voice.
+この声の説明はありません。
+"""
+average_pitch = 55.0
+
+[voice.14.portrait]
+path = "noimage.png"
+description = """
+"""
