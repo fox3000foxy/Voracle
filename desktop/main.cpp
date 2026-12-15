@@ -1,0 +1,177 @@
+#include <QtWidgets>
+#include <QPainter>
+#ifdef VORACLE_AUDIO
+#include "live.hpp"
+#include <QThread>
+#ifdef _WIN32
+#include <QtMultimedia>
+#endif
+class AudioWorker : public QThread {
+ Q_OBJECT
+ public: QString models,source,sink; int speaker=0,shift=0,buffer=350; bool pre=false,post=true,enhance=true; float preStrength=1,postStrength=.7,inputGain=1,outputGain=.8; std::atomic<bool> stopping{false};
+ void stop(){stopping=true;}
+ signals: void message(QString);
+ protected: void run() override {try {liveAudio(models.toStdString(),speaker,shift,pre,post,enhance,preStrength,postStrength,inputGain,outputGain,buffer,source.toStdString(),sink.toStdString(),stopping,[this](double r,double a,double b){emit message(QString("RTF %1 | In %2 | Out %3").arg(r,0,'f',2).arg(a,0,'f',1).arg(b,0,'f',1));});}catch(const std::exception& e){emit message(QString::fromUtf8(e.what()));}}
+};
+#endif
+
+class Toggle : public QCheckBox {
+public:
+    using QCheckBox::QCheckBox;
+    QSize sizeHint() const override { return {48,28}; }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this); p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen); p.setBrush(QColor(isChecked()?"#285b59":"#46525b"));
+        p.drawRoundedRect(0,0,48,28,14,14);
+        p.setBrush(QColor(isChecked()?"#00c9b0":"#c3cbd0"));
+        p.drawEllipse(isChecked()?24:4,4,20,20);
+        if(hasFocus()){p.setPen(QColor("#00c9b0"));p.setBrush(Qt::NoBrush);p.drawRoundedRect(1,1,46,26,13,13);}
+    }
+    bool hitButton(const QPoint &p) const override { return rect().contains(p); }
+};
+class Mic : public QWidget {
+public:
+    Mic(){setFixedSize(40,40);}
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);p.scale(1.6,1.6);
+        p.setPen(QPen(QColor("#00c9b0"),1.5,Qt::SolidLine,Qt::RoundCap));
+        p.drawRoundedRect(QRectF(9,2,6,13),3,3);
+        p.drawArc(QRectF(5,4,14,14),180*16,180*16);
+        p.drawLine(12,18,12,22);p.drawLine(8,22,16,22);
+    }
+};
+class Window : public QWidget {
+#ifdef VORACLE_AUDIO
+    AudioWorker *worker=nullptr;
+    QComboBox *input=new QComboBox,*output=new QComboBox;
+#endif
+    QSettings prefs{"Voracle","Desktop"};
+    QStackedWidget *pages = new QStackedWidget;
+    QLabel *status = new QLabel(tr("Moteur audio non connecté"));
+    QVBoxLayout* page(QVBoxLayout** footer=nullptr) {
+        auto *w=new QWidget; auto *l=new QVBoxLayout(w);
+        l->setContentsMargins(12,10,12,10);l->setSpacing(6);
+        auto *outer=new QWidget;auto *layout=new QVBoxLayout(outer);layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
+        auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);scroll->setWidget(w);layout->addWidget(scroll,1);
+        if(footer){*footer=new QVBoxLayout;(*footer)->setContentsMargins(12,6,12,10);layout->addLayout(*footer);}
+        pages->addWidget(outer);return l;
+    }
+    QLabel* label(const QString &s,const char *role=nullptr) {
+        auto *w=new QLabel(s); if(role)w->setObjectName(role);return w;
+    }
+    void section(QVBoxLayout *l,const QString &s){l->addWidget(label(s,"section"));}
+    QVBoxLayout* panel(QVBoxLayout *l) {
+        auto *w=new QFrame;w->setObjectName("panel");auto *v=new QVBoxLayout(w);
+        v->setContentsMargins(9,8,9,8);l->addWidget(w);return v;
+    }
+    void range(QVBoxLayout *l,const QString &name,const QString &key,int min,int max,int def,const QString &unit,int step=1){
+        auto *caption=label("","muted");auto *s=new QSlider(Qt::Horizontal);
+        s->setAccessibleName(name.isEmpty()?key:name);s->setRange(min,max);s->setSingleStep(step);s->setPageStep(step);
+        s->setValue(prefs.value(key,def).toInt());
+        auto update=[=,this](int v){caption->setText((name.isEmpty()?QString():name+": ")+QString::number(v)+unit);prefs.setValue(key,v);};
+        connect(s,&QSlider::valueChanged,this,update);update(s->value());l->addWidget(caption);l->addWidget(s);
+    }
+    void noise(QVBoxLayout *l,const QString &name,const QString &key,bool def,int strength){
+        auto *r=new QHBoxLayout;r->addWidget(label(name));r->addStretch();
+        auto *t=new Toggle;t->setAccessibleName(name);t->setFixedSize(48,28);t->setChecked(prefs.value(key,def).toBool());
+        connect(t,&QCheckBox::toggled,this,[=,this](bool v){prefs.setValue(key,v);t->update();});
+        r->addWidget(t);l->addLayout(r);range(l,"",key+"Strength",0,100,strength,"%",10);
+    }
+public:
+    ~Window(){
+#ifdef VORACLE_AUDIO
+        if(worker){worker->stop();worker->wait();}
+#endif
+    }
+    Window(){
+        setWindowTitle("Voracle");setMinimumWidth(350);resize(390,qMin(620,QGuiApplication::primaryScreen()->availableGeometry().height()-48));
+        auto *root=new QVBoxLayout(this);root->setContentsMargins(0,0,0,0);root->addWidget(pages);
+        QVBoxLayout *footer=nullptr;auto *l=page(&footer);auto *header=new QHBoxLayout;header->addWidget(label("Voracle","heading"));header->addStretch();
+        auto *settings=new QPushButton(QString::fromUtf8("⚙"));settings->setAccessibleName(tr("Paramètres"));header->addWidget(settings);l->addLayout(header);
+        auto *hero=panel(l);auto *summary=new QHBoxLayout;summary->addWidget(new Mic);auto *info=new QVBoxLayout;info->setSpacing(2);
+        info->addWidget(label(tr("Microphone virtuel"),"subheading"));status->setWordWrap(true);status->setObjectName("section");info->addWidget(status);summary->addLayout(info,1);hero->addLayout(summary);
+        section(l,tr("VOIX"));auto *voice=new QComboBox;const QStringList names={"Axel","Harper","Justus","Lina","Maelle","Malo","Noe","Quinn","Sebastien","Siwis","Skye","Solara","Tom","Tristan","Zoe"};
+        voice->addItems(names);voice->setCurrentIndex(10);l->addWidget(voice);
+        auto *enhance=new QCheckBox(tr("Amélioration du signal source"));
+        enhance->setChecked(prefs.value("sourceEnhance",true).toBool());
+        connect(enhance,&QCheckBox::toggled,this,[this](bool v){prefs.setValue("sourceEnhance",v);});
+        l->addWidget(enhance);range(l,tr("Pitch additionnel"),"beatricePitch",-12,12,0,tr(" demi-tons"));
+#ifdef VORACLE_AUDIO
+        section(l,tr("PÉRIPHÉRIQUES"));
+#ifdef _WIN32
+        for(const auto &d:QMediaDevices::audioInputs())input->addItem(d.description(),d.id());
+        for(const auto &d:QMediaDevices::audioOutputs())output->addItem(d.description(),d.id());
+        input->setCurrentIndex(qMax(0,input->findData(QMediaDevices::defaultAudioInput().id())));
+        output->setCurrentIndex(qMax(0,output->findData(QMediaDevices::defaultAudioOutput().id())));
+#else
+        input->addItem(tr("Par défaut"),QString());output->addItem(tr("Par défaut"),QString());
+        for(auto pair:{std::make_pair(input,QString("sources")),std::make_pair(output,QString("sinks"))}){
+            QProcess proc;proc.start("pactl",{"list","short",pair.second});
+            if(proc.waitForFinished(1000))for(const auto &line:QString::fromUtf8(proc.readAllStandardOutput()).split('\n')){
+                auto fields=line.split('\t');if(fields.size()>1)pair.first->addItem(fields[1],fields[1]);
+            }
+        }
+#endif
+        l->addWidget(label(tr("Microphone"),"muted"));l->addWidget(input);
+        l->addWidget(label(tr("Sortie / câble virtuel"),"muted"));l->addWidget(output);
+        status->setText(tr("CPU prêt"));
+#endif
+        section(l,tr("CONTRÔLES"));range(l,tr("Volume d'entrée"),"inputGain",0,200,100,"%");range(l,tr("Volume de sortie"),"volume",0,200,80,"%");
+        section(l,tr("RÉDUCTION DU BRUIT"));auto *row=new QHBoxLayout;
+        for(int i=0;i<2;++i){auto *w=new QFrame;w->setObjectName("panel");auto *v=new QVBoxLayout(w);noise(v,i?tr("Sortie"):tr("Entrée"),i?"rnnoisePost":"rnnoise",i,i?70:100);row->addWidget(w);}
+        l->addLayout(row);auto *start=new QPushButton(tr("Démarrer la conversion"));start->setObjectName("primary");start->setEnabled(false);footer->addWidget(start);l->addStretch();
+#ifdef VORACLE_AUDIO
+        start->setEnabled(true);
+        connect(start,&QPushButton::clicked,this,[=,this]{
+            if(worker){worker->stop();start->setEnabled(false);return;}
+            QString models=QDir(QCoreApplication::applicationDirPath()).filePath("models");
+            if(!QFile::exists(models+"/phone.weights")){models=QFileDialog::getExistingDirectory(this,tr("Dossier des modèles"));if(models.isEmpty())return;}
+            worker=new AudioWorker;
+            worker->models=models;worker->speaker=voice->currentIndex();
+            const int offsets[]={-1,-1,-3,6,5,-2,-5,5,-6,5,7,4,0,-4,6};
+            worker->shift=qBound(-12,offsets[worker->speaker]+prefs.value("beatricePitch",0).toInt(),12);
+            #ifdef _WIN32
+            worker->source=input->currentText();worker->sink=output->currentText();
+#else
+            worker->source=input->currentData().toByteArray();worker->sink=output->currentData().toByteArray();
+#endif
+            worker->buffer=prefs.value("bufferMs",350).toInt();
+            worker->enhance=prefs.value("sourceEnhance",true).toBool();
+            worker->pre=prefs.value("rnnoise",false).toBool();worker->post=prefs.value("rnnoisePost",true).toBool();
+            worker->preStrength=prefs.value("rnnoiseStrength",100).toFloat()/100;worker->postStrength=prefs.value("rnnoisePostStrength",70).toFloat()/100;
+            worker->inputGain=prefs.value("inputGain",100).toFloat()/100;worker->outputGain=prefs.value("volume",80).toFloat()/100;
+            connect(worker,&AudioWorker::message,status,&QLabel::setText);
+            connect(worker,&QThread::finished,this,[=,this]{worker->deleteLater();worker=nullptr;start->setEnabled(true);start->setText(tr("Démarrer la conversion"));input->setEnabled(true);output->setEnabled(true);});
+            start->setText(tr("Arrêter"));input->setEnabled(false);output->setEnabled(false);status->setText(tr("Chargement des modèles..."));worker->start();
+        });
+#endif
+        auto *a=page();auto *back=new QPushButton(tr("Retour"));a->addWidget(back);a->addWidget(label(tr("Paramètres avancés"),"heading"));
+        section(a,tr("AUDIO"));
+        range(a,tr("Buffer audio"),"bufferMs",40,350,350," ms",10);a->addWidget(label(tr("Appliqué au prochain démarrage."),"muted"));a->addStretch();
+        connect(settings,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(1);});connect(back,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(0);});
+    }
+};
+int main(int argc,char **argv){
+    QApplication app(argc,argv);app.setStyle("Fusion");app.setWindowIcon(QIcon(":/voracle/icon.png"));
+    app.setStyleSheet(R"(
+QWidget{background:#0d1119;color:#e6edf3;font-size:13px;}
+QFrame#panel{background:#161b22;border:1px solid #26363e;border-radius:16px;}
+QFrame#panel QLabel,QFrame#panel QCheckBox,QFrame#panel QSlider{background:transparent;}
+QLabel#heading{font-size:21px;font-weight:700;} QLabel#subheading{font-size:15px;font-weight:600;}
+QLabel#muted{color:#9aabb5;} QLabel#section{color:#00c9b0;font-weight:600;}
+QPushButton,QComboBox{background:#161b22;border:1px solid #26363e;border-radius:12px;padding:6px 9px;min-height:18px;}
+QPushButton:hover,QComboBox:hover{border-color:#00c9b0;}
+QPushButton#primary{background:#00c9b0;color:#0d1119;font-weight:600;}
+QPushButton#primary:disabled{background:#285b59;color:#9aabb5;}
+QSlider::groove:horizontal{height:5px;background:#46525b;border-radius:2px;}
+QSlider::sub-page:horizontal{background:#00c9b0;border-radius:2px;}
+QSlider::handle:horizontal{background:#00c9b0;width:14px;margin:-5px 0;border-radius:7px;}
+)");
+    Window w;w.show();
+    if(app.arguments().contains("--smoke"))QTimer::singleShot(100,&app,&QApplication::quit);
+    return app.exec();
+}
+
+#ifdef VORACLE_AUDIO
+#include "main.moc"
+#endif
