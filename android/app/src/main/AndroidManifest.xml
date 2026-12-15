@@ -7,7 +7,7 @@
     <queries>
         <package android:name="com.dimowner.audiorecorder" />
     </queries>
-    <application android:icon="@drawable/voracle_launcher" android:label="Voracle" android:theme="@android:style/Theme.Material.NoActionBar">
+    <application android:icon="@drawable/voracle_public" android:label="Voracle" android:theme="@android:style/Theme.Material.NoActionBar">
         <provider android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"
