@@ -1,5 +1,5 @@
 plugins {
-    id 'com.android.application' version '8.7.3'
+    id 'com.android.application' version '9.4.1'
 }
 
 android {
@@ -9,20 +9,19 @@ android {
     }
     buildFeatures { buildConfig true; aidl true }
     namespace 'com.fox3000foxy.voracle'
-    compileSdk 35
+    compileSdk 36
     ndkVersion '27.0.12077973'
 
     defaultConfig {
-        applicationId 'com.fox3000foxy.voracle.publicapp'
+        applicationId 'com.fox3000foxy.voracle'
         minSdk 26
         targetSdk 35
-        versionCode 14
-        versionName '1.0.1'
+        versionCode 15
+        versionName '2.0.0'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
-                arguments "-DORT_ANDROID_ROOT=${providers.gradleProperty('ortAndroidRoot').getOrElse('')}",
-                          "-DPOCKETFFT_ROOT=${providers.gradleProperty('pocketfftRoot').getOrElse('')}", "-DRNNOISE_ROOT=${providers.gradleProperty('rnnoiseRoot').getOrElse('')}", "-DRUBBERBAND_ROOT=${providers.gradleProperty('rubberbandRoot').getOrElse('')}", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+                arguments "-DRNNOISE_ROOT=${providers.gradleProperty('rnnoiseRoot').getOrElse('')}", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
             }
         }
     }
@@ -36,6 +35,7 @@ android {
 }
 
 dependencies {
+    implementation files("libs/onnxruntime-api.jar")
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
 }

@@ -133,8 +133,8 @@ public final class MainActivity extends Activity {
 
         section(layout, "VOIX");
         Spinner voiceSelector = new Spinner(this);
-        String[] voiceIds = {"skye","sebastien","axel","harper","quinn","justus","solara"};
-        String[] voiceNames = {"Skye","Sébastien","Axel","Harper","Quinn","Justus","Solara"};
+        String[] voiceIds = {"skye","sebastien","axel","harper","quinn","justus","solara","lina","maelle","malo","noe","siwis","tom","tristan","zoe"};
+        String[] voiceNames = {"Skye","Sébastien","Axel","Harper","Quinn","Justus","Solara","Lina","Maelle","Malo","Noe","Siwis","Tom","Tristan","Zoe"};
         voiceSelector.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, voiceNames));
         voiceSelector.setSelection(Math.max(0, java.util.Arrays.asList(voiceIds).indexOf(settings.getString("selectedVoiceId","skye"))));
         voiceSelector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -252,8 +252,6 @@ public final class MainActivity extends Activity {
         section(extra, "AUDIO");
         outputRateSelector(extra);
         settingDescription(extra, "Modifiable pendant la conversion, sans désactiver le micro virtuel. 48 kHz est conseillé pour la compatibilité Android ; les fréquences plus faibles réduisent le débit, sans garantir une meilleure qualité.");
-        slider(extra, "Étapes ODE", "steps", 1, 8, 2, "");
-        settingDescription(extra, "Nombre d'itérations de génération de VoxCore. Plus d'étapes peuvent améliorer la fidélité, mais augmentent le calcul et le risque de saccades. Valeur conseillée : 2.");
         if (Build.VERSION.SDK_INT >= 31) {
             slider(extra, "Buffer audio (prochain démarrage)", "buffer", 40, 350, 350, " ms");
             settingDescription(extra, "Seuil de préchargement de la lecture locale. Une valeur élevée stabilise le son, mais retarde son écoute. 350 ms est la valeur par défaut ; ce réglage ne garantit pas la stabilité du micro virtuel.");
@@ -356,7 +354,7 @@ public final class MainActivity extends Activity {
                 float scale = h * .17f;
                 float peak = 0f;
                 for (float sample : samples) peak = Math.max(peak, Math.abs(sample));
-                // Separate visual auto-gain: VoxCore's output is often quieter than the mic.
+                // Separate visual auto-gain: Beatrice's output is often quieter than the mic.
                 // This changes only the display, never the audio signal.
                 visualRange[channel] = Math.max(0.008f,
                         Math.max(peak, visualRange[channel] * 0.985f));
