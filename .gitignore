@@ -24,3 +24,5 @@ android/app/.cxx/
 web/runtime/
 extension/chromium/wasm/assets
 extension/chromium/wasm/runtime
+
+*.weights

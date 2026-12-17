@@ -1,25 +1,7 @@
-// VoiceMaude — Beatrice 2.0.0-rc.0 live adapter.
-//
-// Owns the Rc0Processor (ORT sessions), the streaming resamplers and the
-// per-voice additive pitch rules. Read-only against the shared engine:
-// this file lives in android/ and never touches engine/.
-//
-// Audio path (mirrors ~/voracle-public BeatriceAdapter + origin/main audio
-// optimisations):
-//   48 kHz in -> StreamResampler 48k->16k -> frame into 160-sample hops ->
-//   optional RNNoise pre (16 kHz) -> Rc0Processor.next (2 frames look-ahead,
-//   10 ms/frame) -> optional RNNoise post (24 kHz) -> StreamResampler
-//   24k->outputRate -> caller applies output gain.
-// Pitch: targetBin = officialTargetPitch(bin, pitchShift = userPitch +
-// perVoiceDefault). No formant shift (formantShift forced to 0.0).
-// Voice index: position of the engineVoiceId in beatrice20k/*.toml
-// voice.N order (0..14, axel..zoe), NOT the catalogue order.
-
 package com.fox3000foxy.voracle.engine
 
 import android.content.Context
 import android.content.SharedPreferences
-import ai.onnxruntime.OrtEnvironment
 import com.fox3000foxy.voracle.audio.RnNoise
 import com.fox3000foxy.voracle.hook.StreamResampler
 import org.json.JSONObject
@@ -60,28 +42,32 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
         }.getOrDefault(emptyMap())
     }
 
-    private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
-    private val params = EngineParams()
-    private val processor: Rc0Processor
+    private var native: NativeBeatrice
+    private val nativeDir: File
+    private var speaker = 0
+    private val nativePre = RnNoise(16000)
+    private val nativePost = RnNoise(24000)
+    private val nativeBlock = FloatArray(1280)
+    private var nativeFill = 0
     private val input = StreamResampler(48000, 16000)
     private var output = StreamResampler(24000, rate)
-    private val ring = FloatArray(65536)
-    private var received = 0
     private val pitchDefaults: Map<String, Int> = loadPitchDefaults(context)
 
     init {
-        val dir = File(context.filesDir, ASSET_DIR)
-        dir.mkdirs()
-        for (name in context.assets.list(ASSET_DIR).orEmpty()) {
-            if (name == "pitch-manifest.json") continue
-            val file = File(dir, name)
-            if (!file.exists()) context.assets.open("$ASSET_DIR/$name").use { src ->
-                val tmp = File(dir, "$name.tmp")
-                tmp.outputStream().use { src.copyTo(it) }
-                check(tmp.renameTo(file))
+            nativeDir = File(context.filesDir, "beatrice-public-native-v1")
+            check(nativeDir.isDirectory || nativeDir.mkdirs())
+            for (name in listOf("phone.weights", "pitch.weights") + SPEAKER_ORDER.indices.map { "vocoder-$it.weights" }) {
+                val file = File(nativeDir, name)
+                if (!file.exists()) {
+                    val tmp = File(nativeDir, "$name.tmp")
+                    context.assets.open("beatrice-native/$name").use { src ->
+                        tmp.outputStream().use { src.copyTo(it) }
+                    }
+                    check(tmp.renameTo(file))
+                }
             }
-        }
-        processor = Rc0Processor.create(env, ModelLoader.load(dir), 8, 16, params)
+        speaker = speakerIndex(settings.getString("selectedVoiceId", "skye") ?: "skye") ?: 0
+        native = NativeBeatrice(nativeDir.absolutePath, speaker)
     }
 
     fun setRate(rate: Int) {
@@ -89,8 +75,15 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     }
 
     fun setSpeaker(voiceId: String) {
-        val index = speakerIndex(voiceId) ?: return
-        processor.setParams(params.copy(speaker = index))
+        val index = speakerIndex(voiceId) ?: 0
+        if (index == speaker) return
+        val next = NativeBeatrice(nativeDir.absolutePath, index)
+        native.close()
+        native = next
+        speaker = index
+        nativeFill = 0
+        nativePre.reset()
+        nativePost.reset()
     }
 
     /** Effective pitch = user slider + per-voice default, clamped to ±12. */
@@ -100,40 +93,37 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     }
 
     fun push(pcm: FloatArray, voiceId: String, userPitch: Int): FloatArray {
-        // Shared keys with the MeanVC2 path: the pre/post toggles apply live
-        // on both backends; strengths only affect MeanVC2.
-        processor.setParams(
-            params.copy(
-                speaker = speakerIndex(voiceId) ?: 0,
-                pitchShift = effectivePitch(voiceId, userPitch).toDouble(),
-                denoiseInput = settings.getBoolean("pre", false),
-                denoiseOutput = settings.getBoolean("post", true),
-            ),
-        )
-        for (v in input.process(pcm)) {
-            ring[received % ring.size] = v
-            received++
+        setSpeaker(voiceId)
+        val pitch = effectivePitch(voiceId, userPitch)
+        val pre = settings.getBoolean("pre", false)
+        val post = settings.getBoolean("post", true)
+        run {
+            val parts = ArrayList<FloatArray>()
+            for (v in input.process(pcm)) {
+                nativeBlock[nativeFill++] = v
+                if (nativeFill == nativeBlock.size) {
+                    nativePre.process(nativeBlock, pre)
+                    val converted = native.push(nativeBlock, pitch)
+                    nativeFill = 0
+                    if (converted.isNotEmpty()) {
+                        nativePost.process(converted, post)
+                        parts.add(output.process(converted))
+                    }
+                }
+            }
+            val result = FloatArray(parts.sumOf { it.size })
+            var at = 0
+            for (part in parts) {
+                part.copyInto(result, at)
+                at += part.size
+            }
+            return result
         }
-        val parts = ArrayList<FloatArray>()
-        while (received >= processor.requiredSamples) {
-            val part = processor.next(
-                PcmSource { i ->
-                    if (i < 0 || i >= received || i < received - ring.size) 0f
-                    else ring[i % ring.size]
-                },
-            )
-            if (part.audio.isNotEmpty()) parts.add(output.process(part.audio))
-        }
-        val result = FloatArray(parts.sumOf { it.size })
-        var at = 0
-        for (p in parts) {
-            System.arraycopy(p, 0, result, at, p.size)
-            at += p.size
-        }
-        return result
     }
 
     override fun close() {
-        processor.close()
+        try { native.close() } finally {
+            try { nativePre.close() } finally { nativePost.close() }
+        }
     }
 }
