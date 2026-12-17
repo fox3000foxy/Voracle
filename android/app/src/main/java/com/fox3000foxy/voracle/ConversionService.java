@@ -368,7 +368,7 @@ public final class ConversionService extends Service {
                     speaker.setVolume(volume / 100f);
                     Log.i("Voracle", "Monitor gain " + volume + "%");
                 }
-                float[] output = engine.push(block, settings.getString("selectedVoiceId","skye"), pitch);
+                float[] output = engine.push(block, settings.getString("selectedVoiceId",null), pitch);
                 inferenceNanos += System.nanoTime() - inferenceStart;
                 packets++;
                 if (firstOutput && output.length != 0) {

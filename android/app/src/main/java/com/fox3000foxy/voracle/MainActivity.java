@@ -131,16 +131,20 @@ public final class MainActivity extends Activity {
         heroContainer.addView(hero, new android.widget.FrameLayout.LayoutParams(-1, -2));
         layout.addView(heroContainer);
 
+        com.fox3000foxy.voracle.engine.VoiceCatalog catalog = new com.fox3000foxy.voracle.engine.VoiceCatalog(this);
+        String[] voiceIds = catalog.getVoices().stream().map(v -> v.getId()).toArray(String[]::new);
+        String[] voiceNames = catalog.getVoices().stream().map(v -> v.getLabel()).toArray(String[]::new);
+        String selectedVoice = catalog.resolve(settings.getString("selectedVoiceId",null)).getId();
+        settings.edit().putString("selectedVoiceId",selectedVoice).apply();
+        if (voiceIds.length > 1) {
         section(layout, "VOIX");
         Spinner voiceSelector = new Spinner(this);
-        String[] voiceIds = {"skye","sebastien","axel","harper","quinn","justus","solara","lina","maelle","malo","noe","siwis","tom","tristan","zoe"};
-        String[] voiceNames = {"Skye","Sébastien","Axel","Harper","Quinn","Justus","Solara","Lina","Maelle","Malo","Noe","Siwis","Tom","Tristan","Zoe"};
         voiceSelector.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, voiceNames));
-        voiceSelector.setSelection(Math.max(0, java.util.Arrays.asList(voiceIds).indexOf(settings.getString("selectedVoiceId","skye"))));
+        voiceSelector.setSelection(Math.max(0, java.util.Arrays.asList(voiceIds).indexOf(settings.getString("selectedVoiceId",selectedVoice))));
         voiceSelector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int index, long id) {
                 String voice = voiceIds[index];
-                if (!voice.equals(settings.getString("selectedVoiceId","skye"))) {
+                if (!voice.equals(settings.getString("selectedVoiceId",selectedVoice))) {
                     settings.edit().putString("selectedVoiceId",voice).apply();
                     android.widget.Toast.makeText(MainActivity.this,"Voix appliquée au prochain démarrage du micro",android.widget.Toast.LENGTH_SHORT).show();
                 }
@@ -148,6 +152,7 @@ public final class MainActivity extends Activity {
             public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
         layout.addView(voiceSelector);
+        }
         section(layout, "CONTRÔLES");
         monitorButton = new ImageButton(this);
         monitorButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);

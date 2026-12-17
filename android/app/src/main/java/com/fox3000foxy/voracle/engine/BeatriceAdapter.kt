@@ -9,39 +9,11 @@ import java.io.File
 
 class BeatriceAdapter(context: Context, private val settings: SharedPreferences, rate: Int) : AutoCloseable {
     companion object {
-        const val ASSET_DIR = "beatrice20k"
         const val MIN_PITCH = -12
         const val MAX_PITCH = 12
-        /** Speaker order = voice.N order in beatrice_paraphernalia_*.toml. */
-        val SPEAKER_ORDER: List<String> = listOf(
-            "axel", "harper", "justus", "lina", "maelle",
-            "malo", "noe", "quinn", "sebastien", "siwis",
-            "skye", "solara", "tom", "tristan", "zoe",
-        )
-
-        /** engineVoiceId -> speaker index; null when unknown (caller falls back). */
-        fun speakerIndex(voiceId: String): Int? {
-            val i = SPEAKER_ORDER.indexOf(voiceId)
-            return if (i >= 0) i else null
-        }
-
-        /** voiceId -> default additive pitch from the bundled pitch manifest. */
-        fun loadPitchDefaults(context: Context): Map<String, Int> = runCatching {
-            val text = context.assets.open("$ASSET_DIR/pitch-manifest.json")
-                .bufferedReader().use { it.readText() }
-            val voices = JSONObject(text).getJSONObject("voices")
-            buildMap {
-                for (id in SPEAKER_ORDER) {
-                    if (voices.has(id)) put(
-                        id,
-                        voices.getJSONObject(id).optInt("default_pitch_semitones", 0)
-                            .coerceIn(MIN_PITCH, MAX_PITCH),
-                    )
-                }
-            }
-        }.getOrDefault(emptyMap())
     }
 
+    private val catalog = VoiceCatalog(context)
     private var native: NativeBeatrice
     private val nativeDir: File
     private var speaker = 0
@@ -51,12 +23,11 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     private var nativeFill = 0
     private val input = StreamResampler(48000, 16000)
     private var output = StreamResampler(24000, rate)
-    private val pitchDefaults: Map<String, Int> = loadPitchDefaults(context)
 
     init {
             nativeDir = File(context.filesDir, "beatrice-public-native-v2")
             check(nativeDir.isDirectory || nativeDir.mkdirs())
-            for (name in listOf("phone.weights", "pitch.weights", "vocoder-shared-v1.weights") + SPEAKER_ORDER.indices.map { "speaker-$it.weights" }) {
+            for (name in listOf("phone.weights", "pitch.weights", "vocoder-shared-v1.weights") + catalog.voices.map { it.speaker }.map { "speaker-$it.weights" }) {
                 val file = File(nativeDir, name)
                 if (!file.exists()) {
                     val tmp = File(nativeDir, "$name.tmp")
@@ -66,7 +37,7 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
                     check(tmp.renameTo(file))
                 }
             }
-        speaker = speakerIndex(settings.getString("selectedVoiceId", "skye") ?: "skye") ?: 0
+        speaker = catalog.resolve(settings.getString("selectedVoiceId", null)).speaker
         native = NativeBeatrice(nativeDir.absolutePath, speaker)
     }
 
@@ -74,8 +45,8 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
         output = StreamResampler(24000, rate)
     }
 
-    fun setSpeaker(voiceId: String) {
-        val index = speakerIndex(voiceId) ?: 0
+    fun setSpeaker(voiceId: String?) {
+        val index = catalog.resolve(voiceId).speaker
         if (index == speaker) return
         val next = NativeBeatrice(nativeDir.absolutePath, index)
         native.close()
@@ -87,12 +58,12 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     }
 
     /** Effective pitch = user slider + per-voice default, clamped to ±12. */
-    fun effectivePitch(voiceId: String, userPitch: Int): Int {
-        val def = pitchDefaults[voiceId] ?: 0
+    fun effectivePitch(voiceId: String?, userPitch: Int): Int {
+        val def = catalog.resolve(voiceId).pitch
         return (userPitch + def).coerceIn(MIN_PITCH, MAX_PITCH)
     }
 
-    fun push(pcm: FloatArray, voiceId: String, userPitch: Int): FloatArray {
+    fun push(pcm: FloatArray, voiceId: String?, userPitch: Int): FloatArray {
         setSpeaker(voiceId)
         val pitch = effectivePitch(voiceId, userPitch)
         val pre = settings.getBoolean("pre", false)

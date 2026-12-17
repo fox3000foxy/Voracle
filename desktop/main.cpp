@@ -135,8 +135,19 @@ public:
         auto *settings=new QPushButton(QString::fromUtf8("⚙"));settings->setAccessibleName(tr("Paramètres"));header->addWidget(settings);l->addLayout(header);
         auto *hero=panel(l);auto *summary=new QHBoxLayout;summary->addWidget(new Mic);auto *info=new QVBoxLayout;info->setSpacing(2);
         info->addWidget(label(tr("Microphone virtuel"),"subheading"));status->setWordWrap(true);status->setObjectName("section");info->addWidget(status);summary->addLayout(info,1);hero->addLayout(summary);
-        section(l,tr("VOIX"));auto *voice=new QComboBox;const QStringList names={"Axel","Harper","Justus","Lina","Maelle","Malo","Noe","Quinn","Sebastien","Siwis","Skye","Solara","Tom","Tristan","Zoe"};
-        voice->addItems(names);voice->setCurrentIndex(10);l->addWidget(voice);
+        QFile catalogFile(":/voracle/voice-catalog.json");
+        if(!catalogFile.open(QIODevice::ReadOnly)) throw std::runtime_error("Missing voice catalog");
+        auto catalog=QJsonDocument::fromJson(catalogFile.readAll()).object();
+        auto voices=catalog.value("voices").toArray();
+        if(voices.isEmpty()) throw std::runtime_error("Empty voice catalog");
+        auto *voice=new QComboBox;
+        for(const auto &entry:voices){auto v=entry.toObject();voice->addItem(v.value("label").toString(),v);}
+        QString selected=prefs.value("selectedVoiceId",catalog.value("default_voice").toString()).toString();
+        int selectedIndex=-1, defaultIndex=0;
+        for(int i=0;i<voice->count();++i){auto id=voice->itemData(i).toJsonObject().value("id").toString();if(id==selected)selectedIndex=i;if(id==catalog.value("default_voice").toString())defaultIndex=i;}
+        voice->setCurrentIndex(selectedIndex<0?defaultIndex:selectedIndex);
+        connect(voice,&QComboBox::currentIndexChanged,this,[=,this](int){prefs.setValue("selectedVoiceId",voice->currentData().toJsonObject().value("id").toString());});
+        if(voice->count()>1){section(l,tr("VOIX"));l->addWidget(voice);}else{voice->setParent(this);voice->hide();}
         auto *enhance=new QCheckBox(tr("Amélioration du signal source"));
         enhance->setChecked(prefs.value("sourceEnhance",true).toBool());
         connect(enhance,&QCheckBox::toggled,this,[this](bool v){prefs.setValue("sourceEnhance",v);});
@@ -172,9 +183,9 @@ public:
             QString models=QDir(QCoreApplication::applicationDirPath()).filePath("models");
             if(!QFile::exists(models+"/phone.weights")){models=QFileDialog::getExistingDirectory(this,tr("Dossier des modèles"));if(models.isEmpty())return;}
             worker=new AudioWorker;
-            worker->models=models;worker->speaker=voice->currentIndex();
-            const int offsets[]={-1,-1,-3,6,5,-2,-5,5,-6,5,7,4,0,-4,6};
-            worker->shift=qBound(-12,offsets[worker->speaker]+prefs.value("beatricePitch",0).toInt(),12);
+            auto selectedVoice=voice->currentData().toJsonObject();
+            worker->models=models;worker->speaker=selectedVoice.value("speaker").toInt();
+            worker->shift=qBound(-12,selectedVoice.value("pitch").toInt()+prefs.value("beatricePitch",0).toInt(),12);
             #ifdef _WIN32
             worker->source=input->currentText();worker->sink=output->currentText();
 #else
