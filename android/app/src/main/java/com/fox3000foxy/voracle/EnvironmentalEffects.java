@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Optional experimental local Ogg Opus post-treatment for converted voice.
- * Prepared recordings are available only in the debug APK.
+ * Prepared recordings are bundled in standard builds.
  */
 public final class EnvironmentalEffects implements AutoCloseable {
     private static final String TAG = "VoracleEnv";
