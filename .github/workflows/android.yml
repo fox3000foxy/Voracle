@@ -1,13 +1,30 @@
 name: Android build
 on:
   workflow_dispatch:
+    inputs:
+      signing_test:
+        description: "Test isolated release signing (no GitHub Release)"
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
-    paths: ['android/**', 'engine/beatrice/**', 'vendor/rnnoise/**', '.github/workflows/android.yml']
+    paths:
+      - 'android/**'
+      - 'engine/beatrice/**'
+      - 'vendor/rnnoise/**'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'engine/beatrice/**'
+      - 'vendor/rnnoise/**'
+      - '.github/workflows/android.yml'
 permissions:
   contents: read
 jobs:
-  android:
+  build:
+    name: Build unsigned release APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +41,79 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
-      - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git "$RUNNER_TEMP/pocketfft"
-      - name: Compile Android
+      - name: Fetch and verify public Beatrice models
+        env:
+          MODEL_URL: https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/beatrice-public-native-v1.tar.gz
+          MODEL_SHA256: c4aedecedf89ff3ae65461d7e04c10c7c7f18ef5561ed1db9e4660510fec6925
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/beatrice-public-native-v1.tar.gz" "$MODEL_URL"
+          echo "$MODEL_SHA256  $RUNNER_TEMP/beatrice-public-native-v1.tar.gz" | sha256sum --check --status
+          mkdir -p android/app/src/main/assets/beatrice-native
+          tar -tzf "$RUNNER_TEMP/beatrice-public-native-v1.tar.gz" > "$RUNNER_TEMP/model-entries.txt"
+          test "$(wc -l < "$RUNNER_TEMP/model-entries.txt")" -eq 18
+          while IFS= read -r entry; do
+            [[ "$entry" =~ ^(phone|pitch|vocoder-shared-v1|speaker-([0-9]|1[0-4]))\.weights$ ]] || { echo "Unexpected model entry: $entry" >&2; exit 1; }
+          done < "$RUNNER_TEMP/model-entries.txt"
+          tar -xzf "$RUNNER_TEMP/beatrice-public-native-v1.tar.gz" -C android/app/src/main/assets/beatrice-native --no-same-owner --no-same-permissions
+          test "$(find android/app/src/main/assets/beatrice-native -maxdepth 1 -name '*.weights' -type f | wc -l)" -eq 18
+          python3 - <<'PYTHON'
+          import hashlib,json,pathlib
+          p=pathlib.Path('android/app/src/main/assets/beatrice-native')
+          (p/'manifest.json').write_text(json.dumps({f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in p.glob('*.weights')},sort_keys=True))
+          PYTHON
+      - name: Install PocketFFT
+        run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git "$RUNNER_TEMP/pocketfft"
+      - name: Compile release APK (unsigned)
         working-directory: android
-        run: gradle :app:assembleDebug --console=plain --no-daemon -PrnnoiseRoot="$GITHUB_WORKSPACE/vendor/rnnoise" -PpocketfftRoot="$RUNNER_TEMP/pocketfft"
+        run: gradle :app:assembleRelease --console=plain --no-daemon -PrnnoiseRoot="$GITHUB_WORKSPACE/vendor/rnnoise" -PpocketfftRoot="$RUNNER_TEMP/pocketfft"
+      - name: Upload unsigned APK for signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: voracle-android-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+  sign:
+    name: Sign release APK
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.signing_test == true && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: voracle-android-unsigned
+      - name: Install Android build tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - run: sdkmanager 'build-tools;36.0.0'
+      - name: Sign and validate APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_CERT: 6f415051c6b663825eca93bde7b6c4838bb242b1ebb2369f532ae922a79bbe85
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/voracle-release.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          "$BUILD_TOOLS/zipalign" -f -p 4 app-release-unsigned.apk app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out Voracle-2.4.1-android-arm64.apk app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs Voracle-2.4.1-android-arm64.apk
+          actual=$("$BUILD_TOOLS/apksigner" verify --print-certs Voracle-2.4.1-android-arm64.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          [[ "$actual" == "$EXPECTED_CERT" ]] || { echo 'Release signing certificate mismatch' >&2; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voracle-2.4.1-android-signed-test
+          path: Voracle-2.4.1-android-arm64.apk
+          if-no-files-found: error
+          retention-days: 7

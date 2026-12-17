@@ -44,3 +44,6 @@ dependencies {
 tasks.withType(JavaCompile).configureEach {
     options.compilerArgs.add('-Xlint:deprecation')
 }
+
+// Release artifacts are signed in an isolated CI job. The compiler never receives
+// the production keystore or signing credentials.
