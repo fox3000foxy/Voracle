@@ -1,7 +1,0 @@
-{
-  "name": "voracle-wasm-smoke",
-  "private": true,
-  "type": "module",
-  "scripts": { "smoke": "node smoke.mjs" },
-  "dependencies": { "onnxruntime-web": "1.31.1" }
-}
