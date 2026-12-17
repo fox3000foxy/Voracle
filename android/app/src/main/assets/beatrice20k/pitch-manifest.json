@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "calibration": "provisional: WORLD DIO StoneMask validation corpus median vs Record-17 at zero pitch",
+  "calibration": "provisional: WORLD DIO StoneMask validation corpus median vs source validation recording at zero pitch",
   "voices": {
     "axel": {
       "default_pitch_semitones": -1,
