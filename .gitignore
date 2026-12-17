@@ -22,5 +22,3 @@ android/app/.cxx/
 *.weights
 
 android/.kotlin/
-
-android/app/src/main/assets/beatrice-native/manifest.json

@@ -85,7 +85,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
 
         TextView title = new TextView(this);
-        title.setText(R.string.app_name); title.setTextSize(27); title.setTextColor(TEXT);
+        title.setText("Voracle"); title.setTextSize(27); title.setTextColor(TEXT);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
