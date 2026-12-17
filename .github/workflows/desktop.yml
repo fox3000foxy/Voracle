@@ -1,0 +1,27 @@
+name: Desktop build
+on:
+  push:
+    paths: ['desktop/**', 'engine/beatrice/**', 'vendor/**', 'android/app/src/main/cpp/**', '.github/workflows/desktop.yml']
+  pull_request:
+  workflow_dispatch:
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libpulse-dev libsamplerate0-dev ninja-build
+      - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git /tmp/pocketfft
+      - run: cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPOCKETFFT_ROOT=/tmp/pocketfft -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - run: cmake --build build --parallel 2
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          modules: qtmultimedia
+      - run: vcpkg install libsamplerate:x64-windows
+      - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git pocketfft
+      - run: cmake -S desktop -B build -A x64 "-DPOCKETFFT_ROOT=$env:GITHUB_WORKSPACE/pocketfft" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+      - run: cmake --build build --config Release --parallel 2

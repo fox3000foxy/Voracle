@@ -318,7 +318,7 @@ public final class VirtualMicUserService extends IVirtualMicRoute.Stub {
                         stereo[i * 2] = stereo[i * 2 + 1] = smooth;
                     }
                 }
-                // Match the extension's 5 ms fade-in/fade-out on underruns.
+                // Apply a 5 ms fade-in/fade-out on underruns.
                 for (int i = 0; i < 960; i++) {
                     fade = packet != null ? Math.min(240, fade + 1) : Math.max(0, fade - 1);
                     float gain = fade / 240f;

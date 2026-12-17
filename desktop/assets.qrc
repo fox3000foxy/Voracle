@@ -1,1 +1,1 @@
-<RCC><qresource prefix="/voracle"><file alias="icon.png">../extension/chromium/icons/icon128.png</file></qresource></RCC>
+<RCC><qresource prefix="/voracle"><file alias="icon.png">../android/app/src/main/res/drawable-nodpi/voracle_public.png</file></qresource></RCC>
