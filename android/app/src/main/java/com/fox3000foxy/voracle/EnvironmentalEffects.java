@@ -90,15 +90,15 @@ public final class EnvironmentalEffects implements AutoCloseable {
         if (!approved) return null;
         JSONObject cfg = new JSONObject(assetText(context, ROOT + "/profiles/" + id + ".json"));
         if (!id.equals(cfg.getString("id")) || cfg.getInt("sample_rate") != 24000)
-            throw new IllegalArgumentException("Unsupported environmental profile");
+            throw new IllegalArgumentException(context.getString(R.string.error_unsupported_env_profile));
         String assetName = cfg.getString("asset");
         if (!assetName.matches("environmental/ambiences/[a-zA-Z0-9_.-]+[.]opus"))
-            throw new IllegalArgumentException("Invalid environmental path");
+            throw new IllegalArgumentException(context.getString(R.string.error_invalid_env_path));
         String hash = cfg.getString("sha256");
-        if (!hash.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Missing SHA-256");
+        if (!hash.matches("[0-9a-f]{64}")) throw new IllegalArgumentException(context.getString(R.string.error_missing_sha256));
         File destination = new File(context.getFilesDir(), "environmental/" + id + "-" + hash.substring(0, 12) + "-" + new File(assetName).getName());
         File parent = destination.getParentFile();
-        if (!parent.isDirectory() && !parent.mkdirs()) throw new java.io.IOException("Could not create environmental directory");
+        if (!parent.isDirectory() && !parent.mkdirs()) throw new java.io.IOException(context.getString(R.string.error_create_env_dir));
         if (!destination.isFile() || destination.length() != cfg.getLong("asset_size_bytes") || !hash.equals(sha256(destination))) {
             File tmp = new File(parent, destination.getName() + ".tmp");
             try {
@@ -108,10 +108,10 @@ public final class EnvironmentalEffects implements AutoCloseable {
                     while ((n = input.read(buf)) >= 0) if (n > 0) out.write(buf, 0, n);
                 }
                 if (tmp.length() != cfg.getLong("asset_size_bytes") || !hash.equals(sha256(tmp)))
-                    throw new java.io.IOException("Test recording checksum mismatch");
+                    throw new java.io.IOException(context.getString(R.string.error_ambience_checksum));
                 if (destination.exists() && !destination.delete())
-                    throw new java.io.IOException("Cannot replace cached ambience");
-                if (!tmp.renameTo(destination)) throw new java.io.IOException("Cannot cache ambience");
+                    throw new java.io.IOException(context.getString(R.string.error_cannot_replace_ambience));
+                if (!tmp.renameTo(destination)) throw new java.io.IOException(context.getString(R.string.error_cannot_cache_ambience));
             } finally { tmp.delete(); }
         }
         EnvironmentalEffects effect = new EnvironmentalEffects(0);
@@ -119,7 +119,7 @@ public final class EnvironmentalEffects implements AutoCloseable {
                 (float) cfg.optDouble("voice_gain_db", 0),
                 (float) cfg.optDouble("ambience_gain_db", -45),
                 (float) cfg.optDouble("voice_ambience_lowpass_hz", 0), outputRate);
-        if (effect.handle == 0) throw new java.io.IOException("Opus ambience failed to start");
+        if (effect.handle == 0) throw new java.io.IOException(context.getString(R.string.error_opus_start));
         effect.profile = id;
         String prefix = "env_" + id + "_";
         effect.preferenceKeys = new String[]{prefix+"ambience",prefix+"voice",prefix+"intensity",prefix+"hp",prefix+"lp"};

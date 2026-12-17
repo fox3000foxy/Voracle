@@ -46,7 +46,9 @@ class VoiceCatalog(context: Context) {
         require(builtins.all { it.pitch in -12..12 }) { "Invalid built-in pitch" }
         builtinVoices = builtins
 
-        val store = VoicePackStore(File(context.filesDir, "voice-packs"))
+        val store = VoicePackStore(File(context.filesDir, "voice-packs")) { id, args ->
+            if (args.isEmpty()) context.getString(id) else context.getString(id, *args)
+        }
         packs = store.scan()
         packVoices = packs.flatMap { pack ->
             pack.voices.map { voice ->

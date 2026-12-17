@@ -91,20 +91,20 @@ public final class VirtualMicControls extends BroadcastReceiver {
 
     static void arm(Context app) {
         if (ConversionService.active) {
-            ConversionService.status = "Arrête d’abord l’écoute locale";
-            show(app, "Stop the current microphone session first");
+            ConversionService.status = app.getString(R.string.status_stop_local_first); ConversionService.statusIsError = true;
+            show(app, app.getString(R.string.status_stop_session_first));
             return;
         }
         if (!VoracleAccessibilityService.available()) {
-            ConversionService.status = "Active le service d’accessibilité Voracle";
-            show(app, "Enable Voracle accessibility service first");
+            ConversionService.status = app.getString(R.string.status_enable_a11y_first); ConversionService.statusIsError = true;
+            show(app, app.getString(R.string.status_enable_a11y_first));
             openAccessibilitySettings(app);
             return;
         }
         try {
             if (!shizukuReady()) {
-                ConversionService.status = "Shizuku indisponible ou permission manquante";
-                show(app, "Open Voracle to connect Shizuku");
+                ConversionService.status = app.getString(R.string.status_shizuku_unavailable); ConversionService.statusIsError = true;
+                show(app, app.getString(R.string.status_open_voracle_shizuku));
                 return;
             }
             int uid = -1; // Global capture-preset routing
@@ -125,26 +125,26 @@ public final class VirtualMicControls extends BroadcastReceiver {
                             route.arm(uid, input);
                         }
                         state = State.PREPARED;
-                        ConversionService.status = "Virtual microphone ready";
+                        ConversionService.status = app.getString(R.string.status_virtual_ready); ConversionService.statusIsError = false;
                         show(app, null);
                         begin(app);
                     } catch (Exception error) {
-                        finish(app, "Could not arm: " + error.getMessage(), false);
+                        finish(app, app.getString(R.string.status_could_not_arm, error.getMessage()), false);
                     }
                 }
 
                 @Override public void onServiceDisconnected(ComponentName name) {
-                    if (connection == this) finish(app, "Shizuku disconnected", true);
+                    if (connection == this) finish(app, app.getString(R.string.status_shizuku_disconnected_short), true);
                 }
             };
             Shizuku.bindUserService(arguments, connection);
             ServiceConnection pending = connection;
             new android.os.Handler(app.getMainLooper()).postDelayed(() -> {
                 if (state == State.ARMING && connection == pending)
-                    finish(app, "Shizuku did not respond", false);
+                    finish(app, app.getString(R.string.status_shizuku_no_response), false);
             }, 10000);
         } catch (Exception error) {
-            finish(app, "Could not arm: " + error.getMessage(), false);
+            finish(app, app.getString(R.string.status_could_not_arm, error.getMessage()), false);
         }
     }
 
@@ -162,7 +162,7 @@ public final class VirtualMicControls extends BroadcastReceiver {
                 app.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (RuntimeException ignored) {
-                show(app, "Open Settings > Accessibility > Voracle");
+                show(app, app.getString(R.string.status_open_settings_a11y));
             }
         }
     }
@@ -172,19 +172,19 @@ public final class VirtualMicControls extends BroadcastReceiver {
             app.startForegroundService(new Intent(app, ConversionService.class)
                     .setAction(ConversionService.START_VIRTUAL));
         } catch (RuntimeException error) {
-            show(app, "Open Voracle to start conversion");
+            show(app, app.getString(R.string.status_open_voracle_start));
         }
     }
 
     static boolean claimStart(Context app) {
         if (state != State.PREPARED) return false;
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            show(app, "Open Voracle and grant microphone access");
+            show(app, app.getString(R.string.status_grant_mic));
             return false;
         }
         try {
             if (route == null || !VoracleAccessibilityService.available()) {
-                show(app, "Enable Voracle accessibility service first");
+                show(app, app.getString(R.string.status_enable_a11y_first));
                 return false;
             }
             state = State.ACTIVE;
@@ -194,7 +194,7 @@ public final class VirtualMicControls extends BroadcastReceiver {
             show(app, null);
             return true;
         } catch (Exception error) {
-            show(app, "Recording check failed: " + error.getMessage());
+            show(app, app.getString(R.string.status_recording_check_failed, error.getMessage()));
             return false;
         }
     }
@@ -205,7 +205,7 @@ public final class VirtualMicControls extends BroadcastReceiver {
             missingTargetChecks = route != null && route.isTargetRecording() ? 0 : missingTargetChecks + 1;
             // Keep the virtual microphone armed between target recordings.
         } catch (Exception failure) {
-            finish(app, "Shizuku recording check failed", true);
+            finish(app, app.getString(R.string.status_shizuku_recording_check_failed), true);
             return;
         }
         if (inputMuted != muted) {
@@ -231,8 +231,8 @@ public final class VirtualMicControls extends BroadcastReceiver {
         if (wasActive && stopCapture) {
             app.startService(new Intent(app, ConversionService.class).setAction(ConversionService.STOP));
         }
-        if (reason != null) ConversionService.status = reason;
-        else if (!ConversionService.active) ConversionService.status = "Virtual microphone off";
+        if (reason != null) { ConversionService.status = reason; ConversionService.statusIsError = true; }
+        else if (!ConversionService.active) { ConversionService.status = app.getString(R.string.status_virtual_off); ConversionService.statusIsError = false; }
         show(app, reason);
     }
 
@@ -245,7 +245,7 @@ public final class VirtualMicControls extends BroadcastReceiver {
             return;
         }
         NotificationChannel quiet = new NotificationChannel(
-                CHANNEL, "Silent voice conversion", NotificationManager.IMPORTANCE_MIN);
+                CHANNEL, app.getString(R.string.notification_channel_conversion), NotificationManager.IMPORTANCE_MIN);
         quiet.setSound(null, null);
         quiet.enableVibration(false);
         quiet.setShowBadge(false);
@@ -253,28 +253,28 @@ public final class VirtualMicControls extends BroadcastReceiver {
         PendingIntent open = PendingIntent.getActivity(app, 24, new Intent(app, MainActivity.class), FLAGS);
         Notification.Builder notification = new Notification.Builder(app, CHANNEL)
                 .setSmallIcon(R.drawable.voracle_notification)
-                .setContentTitle("Voracle · Virtual microphone")
+                .setContentTitle(app.getString(R.string.virtual_mic_title))
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true);
         switch (state) {
             case OFF:
-                notification.setContentText(detail == null ? "Off · Audio Recorder" : detail);
-                notification.addAction(action(app, "arm", "On", 25));
+                notification.setContentText(detail == null ? app.getString(R.string.virtual_mic_off_recorder) : detail);
+                notification.addAction(action(app, "arm", app.getString(R.string.action_on), 25));
                 break;
             case ARMING:
-                notification.setContentText("Preparing virtual microphone…");
-                notification.addAction(action(app, "stop", "Cancel", 27));
+                notification.setContentText(app.getString(R.string.virtual_mic_preparing));
+                notification.addAction(action(app, "stop", app.getString(R.string.action_cancel), 27));
                 break;
             case PREPARED:
-                notification.setContentText(detail == null ? "Starting conversion…" : detail);
-                notification.addAction(action(app, "stop", "Off", 27));
+                notification.setContentText(detail == null ? app.getString(R.string.virtual_mic_starting) : detail);
+                notification.addAction(action(app, "stop", app.getString(R.string.action_off), 27));
                 break;
             case ACTIVE:
                 notification.setContentText(inputMuted
-                        ? "Android muted the physical microphone"
-                        : "On · VoxCore to Audio Recorder");
-                notification.addAction(action(app, "stop", "Off", 27));
+                        ? app.getString(R.string.virtual_mic_muted)
+                        : app.getString(R.string.virtual_mic_on_recorder));
+                notification.addAction(action(app, "stop", app.getString(R.string.action_off), 27));
                 break;
         }
         // The foreground conversion service owns this same notification ID.

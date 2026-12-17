@@ -112,15 +112,20 @@ inline bool jsonInt(const QJsonValue &v, int &out) {
     return true;
 }
 
+// Error messages are user-presentable (shown in dialogs), so they go
+// through the "VoicePackStore" translation context like UI strings.
+inline std::string translated(const char *message) {
+    return QCoreApplication::translate("VoicePackStore", message).toStdString();
+}
 inline void require(bool condition, const char *message) {
-    if (!condition) throw std::runtime_error(message);
+    if (!condition) throw std::runtime_error(translated(message));
 }
 
 inline QString cleanText(const QJsonValue &v, const char *message, int maxLength) {
     QString s = v.toString();
-    if (!v.isString() || s.trimmed().isEmpty() || s.size() > maxLength) throw std::runtime_error(message);
+    if (!v.isString() || s.trimmed().isEmpty() || s.size() > maxLength) throw std::runtime_error(translated(message));
     for (QChar c : s)
-        if (c.unicode() < 32) throw std::runtime_error(message);
+        if (c.unicode() < 32) throw std::runtime_error(translated(message));
     return s;
 }
 

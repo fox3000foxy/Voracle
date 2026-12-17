@@ -10,6 +10,7 @@
 #endif
 #include <rnnoise.h>
 #include <samplerate.h>
+#include <QCoreApplication>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -80,9 +81,9 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
  int err=0;
  pa_buffer_attr attr{(uint32_t)-1,static_cast<uint32_t>(480*4*bufferMs/10),(uint32_t)-1,480*4,480*4};
  using Pulse=std::unique_ptr<pa_simple,decltype(&pa_simple_free)>;
- Pulse input(pa_simple_new(nullptr,"Voracle",PA_STREAM_RECORD,source.empty()?nullptr:source.c_str(),"Microphone",&spec,nullptr,&attr,&err),pa_simple_free);
+ Pulse input(pa_simple_new(nullptr,"Voracle",PA_STREAM_RECORD,source.empty()?nullptr:source.c_str(),QCoreApplication::translate("Window","Microphone").toUtf8().constData(),&spec,nullptr,&attr,&err),pa_simple_free);
  if(!input)throw std::runtime_error(pa_strerror(err));
- Pulse output(pa_simple_new(nullptr,"Voracle",PA_STREAM_PLAYBACK,sink.empty()?nullptr:sink.c_str(),"Converted audio",&spec,nullptr,&attr,&err),pa_simple_free);
+ Pulse output(pa_simple_new(nullptr,"Voracle",PA_STREAM_PLAYBACK,sink.empty()?nullptr:sink.c_str(),QCoreApplication::translate("Window","Converted audio").toUtf8().constData(),&spec,nullptr,&attr,&err),pa_simple_free);
  if(!output)throw std::runtime_error(pa_strerror(err));
 #endif
  using Noise=std::unique_ptr<DenoiseState,decltype(&rnnoise_destroy)>;

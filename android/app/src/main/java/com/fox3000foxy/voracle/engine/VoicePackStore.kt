@@ -22,7 +22,11 @@ import java.util.zip.ZipFile
  * PNG header dimensions are checked before any bytes are decoded. Iconless
  * packs remain valid and render with a generic fallback.
  */
-class VoicePackStore(private val root: File) {
+class VoicePackStore(
+    private val root: File,
+    /** Localized error formatter from Android string resources; tests inject a plain fallback. */
+    private val formatError: (Int, Array<out Any>) -> String = { id, args -> "error#$id" },
+) {
 
     class VoicePackException(message: String) : Exception(message)
 
@@ -43,9 +47,13 @@ class VoicePackStore(private val root: File) {
     )
 
     private fun fail(message: String): Nothing = throw VoicePackException(message)
+    private fun fail(resId: Int, vararg args: Any): Nothing = fail(formatError(resId, args))
 
     private fun req(condition: Boolean, message: String) {
         if (!condition) fail(message)
+    }
+    private fun req(condition: Boolean, resId: Int, vararg args: Any) {
+        if (!condition) fail(resId, *args)
     }
 
     // ---------- limits ----------
@@ -93,21 +101,21 @@ class VoicePackStore(private val root: File) {
 
     // ---------- JSON validation ----------
 
-    private fun reqInt(obj: JSONObject, key: String, message: String): Int {
+    private fun reqInt(obj: JSONObject, key: String, resId: Int): Int {
         return when (val v = obj.opt(key)) {
             is Int -> v
-            is Long -> if (v in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) v.toInt() else fail(message)
-            else -> fail(message)
+            is Long -> if (v in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) v.toInt() else fail(resId)
+            else -> fail(resId)
         }
     }
 
-    private fun reqString(obj: JSONObject, key: String, message: String): String {
+    private fun reqString(obj: JSONObject, key: String, resId: Int): String {
         val v = obj.opt(key)
-        return if (v is String) v else fail(message)
+        return if (v is String) v else fail(resId)
     }
 
-    private fun reqCleanText(value: String, message: String, maxLength: Int) {
-        req(value.isNotBlank() && value.length <= maxLength && value.none { it.code < 32 }, message)
+    private fun reqCleanText(value: String, resId: Int, maxLength: Int) {
+        req(value.isNotBlank() && value.length <= maxLength && value.none { it.code < 32 }, resId)
     }
 
     /** Returns Triple(packId, packName, version). */
@@ -115,15 +123,15 @@ class VoicePackStore(private val root: File) {
         val obj = try {
             JSONObject(text)
         } catch (e: Exception) {
-            fail("Invalid pack.json: ${e.message}")
+            fail(com.fox3000foxy.voracle.R.string.err_invalid_pack_json, e.message ?: "")
         }
-        req(reqInt(obj, "schema_version", "Invalid pack schema") == 1, "Invalid pack schema")
-        val packId = reqString(obj, "pack_id", "Invalid pack ID")
-        req(isValidPackId(packId), "Invalid pack ID")
-        val name = reqString(obj, "pack_name", "Invalid pack name")
-        reqCleanText(name, "Invalid pack name", 128)
-        val version = reqString(obj, "version", "Invalid version")
-        req(VERSION_REGEX.matches(version), "Invalid version")
+        req(reqInt(obj, "schema_version", com.fox3000foxy.voracle.R.string.err_invalid_pack_schema) == 1, com.fox3000foxy.voracle.R.string.err_invalid_pack_schema)
+        val packId = reqString(obj, "pack_id", com.fox3000foxy.voracle.R.string.err_invalid_pack_id)
+        req(isValidPackId(packId), com.fox3000foxy.voracle.R.string.err_invalid_pack_id)
+        val name = reqString(obj, "pack_name", com.fox3000foxy.voracle.R.string.err_invalid_pack_name)
+        reqCleanText(name, com.fox3000foxy.voracle.R.string.err_invalid_pack_name, 128)
+        val version = reqString(obj, "version", com.fox3000foxy.voracle.R.string.err_invalid_version)
+        req(VERSION_REGEX.matches(version), com.fox3000foxy.voracle.R.string.err_invalid_version)
         return Triple(packId, name, version)
     }
 
@@ -132,27 +140,27 @@ class VoicePackStore(private val root: File) {
         val obj = try {
             JSONObject(text)
         } catch (e: Exception) {
-            fail("Invalid voice-catalog.json: ${e.message}")
+            fail(com.fox3000foxy.voracle.R.string.err_invalid_catalog_file, e.message ?: "")
         }
-        req(reqInt(obj, "schema_version", "Invalid voice catalog") == 1, "Invalid voice catalog")
-        val array = obj.optJSONArray("voices") ?: fail("Invalid voice catalog")
-        req(array.length() >= 1, "Invalid voice catalog")
+        req(reqInt(obj, "schema_version", com.fox3000foxy.voracle.R.string.err_invalid_catalog) == 1, com.fox3000foxy.voracle.R.string.err_invalid_catalog)
+        val array = obj.optJSONArray("voices") ?: fail(com.fox3000foxy.voracle.R.string.err_invalid_catalog)
+        req(array.length() >= 1, com.fox3000foxy.voracle.R.string.err_invalid_catalog)
         val voices = ArrayList<Voice>(array.length())
         for (i in 0 until array.length()) {
-            val v = array.optJSONObject(i) ?: fail("Invalid voice catalog")
-            val id = reqString(v, "id", "Invalid voice ID")
-            req(isValidVoiceId(id), "Invalid voice ID")
-            val label = reqString(v, "label", "Invalid voice label")
-            reqCleanText(label, "Invalid voice label", 256)
-            val speaker = reqInt(v, "speaker", "Invalid speaker index")
-            val pitch = reqInt(v, "pitch", "Invalid pitch")
-            req(pitch in -12..12, "Invalid pitch")
+            val v = array.optJSONObject(i) ?: fail(com.fox3000foxy.voracle.R.string.err_invalid_catalog)
+            val id = reqString(v, "id", com.fox3000foxy.voracle.R.string.err_invalid_voice_id)
+            req(isValidVoiceId(id), com.fox3000foxy.voracle.R.string.err_invalid_voice_id)
+            val label = reqString(v, "label", com.fox3000foxy.voracle.R.string.err_invalid_voice_label)
+            reqCleanText(label, com.fox3000foxy.voracle.R.string.err_invalid_voice_label, 256)
+            val speaker = reqInt(v, "speaker", com.fox3000foxy.voracle.R.string.err_invalid_speaker)
+            val pitch = reqInt(v, "pitch", com.fox3000foxy.voracle.R.string.err_invalid_pitch)
+            req(pitch in -12..12, com.fox3000foxy.voracle.R.string.err_invalid_pitch)
             voices += Voice(id, label, speaker, pitch)
         }
-        req(voices.map { it.id }.distinct().size == voices.size, "Duplicate voice ID")
-        req(voices.map { it.speaker }.sorted() == voices.indices.toList(), "Speaker indices must be contiguous")
-        val defaultVoice = reqString(obj, "default_voice", "Invalid default voice")
-        req(voices.any { it.id == defaultVoice }, "Invalid default voice")
+        req(voices.map { it.id }.distinct().size == voices.size, com.fox3000foxy.voracle.R.string.err_duplicate_voice_id)
+        req(voices.map { it.speaker }.sorted() == voices.indices.toList(), com.fox3000foxy.voracle.R.string.err_speakers_contiguous)
+        val defaultVoice = reqString(obj, "default_voice", com.fox3000foxy.voracle.R.string.err_invalid_default_voice)
+        req(voices.any { it.id == defaultVoice }, com.fox3000foxy.voracle.R.string.err_invalid_default_voice)
         return defaultVoice to voices
     }
 
@@ -164,7 +172,7 @@ class VoicePackStore(private val root: File) {
         } else {
             for (i in 0 until voiceCount) result["vocoder-$i.weights"] = SHARED_VOCODER_SIZE
         }
-        req(files == result.keys, "Unexpected or missing model files")
+        req(files == result.keys, com.fox3000foxy.voracle.R.string.err_unexpected_models)
         return result
     }
 
@@ -180,13 +188,13 @@ class VoicePackStore(private val root: File) {
     // ---------- reading ----------
 
     private fun readBounded(file: File, label: String): ByteArray {
-        req(file.isFile, "Missing $label")
-        req(file.length() <= MAX_METADATA_BYTES, "$label too large")
+        req(file.isFile, com.fox3000foxy.voracle.R.string.err_missing_file, label)
+        req(file.length() <= MAX_METADATA_BYTES, com.fox3000foxy.voracle.R.string.err_file_too_large, label)
         return file.readBytes()
     }
 
     private fun readEntryBounded(zip: ZipFile, entry: ZipEntry, label: String, maxBytes: Long = MAX_METADATA_BYTES): ByteArray {
-        if (entry.size > maxBytes) fail("$label too large")
+        if (entry.size > maxBytes) fail(com.fox3000foxy.voracle.R.string.err_file_too_large, label)
         val out = java.io.ByteArrayOutputStream()
         zip.getInputStream(entry).use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -194,7 +202,7 @@ class VoicePackStore(private val root: File) {
                 val n = input.read(buffer)
                 if (n < 0) break
                 out.write(buffer, 0, n)
-                if (out.size() > maxBytes) fail("$label too large")
+                if (out.size() > maxBytes) fail(com.fox3000foxy.voracle.R.string.err_file_too_large, label)
             }
         }
         return out.toByteArray()
@@ -209,15 +217,15 @@ class VoicePackStore(private val root: File) {
      * decoder sees the data. Returns width to height.
      */
     private fun pngDimensions(bytes: ByteArray, label: String): Pair<Int, Int> {
-        req(bytes.size >= 24, "Invalid PNG icon: $label")
+        req(bytes.size >= 24, com.fox3000foxy.voracle.R.string.err_invalid_png_icon, label)
         req(bytes[0].toInt() and 0xFF == 0x89 && bytes[1].toInt() == 0x50 &&
             bytes[2].toInt() == 0x4E && bytes[3].toInt() == 0x47 &&
             bytes[4].toInt() == 0x0D && bytes[5].toInt() == 0x0A &&
             bytes[6].toInt() == 0x1A && bytes[7].toInt() == 0x0A,
-            "Invalid PNG icon: $label")
+            com.fox3000foxy.voracle.R.string.err_invalid_png_icon, label)
         req(bytes[12].toInt() == 0x49 && bytes[13].toInt() == 0x48 &&
             bytes[14].toInt() == 0x44 && bytes[15].toInt() == 0x52,
-            "Invalid PNG icon: $label")
+            com.fox3000foxy.voracle.R.string.err_invalid_png_icon, label)
         fun be32(offset: Int): Long =
             ((bytes[offset].toLong() and 0xFF) shl 24) or
                 ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
@@ -226,18 +234,18 @@ class VoicePackStore(private val root: File) {
         val width = be32(16)
         val height = be32(20)
         req(width in 1..MAX_ICON_DIMENSION.toLong() && height in 1..MAX_ICON_DIMENSION.toLong(),
-            "PNG icon too large: $label")
+            com.fox3000foxy.voracle.R.string.err_png_too_large, label)
         return width.toInt() to height.toInt()
     }
 
     private fun validateIconBytes(bytes: ByteArray, label: String) {
-        req(bytes.size <= MAX_ICON_BYTES, "PNG icon too large: $label")
+        req(bytes.size <= MAX_ICON_BYTES, com.fox3000foxy.voracle.R.string.err_png_too_large, label)
         pngDimensions(bytes, label)
     }
 
     private fun validateInstalledIcon(file: File, label: String): File {
-        req(file.isFile, "Missing icon: $label")
-        req(file.length() in 1..MAX_ICON_BYTES, "PNG icon too large: $label")
+        req(file.isFile, com.fox3000foxy.voracle.R.string.err_missing_icon, label)
+        req(file.length() in 1..MAX_ICON_BYTES, com.fox3000foxy.voracle.R.string.err_png_too_large, label)
         validateIconBytes(file.readBytes(), label)
         return file
     }
@@ -276,8 +284,8 @@ class VoicePackStore(private val root: File) {
     private fun loadPack(directory: File): Pack {
         val (packId, name, version) =
             parsePackMetadata(readBounded(File(directory, "pack.json"), "pack.json").toString(Charsets.UTF_8))
-        req(packId != OFFICIAL_PACK_ID, "Official pack is built in, not a runtime pack")
-        req(packId == directory.name, "Pack directory mismatch: ${directory.name}")
+        req(packId != OFFICIAL_PACK_ID, com.fox3000foxy.voracle.R.string.err_official_builtin)
+        req(packId == directory.name, com.fox3000foxy.voracle.R.string.err_pack_dir_mismatch, directory.name)
         val (defaultVoiceId, voices) = parseCatalog(
             readBounded(File(directory, "voice-catalog.json"), "voice-catalog.json").toString(Charsets.UTF_8),
         )
@@ -285,10 +293,10 @@ class VoicePackStore(private val root: File) {
         val files = modelsDirectory.listFiles()
             ?.filter { it.isFile && it.name != "manifest.json" }
             ?.associate { it.name to it.length() }
-            ?: fail("Invalid pack layout: ${directory.name}")
+            ?: fail(com.fox3000foxy.voracle.R.string.err_invalid_pack_layout, directory.name)
         val expected = expectedModels(files.keys, voices.size)
         for ((name, size) in expected) {
-            req(files[name] == size, "Invalid model: $name")
+            req(files[name] == size, com.fox3000foxy.voracle.R.string.err_invalid_model, name)
         }
         // Optional icons: validated when present, absent entirely is fine.
         val iconFile = File(directory, "icon.png")
@@ -296,12 +304,12 @@ class VoicePackStore(private val root: File) {
         val iconsDir = File(directory, "icons")
         val voiceIconFiles = sortedMapOf<String, File>()
         if (iconsDir.exists()) {
-            req(iconsDir.isDirectory, "Invalid icons directory")
+            req(iconsDir.isDirectory, com.fox3000foxy.voracle.R.string.err_invalid_icons_dir)
             val voiceIds = voices.map { it.id }.toSet()
             iconsDir.listFiles()?.forEach { child ->
-                req(child.isFile && child.name.endsWith(".png"), "Unexpected icon entry: ${child.name}")
+                req(child.isFile && child.name.endsWith(".png"), com.fox3000foxy.voracle.R.string.err_unexpected_icon_entry, child.name)
                 val voiceId = child.name.removeSuffix(".png")
-                req(voiceId in voiceIds, "Icon for unknown voice: ${child.name}")
+                req(voiceId in voiceIds, com.fox3000foxy.voracle.R.string.err_icon_unknown_voice, child.name)
                 voiceIconFiles[voiceId] = validateInstalledIcon(child, "icons/${child.name}")
             }
         }
@@ -312,15 +320,15 @@ class VoicePackStore(private val root: File) {
     // ---------- import ----------
 
     fun importZip(zipFile: File): Pack {
-        req(zipFile.isFile, "Missing ZIP file")
+        req(zipFile.isFile, com.fox3000foxy.voracle.R.string.err_missing_zip)
         val zip = try {
             ZipFile(zipFile)
         } catch (e: Exception) {
-            fail("Invalid ZIP file: ${e.message}")
+            fail(com.fox3000foxy.voracle.R.string.err_invalid_zip_file, e.message ?: "")
         }
         zip.use { zf ->
             val rawEntries = zf.entries().toList()
-            req(rawEntries.size <= MAX_ENTRIES, "Too many ZIP entries")
+            req(rawEntries.size <= MAX_ENTRIES, com.fox3000foxy.voracle.R.string.err_too_many_entries)
 
             // Normalize and safety-check every entry before extracting anything.
             val entries = LinkedHashMap<String, ZipEntry>()
@@ -332,30 +340,30 @@ class VoicePackStore(private val root: File) {
                     var dir = rawName.trimEnd('/')
                     while (dir.startsWith("./")) dir = dir.substring(2)
                     req(dir.isEmpty() || dir == "." || dir == "models" || dir == "icons",
-                        "Unexpected directory: $rawName")
+                        com.fox3000foxy.voracle.R.string.err_unexpected_directory, rawName)
                     continue
                 }
                 var name = rawName
                 while (name.startsWith("./")) name = name.substring(2)
-                req(isSafeEntryName(name), "Unsafe ZIP path: $rawName")
-                req(seen.add(name), "Duplicate ZIP entry: $name")
+                req(isSafeEntryName(name), com.fox3000foxy.voracle.R.string.err_unsafe_zip_path, rawName)
+                req(seen.add(name), com.fox3000foxy.voracle.R.string.err_duplicate_zip_entry, name)
                 if (entry.size > 0) {
                     totalUncompressed += entry.size
-                    req(totalUncompressed <= MAX_TOTAL_UNCOMPRESSED, "Pack exceeds 2 GiB")
+                    req(totalUncompressed <= MAX_TOTAL_UNCOMPRESSED, com.fox3000foxy.voracle.R.string.err_pack_too_large)
                 }
                 if (isJunkEntry(name)) continue
                 entries[name] = entry
             }
 
             val packEntry = entries["pack.json"]
-                ?: fail("Missing pack.json (files must be at ZIP root)")
+                ?: fail(com.fox3000foxy.voracle.R.string.err_missing_pack_json_root)
             val catalogEntry = entries["voice-catalog.json"]
-                ?: fail("Missing voice-catalog.json (files must be at ZIP root)")
+                ?: fail(com.fox3000foxy.voracle.R.string.err_missing_catalog_root)
             val packBytes = readEntryBounded(zf, packEntry, "pack.json")
             val (packId, packName, version) =
                 parsePackMetadata(packBytes.toString(Charsets.UTF_8))
             req(packId != OFFICIAL_PACK_ID,
-                "Official Flamingo voices are already built in; this pack was not imported")
+                com.fox3000foxy.voracle.R.string.err_official_already_builtin)
             val catalogBytes = readEntryBounded(zf, catalogEntry, "voice-catalog.json")
             val (_, voices) = parseCatalog(catalogBytes.toString(Charsets.UTF_8))
 
@@ -365,20 +373,20 @@ class VoicePackStore(private val root: File) {
                     val iconName = name.removePrefix("icons/")
                     req('/' !in iconName && iconName.endsWith(".png") &&
                         iconName.removeSuffix(".png") in voices.map { it.id }.toSet(),
-                        "Unexpected entry: $name")
+                        com.fox3000foxy.voracle.R.string.err_unexpected_entry, name)
                     continue
                 }
-                req(name.startsWith("models/"), "Unexpected entry: $name")
+                req(name.startsWith("models/"), com.fox3000foxy.voracle.R.string.err_unexpected_entry, name)
             }
             // Optional icons: size-capped and PNG-header-checked before install.
             val iconBytes = entries["icon.png"]?.let { entry ->
-                req(entry.size in 0..MAX_ICON_BYTES, "PNG icon too large: icon.png")
+                req(entry.size in 0..MAX_ICON_BYTES, com.fox3000foxy.voracle.R.string.err_png_too_large, "icon.png")
                 readEntryBounded(zf, entry, "icon.png", MAX_ICON_BYTES).also { validateIconBytes(it, "icon.png") }
             }
             val voiceIconBytes = sortedMapOf<String, ByteArray>()
             for (voice in voices) {
                 val entry = entries["icons/${voice.id}.png"] ?: continue
-                req(entry.size in 0..MAX_ICON_BYTES, "PNG icon too large: icons/${voice.id}.png")
+                req(entry.size in 0..MAX_ICON_BYTES, com.fox3000foxy.voracle.R.string.err_png_too_large, "icons/${voice.id}.png")
                 val bytes = readEntryBounded(zf, entry, "icons/${voice.id}.png", MAX_ICON_BYTES)
                 validateIconBytes(bytes, "icons/${voice.id}.png")
                 voiceIconBytes[voice.id] = bytes
@@ -387,11 +395,11 @@ class VoicePackStore(private val root: File) {
                 .filter { it.startsWith("models/") }
                 .map { it.removePrefix("models/") }
                 .toSet()
-            req(modelNames.none { '/' in it }, "Unexpected entry: models/")
+            req(modelNames.none { '/' in it }, com.fox3000foxy.voracle.R.string.err_unexpected_entry, "models/")
             val expected = expectedModels(modelNames, voices.size)
             for ((fileName, size) in expected) {
-                val entry = entries["models/$fileName"] ?: fail("Missing model: $fileName")
-                if (entry.size >= 0) req(entry.size == size, "Invalid model: $fileName")
+                val entry = entries["models/$fileName"] ?: fail(com.fox3000foxy.voracle.R.string.err_missing_model, fileName)
+                if (entry.size >= 0) req(entry.size == size, com.fox3000foxy.voracle.R.string.err_invalid_model, fileName)
             }
 
             root.mkdirs()
@@ -405,7 +413,7 @@ class VoicePackStore(private val root: File) {
                 if (existing != null) {
                     req(
                         compareVersions(version, existing.version) >= 0,
-                        "Older version than installed (${existing.version})",
+                        com.fox3000foxy.voracle.R.string.err_older_version, existing.version,
                     )
                 }
             }
@@ -413,7 +421,7 @@ class VoicePackStore(private val root: File) {
             val staging = File(root, ".tmp-$packId-${UUID.randomUUID().toString().take(8)}")
             try {
                 val stagingModels = File(staging, "models")
-                req(stagingModels.mkdirs(), "Cannot create staging directory")
+                req(stagingModels.mkdirs(), com.fox3000foxy.voracle.R.string.err_create_staging_dir)
                 val hashes = sortedMapOf<String, String>()
                 val digest = MessageDigest.getInstance("SHA-256")
                 fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -430,13 +438,13 @@ class VoicePackStore(private val root: File) {
                                     val n = counted.read(buffer)
                                     if (n < 0) break
                                     written += n
-                                    if (written > size) fail("Invalid model: $fileName")
+                                    if (written > size) fail(com.fox3000foxy.voracle.R.string.err_invalid_model, fileName)
                                     output.write(buffer, 0, n)
                                 }
                             }
                         }
                     }
-                    req(written == size, "Invalid model: $fileName")
+                    req(written == size, com.fox3000foxy.voracle.R.string.err_invalid_model, fileName)
                     hashes[fileName] = hex(digest.digest())
                 }
                 File(staging, "pack.json").writeBytes(packBytes)
@@ -444,7 +452,7 @@ class VoicePackStore(private val root: File) {
                 if (iconBytes != null) File(staging, "icon.png").writeBytes(iconBytes)
                 if (voiceIconBytes.isNotEmpty()) {
                     val iconsDir = File(staging, "icons")
-                    req(iconsDir.mkdirs(), "Cannot create staging icons directory")
+                    req(iconsDir.mkdirs(), com.fox3000foxy.voracle.R.string.err_create_staging_icons)
                     for ((voiceId, bytes) in voiceIconBytes)
                         File(iconsDir, "$voiceId.png").writeBytes(bytes)
                 }
@@ -452,16 +460,16 @@ class VoicePackStore(private val root: File) {
 
                 val previous = File(root, ".old-$packId-${UUID.randomUUID().toString().take(8)}")
                 if (destination.exists()) {
-                    req(destination.renameTo(previous), "Cannot replace pack: $packId")
+                    req(destination.renameTo(previous), com.fox3000foxy.voracle.R.string.err_cannot_replace_pack, packId)
                     try {
-                        if (!staging.renameTo(destination)) fail("Cannot install pack: $packId")
+                        if (!staging.renameTo(destination)) fail(com.fox3000foxy.voracle.R.string.err_cannot_install_pack, packId)
                     } catch (t: Throwable) {
                         previous.renameTo(destination)
                         throw t
                     }
                     previous.deleteRecursively()
                 } else {
-                    req(staging.renameTo(destination), "Cannot install pack: $packId")
+                    req(staging.renameTo(destination), com.fox3000foxy.voracle.R.string.err_cannot_install_pack, packId)
                 }
             } catch (t: Throwable) {
                 staging.deleteRecursively()

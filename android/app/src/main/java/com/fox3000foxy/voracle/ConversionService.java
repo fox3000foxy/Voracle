@@ -58,13 +58,14 @@ public final class ConversionService extends Service {
         }
         return points;
     }
-    static volatile String status = "Ready";
+    static volatile String status;
+    static volatile boolean statusIsError;
 
     private static final Object engineLock = new Object();
     private static com.fox3000foxy.voracle.engine.BeatriceAdapter cachedEngine;
     private static boolean engineLoading;
     private static boolean discardPreload;
-    static volatile String engineStatus = "Chargement de Beatrice...";
+    static volatile String engineStatus;
     static void preload(android.content.Context context) {
         synchronized(engineLock) {
             if(active || cachedEngine != null || engineLoading) return;
@@ -81,14 +82,14 @@ public final class ConversionService extends Service {
                     if (!discard) cachedEngine = adapter;
                 }
                 if (discard) adapter.close();
-                else engineStatus = "Beatrice prêt";
+                else engineStatus = context.getString(R.string.status_beatrice_ready);
             } catch(Exception | LinkageError | OutOfMemoryError e) {
-                engineStatus = "Beatrice : " + e.getClass().getSimpleName();
+                engineStatus = context.getString(R.string.status_beatrice_failed, e.getClass().getSimpleName());
                 Log.w("Voracle","Preload failed",e);
             } finally { synchronized(engineLock) { engineLoading=false; engineLock.notifyAll(); } }
         },"voracle-preload").start();
     }
-    static void releaseIdlePreload() {
+    static void releaseIdlePreload(android.content.Context context) {
         com.fox3000foxy.voracle.engine.BeatriceAdapter idle;
         synchronized(engineLock) {
             if (active) return;
@@ -99,7 +100,7 @@ public final class ConversionService extends Service {
         if (idle != null) {
             try { idle.close(); } catch (Exception | LinkageError e) { Log.w("Voracle", "Idle engine cleanup", e); }
         }
-        engineStatus = "Ready";
+        engineStatus = context.getString(R.string.status_ready);
     }
     private static com.fox3000foxy.voracle.engine.BeatriceAdapter acquireEngine(android.content.Context context,int rate) throws IOException {
         synchronized(engineLock) {
@@ -128,7 +129,7 @@ public final class ConversionService extends Service {
         if (intent != null && STOP.equals(intent.getAction())) {
             if (worker == null) stopSelf();
             else {
-                status = "Stopping…";
+                status = getString(R.string.status_stopping); statusIsError = false;
                 running = false;
             }
             return START_NOT_STICKY;
@@ -139,7 +140,7 @@ public final class ConversionService extends Service {
 
         NotificationManager notifications = getSystemService(NotificationManager.class);
         NotificationChannel quiet = new NotificationChannel(
-                CHANNEL, "Silent voice conversion", NotificationManager.IMPORTANCE_MIN);
+                CHANNEL, getString(R.string.notification_channel_conversion), NotificationManager.IMPORTANCE_MIN);
         quiet.setSound(null, null);
         quiet.enableVibration(false);
         quiet.setShowBadge(false);
@@ -151,17 +152,17 @@ public final class ConversionService extends Service {
                 new Intent(this, ConversionService.class).setAction(STOP), pendingFlags);
         Notification notification = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.voracle_notification)
-                .setContentTitle("Voracle is using the microphone")
-                .setContentText("Beatrice · Local voice conversion")
+                .setContentTitle(getString(R.string.notif_using_microphone))
+                .setContentText(getString(R.string.notif_local_conversion))
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, "Stop", stop).build())
+                .addAction(new Notification.Action.Builder(null, getString(R.string.action_stop), stop).build())
                 .setOngoing(true)
                 .build();
         try {
             startForeground(1, notification);
         } catch (SecurityException unavailable) {
-            VirtualMicControls.finish(this, "Android blocked microphone access", false);
-            status = "Android blocked microphone access";
+            VirtualMicControls.finish(this, getString(R.string.status_blocked_mic), false);
+            status = getString(R.string.status_blocked_mic); statusIsError = true;
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -173,7 +174,7 @@ public final class ConversionService extends Service {
         }
         running = true;
         synchronized (engineLock) { active = true; }
-        status = "Loading Beatrice…";
+        status = getString(R.string.status_loading_beatrice); statusIsError = false;
         worker = new Thread(this::stream, "voracle-audio");
         worker.start();
         return START_NOT_STICKY;
@@ -187,7 +188,7 @@ public final class ConversionService extends Service {
     private AudioTrack createPlaybackTrack(int rate, int bufferMs) throws IOException {
         int minimum = AudioTrack.getMinBufferSize(rate,
                 AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT);
-        if (minimum <= 0) throw new IOException("Unsupported playback sample rate " + rate);
+        if (minimum <= 0) throw new IOException(getString(R.string.error_unsupported_playback_rate, rate));
         AudioTrack track = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -199,7 +200,7 @@ public final class ConversionService extends Service {
                 .build();
         if (track.getState() != AudioTrack.STATE_INITIALIZED) {
             track.release();
-            throw new IOException("AudioTrack initialization failed at " + rate + " Hz");
+            throw new IOException(getString(R.string.error_audio_track_init, rate));
         }
         if (Build.VERSION.SDK_INT >= 31)
             track.setStartThresholdInFrames(Math.min(track.getBufferSizeInFrames(),
@@ -215,7 +216,7 @@ public final class ConversionService extends Service {
         int engineRate = 48000;
         RouteProbeOutput routeProbe = null;
         EnvironmentalEffects environment = null;
-        String result = "Stopped";
+        String result = getString(R.string.status_stopped);
         PowerManager.WakeLock wakeLock = getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Voracle:Conversion");
         try {
@@ -226,7 +227,7 @@ public final class ConversionService extends Service {
             if (BuildConfig.DEBUG) routeProbe = RouteProbeOutput.open(getFilesDir(), outputRate);
             engineRate = outputRate;
             engine = acquireEngine(this, outputRate);
-            if (engine == null) throw new IOException("Beatrice initialization failed");
+            if (engine == null) throw new IOException(getString(R.string.error_beatrice_init));
             // Sound assets are opened and decoded by the separate native worker.
             // The converted voice is always produced at this session's outputRate;
             // the renderer supports the usual 48 kHz route plus 24 kHz output.
@@ -242,7 +243,7 @@ public final class ConversionService extends Service {
 
             int micBuffer = AudioRecord.getMinBufferSize(RATE,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            if (micBuffer <= 0) throw new IOException("Unsupported microphone format");
+            if (micBuffer <= 0) throw new IOException(getString(R.string.error_unsupported_mic));
 
             AudioRecord.Builder recorder = new AudioRecord.Builder()
                     .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
@@ -252,7 +253,7 @@ public final class ConversionService extends Service {
                     .setBufferSizeInBytes(Math.max(micBuffer, BLOCK * Short.BYTES * 8));
             if (virtual) {
                 if (!VoracleAccessibilityService.available())
-                    throw new IOException("Enable Voracle accessibility service first");
+                    throw new IOException(getString(R.string.status_enable_a11y_first));
             } else {
                 mic = recorder.build();
                 int deviceId = settings.getInt("inputDeviceId", -1);
@@ -265,18 +266,18 @@ public final class ConversionService extends Service {
             speaker = createPlaybackTrack(outputRate, settings.getInt("buffer", 350));
             if ((mic != null && mic.getState() != AudioRecord.STATE_INITIALIZED) ||
                     speaker.getState() != AudioTrack.STATE_INITIALIZED)
-                throw new IOException("Audio initialization failed");
+                throw new IOException(getString(R.string.error_audio_init));
 
             long started = System.nanoTime();
             Log.i("Voracle", "Playback configured at " + speaker.getSampleRate() + " Hz");
             if (mic != null) mic.startRecording();
             if (mic != null && mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
-                throw new IOException("Microphone did not start");
+                throw new IOException(getString(R.string.error_mic_not_started));
             long inferenceNanos = 0;
             int packets = 0;
             float inputPeak = 0;
             boolean firstOutput = true;
-            if (running) status = "Beatrice · Converting on device";
+            if (running) { status = getString(R.string.status_converting); statusIsError = false; }
             int volume = -1;
             int lastPitch = Integer.MIN_VALUE;
             short[] pcm = new short[BLOCK];
@@ -324,7 +325,7 @@ public final class ConversionService extends Service {
                 }
                 int read;
                 if (virtual) {
-                    short[] a11yBlock = VoracleAccessibilityService.nextBlock();
+                    short[] a11yBlock = VoracleAccessibilityService.nextBlock(this);
                     System.arraycopy(a11yBlock, 0, pcm, 0, BLOCK);
                     read = BLOCK;
                 } else if (privilegedMic != null) {
@@ -334,7 +335,7 @@ public final class ConversionService extends Service {
                                 (privilegedBytes[i * 2 + 1] << 8));
                     read = BLOCK;
                 } else read = mic.read(pcm, filled, BLOCK - filled);
-                if (read < 0) throw new IOException("Microphone error " + read);
+                if (read < 0) throw new IOException(getString(R.string.error_mic_error, read));
                 filled += read;
                 if (filled < BLOCK) continue;
                 filled = 0;
@@ -416,7 +417,7 @@ public final class ConversionService extends Service {
                 if (!virtual) {
                     for (int at = 0; running && at < output.length;) {
                         int written = speaker.write(output, at, output.length - at, AudioTrack.WRITE_BLOCKING);
-                        if (written <= 0) throw new IOException("Playback error " + written);
+                        if (written <= 0) throw new IOException(getString(R.string.error_playback, written));
                         at += written;
                     }
                 } else if (monitor) {
@@ -447,7 +448,7 @@ public final class ConversionService extends Service {
                 inputLevel = outputLevel = 0f;
                 inputWave = new float[128];
                 outputWave = new float[128];
-                status = message;
+                status = message; statusIsError = !message.equals(getString(R.string.status_stopped));
                 if (VirtualMicControls.active()) VirtualMicControls.finish(this, message, false);
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 VirtualMicControls.show(this, null);

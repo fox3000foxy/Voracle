@@ -26,9 +26,9 @@ public final class VoracleAccessibilityService extends AccessibilityService {
         if (!enabled) pcmQueue.clear();
     }
     static boolean available() { return connected; }
-    static short[] nextBlock() throws InterruptedException {
+    static short[] nextBlock(android.content.Context context) throws InterruptedException {
         short[] block = pcmQueue.poll(3, TimeUnit.SECONDS);
-        if (block == null) throw new IllegalStateException("Accessibility microphone timed out");
+        if (block == null) throw new IllegalStateException(context.getString(R.string.error_a11y_timeout));
         return block;
     }
     private volatile boolean running;

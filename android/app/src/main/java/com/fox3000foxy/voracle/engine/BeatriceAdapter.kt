@@ -54,7 +54,7 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
                             tmp.outputStream().use { stream.copyTo(it) }
                         }
                     }
-                    check(hex(digest.digest()) == hashes.getString(name)) { "Invalid model: $name" }
+                    check(hex(digest.digest()) == hashes.getString(name)) { appContext.getString(com.fox3000foxy.voracle.R.string.err_invalid_model, name) }
                     check(tmp.renameTo(file))
                 } finally { tmp.delete() }
             }

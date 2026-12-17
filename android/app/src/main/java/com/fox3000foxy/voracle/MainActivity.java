@@ -61,15 +61,12 @@ public final class MainActivity extends Activity {
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             String current = ConversionService.status;
-            boolean failure = current.contains("Shizuku") || current.contains("accessibilité")
-                    || current.contains("Could not") || current.contains("blocked")
-                    || current.contains("denied") || current.contains("first");
-            status.setText(ConversionService.active || VirtualMicControls.arming() || failure
+            status.setText(ConversionService.active || VirtualMicControls.arming() || ConversionService.statusIsError
                     ? current : ConversionService.engineStatus);
             if (waveform != null) waveform.invalidate();
             if (monitorButton != null) updateMonitorIcon();
-            virtual.setText(VirtualMicControls.hasRoute() ? "Désactiver le micro virtuel" :
-                    virtualReady() ? "Activer le micro virtuel" : "Configurer le micro virtuel");
+            virtual.setText(VirtualMicControls.hasRoute() ? getString(R.string.virtual_disable) :
+                    virtualReady() ? getString(R.string.virtual_enable) : getString(R.string.virtual_configure));
 
             main.postDelayed(this, 50);
         }
@@ -78,6 +75,8 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         settings = getSharedPreferences(ConversionService.PREFERENCES, MODE_PRIVATE);
+        if (ConversionService.status == null) ConversionService.status = getString(R.string.status_ready);
+        if (ConversionService.engineStatus == null) ConversionService.engineStatus = getString(R.string.status_beatrice_loading);
         // Preload the ONNX engine while the virtual microphone remains off.
         ConversionService.preload(getApplicationContext());
         LinearLayout root = new LinearLayout(this);
@@ -106,12 +105,12 @@ public final class MainActivity extends Activity {
         settingsButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         settingsButton.setPadding(dp(12), dp(12), dp(12), dp(12));
         settingsButton.setBackgroundColor(Color.TRANSPARENT);
-        settingsButton.setContentDescription("Ouvrir les paramètres avancés");
+        settingsButton.setContentDescription(getString(R.string.settings_open_advanced_cd));
         titleRow.addView(settingsButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         settingsButton.setOnClickListener(v -> showSettings(true));
         layout.addView(titleRow);
         TextView subtitle = new TextView(this);
-        subtitle.setText("MICROPHONE VIRTUEL  /  ANDROID"); subtitle.setTextSize(11); subtitle.setLetterSpacing(.10f); subtitle.setTextColor(MUTED);
+        subtitle.setText(getString(R.string.subtitle_virtual_mic)); subtitle.setTextSize(11); subtitle.setLetterSpacing(needsLetterSpacing() ? .10f : 0f); subtitle.setTextColor(MUTED);
         subtitle.setPadding(0, dp(3), 0, dp(20)); layout.addView(subtitle);
 
         LinearLayout hero = new LinearLayout(this);
@@ -125,10 +124,10 @@ public final class MainActivity extends Activity {
         micIcon.setBackgroundColor(Color.TRANSPARENT);
         micIcon.setClickable(false);
         micIcon.setFocusable(false);
-        micIcon.setContentDescription("Microphone virtuel");
+        micIcon.setContentDescription(getString(R.string.virtual_microphone));
         hero.addView(micIcon, new LinearLayout.LayoutParams(dp(64), dp(64)));
         TextView heroTitle = new TextView(this);
-        heroTitle.setText("Microphone virtuel"); heroTitle.setTextSize(19);
+        heroTitle.setText(getString(R.string.virtual_microphone)); heroTitle.setTextSize(19);
         heroTitle.setTypeface(null, android.graphics.Typeface.BOLD); heroTitle.setTextColor(TEXT);
         heroTitle.setGravity(android.view.Gravity.CENTER); hero.addView(heroTitle);
         status = new TextView(this);
@@ -150,7 +149,7 @@ public final class MainActivity extends Activity {
             String label = voice.getLabel();
             String packId = voice.getPackId();
             if (packId != null)
-                label = packNames.getOrDefault(packId, packId) + " · " + label;
+                label = getString(R.string.pack_voice_label, packNames.getOrDefault(packId, packId), label);
             voiceNameList.add(label);
         }
         String[] voiceIds = voiceIdList.toArray(new String[0]);
@@ -174,7 +173,7 @@ public final class MainActivity extends Activity {
         String selectedVoice = catalog.resolve(settings.getString("selectedVoiceId",null)).getId();
         settings.edit().putString("selectedVoiceId",selectedVoice).apply();
         if (voiceIds.length > 1) {
-        section(layout, "VOIX");
+        section(layout, getString(R.string.section_voices));
         Spinner voiceSelector = new Spinner(this);
         voiceSelector.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, voiceNames) {
             @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
@@ -190,22 +189,21 @@ public final class MainActivity extends Activity {
                 String voice = voiceIds[index];
                 if (!voice.equals(settings.getString("selectedVoiceId",selectedVoice))) {
                     settings.edit().putString("selectedVoiceId",voice).apply();
-                    android.widget.Toast.makeText(MainActivity.this,"Voix appliquée au prochain démarrage du micro",android.widget.Toast.LENGTH_SHORT).show();
                 }
             }
             public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
         layout.addView(voiceSelector);
         }
-        section(layout, "VOICE PACKS");
+        section(layout, getString(R.string.section_voice_packs));
         Button importButton = new Button(this);
-        importButton.setText("Import voice pack");
+        importButton.setText(getString(R.string.import_voice_pack));
         importButton.setAllCaps(false);
         importButton.setOnClickListener(v -> importVoicePack());
         layout.addView(importButton);
         if (catalog.getPacks().isEmpty()) {
             TextView none = new TextView(this);
-            none.setText("No imported packs");
+            none.setText(getString(R.string.no_imported_packs));
             none.setTextColor(MUTED);
             none.setPadding(0, dp(8), 0, 0);
             layout.addView(none);
@@ -219,20 +217,20 @@ public final class MainActivity extends Activity {
             if (packBitmap != null) packIcon.setImageBitmap(packBitmap);
             else packIcon.setImageResource(R.drawable.voracle_public);
             packIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            packIcon.setContentDescription(pack.getName() + " icon");
+            packIcon.setContentDescription(getString(R.string.pack_icon_cd, pack.getName()));
             row.addView(packIcon, new LinearLayout.LayoutParams(dp(40), dp(40)));
             TextView packLabel = new TextView(this);
-            packLabel.setText(pack.getName() + "  ·  v" + pack.getVersion());
+            packLabel.setText(getString(R.string.pack_version_label, pack.getName(), pack.getVersion()));
             packLabel.setTextColor(TEXT);
             row.addView(packLabel, new LinearLayout.LayoutParams(0, -2, 1));
             Button deleteButton = new Button(this);
-            deleteButton.setText("Delete");
+            deleteButton.setText(getString(R.string.delete));
             deleteButton.setAllCaps(false);
             deleteButton.setOnClickListener(v -> confirmDeletePack(pack));
             row.addView(deleteButton, new LinearLayout.LayoutParams(-2, -2));
             layout.addView(row);
         }
-        section(layout, "CONTRÔLES");
+        section(layout, getString(R.string.section_controls));
         monitorButton = new ImageButton(this);
         monitorButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
         monitorButton.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -266,28 +264,28 @@ public final class MainActivity extends Activity {
         pitchValue.setTextSize(12);
         pitchValue.setGravity(android.view.Gravity.CENTER);
         pitchValue.setMinWidth(dp(38));
-        pitchValue.setText(settings.getInt("pitch", 0) + " st");
+        pitchValue.setText(getString(R.string.pitch_value, settings.getInt("pitch", 0)));
         TextView pitchMinus = new TextView(this);
         pitchMinus.setText("−");
         pitchMinus.setTextColor(CYAN);
         pitchMinus.setTextSize(20);
         pitchMinus.setGravity(android.view.Gravity.CENTER);
-        pitchMinus.setContentDescription("Diminuer le pitch d'un demi-ton");
+        pitchMinus.setContentDescription(getString(R.string.pitch_decrease_cd));
         TextView pitchPlus = new TextView(this);
         pitchPlus.setText("+");
         pitchPlus.setTextColor(CYAN);
         pitchPlus.setTextSize(20);
         pitchPlus.setGravity(android.view.Gravity.CENTER);
-        pitchPlus.setContentDescription("Augmenter le pitch d'un demi-ton");
+        pitchPlus.setContentDescription(getString(R.string.pitch_increase_cd));
         pitchMinus.setOnClickListener(v -> {
             int value = Math.max(-12, settings.getInt("pitch", 0) - 1);
             settings.edit().putInt("pitch", value).apply();
-            pitchValue.setText(value + " st");
+            pitchValue.setText(getString(R.string.pitch_value, value));
         });
         pitchPlus.setOnClickListener(v -> {
             int value = Math.min(12, settings.getInt("pitch", 0) + 1);
             settings.edit().putInt("pitch", value).apply();
-            pitchValue.setText(value + " st");
+            pitchValue.setText(getString(R.string.pitch_value, value));
         });
         pitchControls.addView(pitchMinus, new LinearLayout.LayoutParams(dp(32), dp(44)));
         pitchControls.addView(pitchValue, new LinearLayout.LayoutParams(dp(42), dp(44)));
@@ -299,14 +297,14 @@ public final class MainActivity extends Activity {
         pitchParams.leftMargin = dp(8);
         heroContainer.addView(pitchControls, pitchParams);
         settings.edit().putBoolean("voice", true).apply();
-        slider(layout, "Volume d'entrée", "inputGain", 0, 200, 100, "%");
-        slider(layout, "Volume de sortie", "volume", 0, 200, 80, "%");
+        slider(layout, getString(R.string.input_volume), "inputGain", 0, 200, 100, "%");
+        slider(layout, getString(R.string.output_volume), "volume", 0, 200, 80, "%");
 
-        section(layout, "RÉDUCTION DU BRUIT");
+        section(layout, getString(R.string.section_noise));
         LinearLayout noiseRow = new LinearLayout(this);
         noiseRow.setOrientation(LinearLayout.HORIZONTAL);
-        noiseCard(noiseRow, "Entrée", "pre", "preStrength", false, 100);
-        noiseCard(noiseRow, "Sortie", "post", "postStrength", true, 70);
+        noiseCard(noiseRow, getString(R.string.noise_input), "pre", "preStrength", false, 100);
+        noiseCard(noiseRow, getString(R.string.noise_output), "post", "postStrength", true, 70);
         layout.addView(noiseRow);
 
         // A separate in-app settings page keeps the main controls compact.
@@ -323,38 +321,38 @@ public final class MainActivity extends Activity {
         back.setTextSize(32);
         back.setTextColor(CYAN);
         back.setGravity(android.view.Gravity.CENTER);
-        back.setContentDescription("Retour aux contrôles");
+        back.setContentDescription(getString(R.string.back_to_controls_cd));
         settingsHeader.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         back.setOnClickListener(v -> showSettings(false));
         TextView settingsTitle = new TextView(this);
-        settingsTitle.setText("Paramètres avancés");
+        settingsTitle.setText(getString(R.string.advanced_settings));
         settingsTitle.setTextSize(22);
         settingsTitle.setTextColor(TEXT);
         settingsTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         settingsHeader.addView(settingsTitle);
         extra.addView(settingsHeader);
-        section(extra, "AUDIO");
+        section(extra, getString(R.string.section_audio));
         outputRateSelector(extra);
-        settingDescription(extra, "Modifiable pendant la conversion, sans désactiver le micro virtuel. 48 kHz est conseillé pour la compatibilité Android ; les fréquences plus faibles réduisent le débit, sans garantir une meilleure qualité.");
+        settingDescription(extra, getString(R.string.output_rate_description));
         if (Build.VERSION.SDK_INT >= 31) {
-            slider(extra, "Buffer audio (prochain démarrage)", "buffer", 40, 350, 350, " ms");
-            settingDescription(extra, "Seuil de préchargement de la lecture locale. Une valeur élevée stabilise le son, mais retarde son écoute. 350 ms est la valeur par défaut ; ce réglage ne garantit pas la stabilité du micro virtuel.");
+            slider(extra, getString(R.string.audio_buffer_next_start), "buffer", 40, 350, 350, " ms");
+            settingDescription(extra, getString(R.string.audio_buffer_description));
         }
         {
             java.util.List<EnvironmentalEffects.Choice> environmental = EnvironmentalEffects.choices(this);
             if (!environmental.isEmpty()) {
-                section(extra, "POST-TREATMENT EFFECTS · EXPÉRIMENTAL");
+                section(extra, getString(R.string.section_effects_experimental));
                 TextView caption = new TextView(this);
-                caption.setText("Ambiances locales en boucle. Profil appliqué à la prochaine session, réglages en direct. Compatible avec les sorties 24 et 48 kHz.");
+                caption.setText(getString(R.string.env_caption));
                 caption.setTextColor(MUTED);
                 extra.addView(caption);
                 Spinner effects = new Spinner(this);
                 ArrayList<String> labels = new ArrayList<>();
-                labels.add("Aucun effet (dry)");
+                labels.add(getString(R.string.no_effect_dry));
                 String[] ids = new String[environmental.size() + 1];
                 ids[0] = "off";
                 for (int i = 0; i < environmental.size(); i++) {
-                    labels.add(environmental.get(i).label);
+                    labels.add(localizedEnvPreset(environmental.get(i).id, environmental.get(i).label));
                     ids[i + 1] = environmental.get(i).id;
                 }
                 ArrayAdapter<String> effectAdapter = new ArrayAdapter<>(this,
@@ -388,13 +386,13 @@ public final class MainActivity extends Activity {
         bottom.setPadding(dp(20), dp(10), dp(20), dp(16)); bottom.setBackgroundColor(BG);
         virtual = new Button(this);
         virtual.setAllCaps(false); virtual.setTextSize(15);
-        virtual.setText("Activer le micro virtuel"); virtual.setTextColor(Color.rgb(4, 33, 29));
+        virtual.setText(getString(R.string.virtual_enable)); virtual.setTextColor(Color.rgb(4, 33, 29));
         virtual.setBackground(tintedBackground());
         virtual.setOnClickListener(v -> {
             if (VirtualMicControls.hasRoute()) VirtualMicControls.finish(this, null, true);
             else if (virtualReady()) {
                 if (ConversionService.active) {
-                    ConversionService.status = "Passage de l’écoute locale au micro virtuel…";
+                    ConversionService.status = getString(R.string.status_switching_to_virtual); ConversionService.statusIsError = false;
                     startService(new Intent(this, ConversionService.class)
                             .setAction(ConversionService.STOP));
                     final long deadline = android.os.SystemClock.uptimeMillis() + 8000;
@@ -403,7 +401,7 @@ public final class MainActivity extends Activity {
                         if (!ConversionService.active) VirtualMicControls.arm(this);
                         else if (android.os.SystemClock.uptimeMillis() < deadline)
                             main.postDelayed(wait[0], 100);
-                        else ConversionService.status = "Conversion toujours active : réessaie";
+                        else { ConversionService.status = getString(R.string.status_conversion_still_active); ConversionService.statusIsError = true; }
                     };
                     main.postDelayed(wait[0], 100);
                 } else VirtualMicControls.arm(this);
@@ -464,11 +462,38 @@ public final class MainActivity extends Activity {
         TextView label = new TextView(this);
         label.setText(heading);
         label.setTextSize(12);
-        label.setLetterSpacing(.10f);
+        label.setLetterSpacing(needsLetterSpacing() ? .10f : 0f);
         label.setTypeface(null, android.graphics.Typeface.BOLD);
         label.setTextColor(CYAN);
         label.setPadding(0, dp(24), 0, dp(12));
         layout.addView(label);
+    }
+
+    // Ambience preset labels are bundled in assets/environmental/manifest.json;
+    // map known ids to localized string resources, fall back to the asset label.
+    private String localizedEnvPreset(String id, String fallback) {
+        switch (id) {
+            case "home": return getString(R.string.env_preset_home);
+            case "outdoor_forest": return getString(R.string.env_preset_outdoor_forest);
+            case "outdoor_wind": return getString(R.string.env_preset_outdoor_wind);
+            case "outdoor_windy": return getString(R.string.env_preset_outdoor_windy);
+            case "outdoor_rain": return getString(R.string.env_preset_outdoor_rain);
+            case "outdoor_umbrella": return getString(R.string.env_preset_outdoor_umbrella);
+            case "outdoor_summer_rain": return getString(R.string.env_preset_outdoor_summer_rain);
+            case "outdoor_meadow": return getString(R.string.env_preset_outdoor_meadow);
+            case "outdoor_forest_wind": return getString(R.string.env_preset_outdoor_forest_wind);
+            case "outdoor_puddles": return getString(R.string.env_preset_outdoor_puddles);
+            default: return fallback;
+        }
+    }
+
+    // Letter-spacing breaks joining Arabic script (and is meaningless for
+    // other non-Latin scripts); only apply it to Latin-script headings.
+    private boolean needsLetterSpacing() {
+        String loc = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
+        return !(loc.startsWith("ar") || loc.startsWith("fa") || loc.startsWith("ur")
+                || loc.startsWith("hi") || loc.startsWith("zh") || loc.startsWith("ja")
+                || loc.startsWith("ko") || loc.startsWith("th"));
     }
 
     private int dp(float value) {
@@ -515,13 +540,13 @@ public final class MainActivity extends Activity {
         ArrayList<String> names = new ArrayList<>();
         ArrayList<Integer> ids = new ArrayList<>();
         java.util.HashSet<String> distinctNames = new java.util.HashSet<>();
-        names.add("Automatique");
+        names.add(getString(R.string.input_automatic));
         ids.add(-1);
         AudioManager audio = getSystemService(AudioManager.class);
         for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
             String name = device.getProductName().toString();
             distinctNames.add(name);
-            names.add(name + " (id " + device.getId() + ")");
+            names.add(getString(R.string.input_device_name, name, device.getId()));
             ids.add(device.getId());
         }
         // Multiple Android routes with the same product name are not distinct microphones.
@@ -531,7 +556,7 @@ public final class MainActivity extends Activity {
                 android.R.layout.simple_spinner_dropdown_item, names);
         spinner.setAdapter(adapter);
         spinner.setBackground(cardBackground());
-        spinner.setContentDescription("Choisir le microphone physique pour la prochaine capture");
+        spinner.setContentDescription(getString(R.string.input_selector_cd));
         int selected = settings.getInt("inputDeviceId", -1);
         int position = ids.indexOf(selected);
         spinner.setSelection(position < 0 ? 0 : position);
@@ -551,8 +576,8 @@ public final class MainActivity extends Activity {
         monitorButton.setImageResource(enabled ? R.drawable.voracle_speaker_on : R.drawable.voracle_speaker_off);
         monitorButton.setColorFilter(enabled ? CYAN : MUTED);
         monitorButton.setAlpha(available ? 1f : .45f);
-        monitorButton.setContentDescription(!available ? "Monitoring disponible lorsque le micro virtuel est actif" :
-                enabled ? "Désactiver l'écoute locale" : "Activer l'écoute locale");
+        monitorButton.setContentDescription(!available ? getString(R.string.monitor_unavailable_cd) :
+                enabled ? getString(R.string.monitor_disable_cd) : getString(R.string.monitor_enable_cd));
     }
 
     private void settingDescription(LinearLayout layout, String description) {
@@ -567,12 +592,12 @@ public final class MainActivity extends Activity {
 
     private void outputRateSelector(LinearLayout layout) {
         TextView caption = new TextView(this);
-        caption.setText("Fréquence de sortie");
+        caption.setText(getString(R.string.output_frequency));
         caption.setTextColor(MUTED);
         caption.setPadding(0, dp(10), 0, dp(3));
         layout.addView(caption);
         final int[] rates = {8000, 16000, 22050, 24000, 32000, 44100, 48000};
-        final String[] labels = {"8 kHz", "16 kHz", "22,05 kHz", "24 kHz", "32 kHz", "44,1 kHz", "48 kHz"};
+        final String[] labels = {"8 kHz", "16 kHz", getString(R.string.rate_22050), "24 kHz", "32 kHz", getString(R.string.rate_44100), "48 kHz"};
         Spinner selector = new Spinner(this);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, labels);
@@ -623,7 +648,7 @@ public final class MainActivity extends Activity {
         bar.setProgress(strength / 10);
         bar.setProgressTintList(android.content.res.ColorStateList.valueOf(CYAN));
         bar.setThumbTintList(android.content.res.ColorStateList.valueOf(CYAN));
-        bar.setContentDescription("Intensité réduction de bruit " + title);
+        bar.setContentDescription(getString(R.string.noise_strength_cd, title));
         bar.setEnabled(enabled.isChecked());
         bar.setAlpha(enabled.isChecked() ? 1f : .4f);
         card.addView(bar);
@@ -660,13 +685,13 @@ public final class MainActivity extends Activity {
         layout.removeAllViews();
         if ("off".equals(id)) return;
         String k = "env_" + id + "_";
-        slider(layout,"Volume ambiance",k+"ambience",0,200,100,"%");
-        slider(layout,"Gain voix (relatif)",k+"voice",-12,6,0," dB");
-        slider(layout,"Intensité des filtres",k+"intensity",0,100,100,"%");
-        slider(layout,"Passe-haut",k+"hp",20,1000,20," Hz");
-        slider(layout,"Limite passe-bas",k+"lp",2000,12000,12000," Hz");
+        slider(layout,getString(R.string.env_ambience_volume),k+"ambience",0,200,100,"%");
+        slider(layout,getString(R.string.env_voice_gain),k+"voice",-12,6,0," dB");
+        slider(layout,getString(R.string.env_filter_intensity),k+"intensity",0,100,100,"%");
+        slider(layout,getString(R.string.env_high_pass),k+"hp",20,1000,20," Hz");
+        slider(layout,getString(R.string.env_low_pass),k+"lp",2000,12000,12000," Hz");
         Button reset = new Button(this);
-        reset.setText("Reset");
+        reset.setText(getString(R.string.reset));
         reset.setOnClickListener(v -> {
             var edit=settings.edit();
             for(String suffix:new String[]{"ambience","voice","intensity","hp","lp"}) edit.remove(k+suffix);
@@ -713,7 +738,7 @@ public final class MainActivity extends Activity {
     @Override public void onTrimMemory(int level) {
         super.onTrimMemory(level);
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-            ConversionService.releaseIdlePreload();
+            ConversionService.releaseIdlePreload(this);
     }
 
     @Override protected void onStop() {
@@ -741,12 +766,12 @@ public final class MainActivity extends Activity {
 
     private void connectShizuku() {
         if (!VirtualMicControls.shizukuConnected()) {
-            ConversionService.status = "Start Shizuku, then enable virtual mic controls again";
+            ConversionService.status = getString(R.string.status_start_shizuku); ConversionService.statusIsError = true;
         } else if (!VirtualMicControls.shizukuReady()) {
             if (!VirtualMicControls.requestShizukuPermission(VIRTUAL_PERMISSIONS))
-                ConversionService.status = "Shizuku disconnected; reconnect in Shizuku";
+                ConversionService.status = getString(R.string.status_shizuku_disconnected); ConversionService.statusIsError = true;
         } else {
-            ConversionService.status = "Virtual mic controls are in the notification shade";
+            ConversionService.status = getString(R.string.status_virtual_in_shade); ConversionService.statusIsError = true;
         }
         VirtualMicControls.show(this, null);
     }
@@ -780,7 +805,7 @@ public final class MainActivity extends Activity {
         }
         if (code != MIC_PERMISSION) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) launchService();
-        else ConversionService.status = "Microphone permission denied";
+        else { ConversionService.status = getString(R.string.status_mic_permission_denied); ConversionService.statusIsError = true; }
     }
 
     // ---- Runtime voice packs ----
@@ -843,7 +868,7 @@ public final class MainActivity extends Activity {
         try {
             startActivityForResult(picker, IMPORT_PACK);
         } catch (Exception e) {
-            android.widget.Toast.makeText(this, "No file picker available", android.widget.Toast.LENGTH_SHORT).show();
+            android.widget.Toast.makeText(this, getString(R.string.no_file_picker), android.widget.Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -858,24 +883,25 @@ public final class MainActivity extends Activity {
                 tmp = File.createTempFile("pack-import-", ".zip", getCacheDir());
                 try (java.io.InputStream in = getContentResolver().openInputStream(uri);
                      FileOutputStream out = new FileOutputStream(tmp)) {
-                    if (in == null) throw new java.io.IOException("Cannot read selected file");
+                    if (in == null) throw new java.io.IOException(getString(R.string.status_cannot_read_file));
                     byte[] buffer = new byte[64 * 1024];
                     int n;
                     while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
                 }
                 com.fox3000foxy.voracle.engine.VoicePackStore store =
                         new com.fox3000foxy.voracle.engine.VoicePackStore(
-                                new File(getFilesDir(), "voice-packs"));
+                                new File(getFilesDir(), "voice-packs"),
+                                (id, args) -> getString(id, args));
                 com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack = store.importZip(tmp);
                 // A fresh adapter is required before the new voices resolve.
-                ConversionService.releaseIdlePreload();
+                ConversionService.releaseIdlePreload(this);
                 main.post(() -> restartActivity());
                 main.post(() -> android.widget.Toast.makeText(MainActivity.this,
-                        "Imported pack: " + pack.getName(), android.widget.Toast.LENGTH_LONG).show());
+                        getString(R.string.imported_pack, pack.getName()), android.widget.Toast.LENGTH_LONG).show());
             } catch (Exception e) {
                 final String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 main.post(() -> android.widget.Toast.makeText(MainActivity.this,
-                        "Import failed: " + message, android.widget.Toast.LENGTH_LONG).show());
+                        getString(R.string.import_failed, message), android.widget.Toast.LENGTH_LONG).show());
             } finally {
                 if (tmp != null) tmp.delete();
             }
@@ -889,10 +915,10 @@ public final class MainActivity extends Activity {
 
     private void confirmDeletePack(com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack) {
         new AlertDialog.Builder(this)
-                .setTitle("Delete pack")
-                .setMessage("Delete \"" + pack.getName() + "\"? Built-in voices are not affected.")
-                .setPositiveButton("Delete", (dialog, which) -> deleteVoicePack(pack))
-                .setNegativeButton("Cancel", null)
+                .setTitle(getString(R.string.delete_pack_title))
+                .setMessage(getString(R.string.delete_pack_message, pack.getName()))
+                .setPositiveButton(getString(R.string.delete), (dialog, which) -> deleteVoicePack(pack))
+                .setNegativeButton(getString(R.string.cancel), null)
                 .show();
     }
 
@@ -902,7 +928,8 @@ public final class MainActivity extends Activity {
             try {
                 com.fox3000foxy.voracle.engine.VoicePackStore store =
                         new com.fox3000foxy.voracle.engine.VoicePackStore(
-                                new File(getFilesDir(), "voice-packs"));
+                                new File(getFilesDir(), "voice-packs"),
+                                (id, args) -> getString(id, args));
                 deleted = store.delete(pack.getPackId());
             } catch (Exception e) {
                 deleted = false;
@@ -914,11 +941,11 @@ public final class MainActivity extends Activity {
                     String fallback = new com.fox3000foxy.voracle.engine.VoiceCatalog(MainActivity.this).getDefaultVoice().getId();
                     settings.edit().putString("selectedVoiceId", fallback).apply();
                 }
-                ConversionService.releaseIdlePreload();
+                ConversionService.releaseIdlePreload(this);
                 main.post(() -> restartActivity());
             } else {
                 main.post(() -> android.widget.Toast.makeText(MainActivity.this,
-                        "Could not delete pack", android.widget.Toast.LENGTH_SHORT).show());
+                        getString(R.string.could_not_delete_pack), android.widget.Toast.LENGTH_SHORT).show());
             }
         }, "voracle-pack-delete").start();
     }

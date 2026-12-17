@@ -1,0 +1,481 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="id">
+    <context>
+        <name>Window</name>
+        <message>
+            <source> semitones</source>
+            <translation> semiton</translation>
+        </message>
+        <message>
+            <source>%1 v%2</source>
+            <translation>%1 v%2</translation>
+        </message>
+        <message>
+            <source>AUDIO</source>
+            <translation>AUDIO</translation>
+        </message>
+        <message>
+            <source>Additional pitch</source>
+            <translation>Nada tambahan</translation>
+        </message>
+        <message>
+            <source>Advanced settings</source>
+            <translation>Pengaturan lanjutan</translation>
+        </message>
+        <message>
+            <source>Ambience volume</source>
+            <translation>Volume ambiens</translation>
+        </message>
+        <message>
+            <source>Applies at the next start.</source>
+            <translation>Berlaku saat dimulai berikutnya.</translation>
+        </message>
+        <message>
+            <source>Audio buffer</source>
+            <translation>Buffer audio</translation>
+        </message>
+        <message>
+            <source>Audio engine not connected</source>
+            <translation>Mesin audio tidak terhubung</translation>
+        </message>
+        <message>
+            <source>Back</source>
+            <translation>Kembali</translation>
+        </message>
+        <message>
+            <source>CONTROLS</source>
+            <translation>KONTROL</translation>
+        </message>
+        <message>
+            <source>CPU ready</source>
+            <translation>CPU siap</translation>
+        </message>
+        <message>
+            <source>Could not delete this pack.</source>
+            <translation>Tidak dapat menghapus paket ini.</translation>
+        </message>
+        <message>
+            <source>DEVICES</source>
+            <translation>PERANGKAT</translation>
+        </message>
+        <message>
+            <source>Default</source>
+            <translation>Bawaan</translation>
+        </message>
+        <message>
+            <source>Delete</source>
+            <translation>Hapus</translation>
+        </message>
+        <message>
+            <source>Delete "%1"? Built-in voices are not affected.</source>
+            <translation>Hapus "%1"? Suara bawaan tidak terpengaruh.</translation>
+        </message>
+        <message>
+            <source>Delete failed</source>
+            <translation>Penghapusan gagal</translation>
+        </message>
+        <message>
+            <source>Delete pack</source>
+            <translation>Hapus paket</translation>
+        </message>
+        <message>
+            <source>Delete pack %1</source>
+            <translation>Hapus paket %1</translation>
+        </message>
+        <message>
+            <source>Filter intensity</source>
+            <translation>Intensitas filter</translation>
+        </message>
+        <message>
+            <source>High-pass</source>
+            <translation>Lolos tinggi</translation>
+        </message>
+        <message>
+            <source>Import failed</source>
+            <translation>Impor gagal</translation>
+        </message>
+        <message>
+            <source>Import voice pack</source>
+            <translation>Impor paket suara</translation>
+        </message>
+        <message>
+            <source>Input</source>
+            <translation>Masukan</translation>
+        </message>
+        <message>
+            <source>Input volume</source>
+            <translation>Volume masukan</translation>
+        </message>
+        <message>
+            <source>Loading models...</source>
+            <translation>Memuat model...</translation>
+        </message>
+        <message>
+            <source>Low-pass limit</source>
+            <translation>Batas lolos rendah</translation>
+        </message>
+        <message>
+            <source>Microphone</source>
+            <translation>Mikrofon</translation>
+        </message>
+        <message>
+            <source>Models folder</source>
+            <translation>Folder model</translation>
+        </message>
+        <message>
+            <source>NOISE REDUCTION</source>
+            <translation>PENGURANGAN BISING</translation>
+        </message>
+        <message>
+            <source>No effect</source>
+            <translation>Tanpa efek</translation>
+        </message>
+        <message>
+            <source>No imported packs</source>
+            <translation>Tidak ada paket terimpor</translation>
+        </message>
+        <message>
+            <source>Output</source>
+            <translation>Keluaran</translation>
+        </message>
+        <message>
+            <source>Output / virtual cable</source>
+            <translation>Keluaran / kabel virtual</translation>
+        </message>
+        <message>
+            <source>Output volume</source>
+            <translation>Volume keluaran</translation>
+        </message>
+        <message>
+            <source>POST-TREATMENT EFFECTS</source>
+            <translation>EFEK PASCA-PROSES</translation>
+        </message>
+        <message>
+            <source>Pack icon</source>
+            <translation>Ikon paket</translation>
+        </message>
+        <message>
+            <source>Pack imported</source>
+            <translation>Paket terimpor</translation>
+        </message>
+        <message>
+            <source>Profile applies at the next start, settings in real time.</source>
+            <translation>Profil berlaku saat dimulai berikutnya, pengaturan secara real time.</translation>
+        </message>
+        <message>
+            <source>RTF %1 | In %2 | Out %3</source>
+            <translation>RTF %1 | Masuk %2 | Keluar %3</translation>
+        </message>
+        <message>
+            <source>Reset</source>
+            <translation>Atur ulang</translation>
+        </message>
+        <message>
+            <source>Settings</source>
+            <translation>Pengaturan</translation>
+        </message>
+        <message>
+            <source>Source signal enhancement</source>
+            <translation>Peningkatan sinyal sumber</translation>
+        </message>
+        <message>
+            <source>Start conversion</source>
+            <translation>Mulai konversi</translation>
+        </message>
+        <message>
+            <source>Stop</source>
+            <translation>Berhenti</translation>
+        </message>
+        <message>
+            <source>VOICE PACKS</source>
+            <translation>PAKET SUARA</translation>
+        </message>
+        <message>
+            <source>VOICES</source>
+            <translation>SUARA</translation>
+        </message>
+        <message>
+            <source>Virtual microphone</source>
+            <translation>Mikrofon virtual</translation>
+        </message>
+        <message>
+            <source>Voice gain (relative)</source>
+            <translation>Penguatan suara (relatif)</translation>
+        </message>
+        <message>
+            <source>Voice pack (*.zip);;All files (*)</source>
+            <translation>Paket suara (*.zip);;Semua berkas (*)</translation>
+        </message>
+        <message>
+            <source>Converted audio</source>
+            <translation>Audio hasil konversi</translation>
+        </message>
+        <message>
+            <source>%1 · v%2</source>
+            <translation>%1 · v%2</translation>
+        </message>
+        <message>
+            <source>%1 · %2</source>
+            <translation>%1 · %2</translation>
+        </message>
+        <message>
+            <source>Home · Apartment</source>
+            <translation>Rumah · Apartemen</translation>
+        </message>
+        <message>
+            <source>Outside · Forest</source>
+            <translation>Luar ruangan · Hutan</translation>
+        </message>
+        <message>
+            <source>Outside · Light wind</source>
+            <translation>Luar ruangan · Angin ringan</translation>
+        </message>
+        <message>
+            <source>Outside · Strong wind</source>
+            <translation>Luar ruangan · Angin kencang</translation>
+        </message>
+        <message>
+            <source>Rain · Concrete</source>
+            <translation>Hujan · Beton</translation>
+        </message>
+        <message>
+            <source>Rain · Umbrella</source>
+            <translation>Hujan · Payung</translation>
+        </message>
+        <message>
+            <source>Rain · Terrace</source>
+            <translation>Hujan · Teras</translation>
+        </message>
+        <message>
+            <source>Outside · Meadow</source>
+            <translation>Luar ruangan · Padang rumput</translation>
+        </message>
+        <message>
+            <source>Outside · Wind in trees</source>
+            <translation>Luar ruangan · Angin di pepohonan</translation>
+        </message>
+        <message>
+            <source>Rain · Puddles</source>
+            <translation>Hujan · Genangan</translation>
+        </message>
+    </context>
+    <context>
+        <name>AudioWorker</name>
+        <message>
+            <source>RTF %1 | In %2 | Out %3</source>
+            <translation>RTF %1 | Masuk %2 | Keluar %3</translation>
+        </message>
+    </context>
+    <context>
+        <name>VoicePackStore</name>
+        <message>
+            <source>Cannot create staging directory</source>
+            <translation>Tidak dapat membuat direktori staging</translation>
+        </message>
+        <message>
+            <source>Cannot create staging icons directory</source>
+            <translation>Tidak dapat membuat direktori ikon staging</translation>
+        </message>
+        <message>
+            <source>Cannot install pack</source>
+            <translation>Tidak dapat memasang paket</translation>
+        </message>
+        <message>
+            <source>Cannot read ZIP file</source>
+            <translation>Tidak dapat membaca berkas ZIP</translation>
+        </message>
+        <message>
+            <source>Cannot read model file</source>
+            <translation>Tidak dapat membaca berkas model</translation>
+        </message>
+        <message>
+            <source>Cannot replace pack</source>
+            <translation>Tidak dapat mengganti paket</translation>
+        </message>
+        <message>
+            <source>Cannot stage pack</source>
+            <translation>Tidak dapat menempatkan paket di staging</translation>
+        </message>
+        <message>
+            <source>Cannot write pack file</source>
+            <translation>Tidak dapat menulis berkas paket</translation>
+        </message>
+        <message>
+            <source>Duplicate ZIP entry</source>
+            <translation>Entri ZIP duplikat</translation>
+        </message>
+        <message>
+            <source>Duplicate voice ID</source>
+            <translation>ID suara duplikat</translation>
+        </message>
+        <message>
+            <source>Encrypted ZIP entries are not supported</source>
+            <translation>Entri ZIP terenkripsi tidak didukung</translation>
+        </message>
+        <message>
+            <source>Icon for unknown voice</source>
+            <translation>Ikon untuk suara tidak dikenal</translation>
+        </message>
+        <message>
+            <source>Invalid PNG icon</source>
+            <translation>Ikon PNG tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid PNG icon: icon.png</source>
+            <translation>Ikon PNG tidak valid: icon.png</translation>
+        </message>
+        <message>
+            <source>Invalid ZIP entry size</source>
+            <translation>Ukuran entri ZIP tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid ZIP file</source>
+            <translation>Berkas ZIP tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid default voice</source>
+            <translation>Suara default tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid model file size</source>
+            <translation>Ukuran berkas model tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid pack ID</source>
+            <translation>ID paket tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid pack name</source>
+            <translation>Nama paket tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid pack schema</source>
+            <translation>Skema paket tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid pack.json</source>
+            <translation>pack.json tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid pitch</source>
+            <translation>Nada tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid speaker index</source>
+            <translation>Indeks pembicara tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid version</source>
+            <translation>Versi tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid voice ID</source>
+            <translation>ID suara tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid voice catalog</source>
+            <translation>Katalog suara tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid voice label</source>
+            <translation>Label suara tidak valid</translation>
+        </message>
+        <message>
+            <source>Invalid voice-catalog.json</source>
+            <translation>voice-catalog.json tidak valid</translation>
+        </message>
+        <message>
+            <source>Missing ZIP file</source>
+            <translation>Berkas ZIP tidak ada</translation>
+        </message>
+        <message>
+            <source>Missing pack.json</source>
+            <translation>pack.json tidak ada</translation>
+        </message>
+        <message>
+            <source>Missing pack.json (files must be at ZIP root)</source>
+            <translation>pack.json tidak ada (berkas harus berada di root ZIP)</translation>
+        </message>
+        <message>
+            <source>Missing voice-catalog.json</source>
+            <translation>voice-catalog.json tidak ada</translation>
+        </message>
+        <message>
+            <source>Missing voice-catalog.json (files must be at ZIP root)</source>
+            <translation>voice-catalog.json tidak ada (berkas harus berada di root ZIP)</translation>
+        </message>
+        <message>
+            <source>Official Flamingo voices are already built in; this pack was not imported</source>
+            <translation>Suara Flamingo resmi sudah bawaan; paket ini tidak diimpor</translation>
+        </message>
+        <message>
+            <source>Official pack is built in, not a runtime pack</source>
+            <translation>Paket resmi sudah bawaan, bukan paket runtime</translation>
+        </message>
+        <message>
+            <source>Older version than installed pack</source>
+            <translation>Versi lebih lama dari paket yang terinstal</translation>
+        </message>
+        <message>
+            <source>PNG icon too large</source>
+            <translation>Ikon PNG terlalu besar</translation>
+        </message>
+        <message>
+            <source>PNG icon too large: icon.png</source>
+            <translation>Ikon PNG terlalu besar: icon.png</translation>
+        </message>
+        <message>
+            <source>Pack directory mismatch</source>
+            <translation>Direktori paket tidak cocok</translation>
+        </message>
+        <message>
+            <source>Pack exceeds 2 GiB</source>
+            <translation>Paket melebihi 2 GiB</translation>
+        </message>
+        <message>
+            <source>Speaker indices must be contiguous</source>
+            <translation>Indeks pembicara harus berurutan</translation>
+        </message>
+        <message>
+            <source>Too many ZIP entries</source>
+            <translation>Entri ZIP terlalu banyak</translation>
+        </message>
+        <message>
+            <source>Unexpected directory in ZIP</source>
+            <translation>Direktori tidak terduga di ZIP</translation>
+        </message>
+        <message>
+            <source>Unexpected entry in ZIP</source>
+            <translation>Entri tidak terduga di ZIP</translation>
+        </message>
+        <message>
+            <source>Unexpected icon entry</source>
+            <translation>Entri ikon tidak terduga</translation>
+        </message>
+        <message>
+            <source>Unexpected or missing model files</source>
+            <translation>Berkas model tidak terduga atau hilang</translation>
+        </message>
+        <message>
+            <source>Unsafe ZIP path</source>
+            <translation>Jalur ZIP tidak aman</translation>
+        </message>
+        <message>
+            <source>Unsupported ZIP compression</source>
+            <translation>Kompresi ZIP tidak didukung</translation>
+        </message>
+        <message>
+            <source>ZIP entry CRC mismatch</source>
+            <translation>CRC entri ZIP tidak cocok</translation>
+        </message>
+        <message>
+            <source>ZIP symlink forbidden</source>
+            <translation>Symlink ZIP dilarang</translation>
+        </message>
+        <message>
+            <source>ZIP64 packs are not supported</source>
+            <translation>Paket ZIP64 tidak didukung</translation>
+        </message>
+    </context>
+</TS>

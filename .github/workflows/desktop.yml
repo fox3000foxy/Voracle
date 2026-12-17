@@ -2,7 +2,7 @@ name: Desktop build
 on:
   push:
     paths: ['desktop/**', 'engine/beatrice/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', '.github/workflows/desktop.yml']
-    tags: ['v2.4.2-ci-*', 'v2.4.2']
+    tags: ['v2.4.3-ci-*', 'v2.4.3']
   pull_request:
   workflow_dispatch:
 jobs:
@@ -17,7 +17,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libpulse-dev libsamplerate0-dev ninja-build
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev qt6-l10n-tools libpulse-dev libsamplerate0-dev ninja-build
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git /tmp/pocketfft
       # Built-in catalog/models are staged from the pinned official Flamingo
       # pack before compiling, so rcc embeds the staged catalog
@@ -47,6 +47,7 @@ jobs:
           cp -r android/app/src/main/assets/environmental package/
           cp LICENSE NOTICE package/
           cp android/app/src/main/assets/beatrice-native/*.weights package/models/
+          build/locale-test
           build/beatrice-lifecycle-test package/models 2
           tar -czf Voracle-Linux-${{ matrix.arch }}-${{ matrix.simd }}.tar.gz -C package .
       - uses: actions/upload-artifact@v4
@@ -104,6 +105,8 @@ jobs:
           Copy-Item android/app/src/main/assets/environmental package/ -Recurse
           Copy-Item LICENSE,NOTICE package/
           Copy-Item android/app/src/main/assets/beatrice-native/*.weights package/models/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/locale-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/beatrice-lifecycle-test.exe package/models 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

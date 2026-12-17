@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(VoracleDesktop LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets LinguistTools)
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
 set(POCKETFFT_ROOT "" CACHE PATH "Directory containing pocketfft_hdronly.h")
@@ -42,6 +42,19 @@ if(WIN32)
  target_sources(voracle-desktop PRIVATE voracle.rc)
 endif()
 target_link_libraries(voracle-desktop PRIVATE Qt6::Widgets beatrice ZLIB::ZLIB)
+# UI translations: compiled to .qm at build time and embedded in the binary
+# (:/voracle/translations/), so Windows and Linux packages need no external
+# translation files. English is the source/fallback language; see
+# translations/voracle_en.ts. Adding a language: add its .ts here.
+set(VORACLE_LANGS en fr de es it pt ru tr ar hi zh ja ko id th vi)
+set(VORACLE_TS_FILES "")
+foreach(lang IN LISTS VORACLE_LANGS)
+ list(APPEND VORACLE_TS_FILES translations/voracle_${lang}.ts)
+endforeach()
+qt_add_translations(voracle-desktop RESOURCE_PREFIX "/voracle/translations"
+ TS_FILES ${VORACLE_TS_FILES})
+add_executable(locale-test locale-test.cpp)
+target_link_libraries(locale-test PRIVATE Qt6::Core)
 add_executable(voice-packs-test ../desktop/voice-packs-test.cpp)
 target_link_libraries(voice-packs-test PRIVATE Qt6::Widgets ZLIB::ZLIB)
 add_executable(beatrice-bench ../engine/beatrice/bench.cpp)
