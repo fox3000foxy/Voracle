@@ -35,6 +35,6 @@ Voracle's original code is Apache-2.0. Third-party components and model assets r
 ## Building Android
 
 Use JDK 17, Android SDK 36, NDK 27.0.12077973, CMake 3.22.1 and Gradle 9.6.1.
-Run `tools/prepare-android.sh` to obtain the model and ONNX Runtime dependencies.
-From the android directory, run `gradle assembleRelease -PrnnoiseRoot="$(realpath ../vendor/rnnoise)"`.
+Export the public checkpoint with `tools/beatrice/export_native.py`, then run `tools/prepare-android.sh /path/to/exported-native-weights`.
+From the android directory, run `gradle assembleRelease -PrnnoiseRoot="$(realpath ../vendor/rnnoise)" -PpocketfftRoot=/path/to/pocketfft`.
 Sign the resulting APK with your own key.

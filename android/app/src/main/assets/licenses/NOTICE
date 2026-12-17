@@ -4,8 +4,7 @@ Copyright 2026 Foxy (fox3000foxy) and contributors
 The original Voracle source code is licensed under the Apache License,
 Version 2.0.
 
-Voracle uses MeanVC2, Vocos, ONNX Runtime, RNNoise, PocketFFT and
-Rubber Band. Third-party components retain their respective licenses
+Voracle uses Beatrice, RNNoise, PocketFFT, Opus and Ogg. Third-party components retain their respective licenses
 and copyright notices. See docs/model-licenses/NOTICE for model
 attributions and licensing details.
 
