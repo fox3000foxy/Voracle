@@ -1,0 +1,15 @@
+{
+  "id": "outdoor_forest",
+  "label": "Outside · Forest",
+  "asset": "environmental/ambiences/opus__foret-lisiere.opus",
+  "voice_gain_db": -3.0,
+  "ambience_gain_db": -11.4781,
+  "target_ambience_rms_dbfs": -57.5,
+  "voice_ambience_lowpass_hz": 7500,
+  "sample_rate": 24000,
+  "loop": true,
+  "source_origin": "opus__foret-lisiere.opus",
+  "status": "experimental",
+  "sha256": "5fb50d62c6d87f409aacf2c086e695bf6b100bd64b8318ae7af28a5426181625",
+  "asset_size_bytes": 3073782
+}

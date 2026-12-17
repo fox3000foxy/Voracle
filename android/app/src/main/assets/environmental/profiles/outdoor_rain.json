@@ -1,0 +1,15 @@
+{
+  "id": "outdoor_rain",
+  "label": "Rain · Concrete",
+  "asset": "environmental/ambiences/rainy__pluie-sur-beton.opus",
+  "voice_gain_db": -3.0,
+  "ambience_gain_db": -15.7352,
+  "target_ambience_rms_dbfs": -52.0,
+  "voice_ambience_lowpass_hz": 6800,
+  "sample_rate": 24000,
+  "loop": true,
+  "source_origin": "rainy__pluie-sur-beton.opus",
+  "status": "experimental",
+  "sha256": "7feffd4dd21d1f53f29e00128e0cf33c902bbdf3cf53f6e721689ff4a1d27a41",
+  "asset_size_bytes": 971777
+}

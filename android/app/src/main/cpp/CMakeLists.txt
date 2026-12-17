@@ -18,3 +18,9 @@ target_compile_options(rnnoise PRIVATE -O3)
 # Reuses the rnnoise static target above; no engine/ changes.
 add_library(voracle_noise SHARED noise_jni.cpp)
 target_link_libraries(voracle_noise PRIVATE rnnoise)
+
+# Environmental audio DSP and local Opus decoder.
+set(VORACLE_ENABLE_OPUS ON CACHE BOOL "Build local Ogg Opus decoder" FORCE)
+add_subdirectory(audio_post_processing)
+add_library(voracle_environment SHARED audio_post_processing/environment_jni.cpp)
+target_link_libraries(voracle_environment PRIVATE voracle_environment_renderer)
