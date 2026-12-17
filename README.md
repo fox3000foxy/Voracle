@@ -10,10 +10,10 @@ Real-time, local voice conversion for Android, Windows and Linux, powered by Bea
 Download the appropriate package from [Releases](https://github.com/fox3000foxy/Voracle/releases/latest).
 
 - Android (ARM64, Android 8+): install the APK and grant microphone access. Virtual microphone routing may require additional setup. The package ID changed in 2.0; uninstall the old public app separately.
-- Windows (x64, AVX2/FMA): extract the ZIP and run voracle-desktop.exe. Install the included Visual C++ redistributable if needed.
-- Linux (x64, AVX2/FMA): extract the archive and run ./voracle-desktop. On Debian 13, install libqt6widgets6 libpulse0 libsamplerate0 pulseaudio-utils. Other distributions may require equivalent packages.
+- Windows (x64 AVX2/FMA or SSE2, ARM64 NEON): extract the ZIP and run voracle-desktop.exe. Install the appropriate Microsoft Visual C++ redistributable if needed.
+- Linux (x64 AVX2/FMA or SSE2, ARM64 NEON): extract the archive and run ./voracle-desktop. On Debian 13, install libqt6widgets6 libpulse0 libsamplerate0 pulseaudio-utils. Other distributions may require equivalent packages.
 
-Keep the desktop models directory alongside the executable.
+Keep the desktop models and environmental directories alongside the executable. Select AVX2 for compatible x64 CPUs, SSE2 for older x64 CPUs, or NEON for ARM64.
 
 ## Features
 
