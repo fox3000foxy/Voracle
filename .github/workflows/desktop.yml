@@ -2,6 +2,7 @@ name: Desktop build
 on:
   push:
     paths: ['desktop/**', 'engine/beatrice/**', 'vendor/**', 'android/app/src/main/cpp/**', '.github/workflows/desktop.yml']
+    tags: ['v2.4.1-ci-*', 'v2.4.1']
   pull_request:
   workflow_dispatch:
 jobs:
@@ -13,6 +14,21 @@ jobs:
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git /tmp/pocketfft
       - run: cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPOCKETFFT_ROOT=/tmp/pocketfft -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - run: cmake --build build --parallel 2
+      - name: Package Linux
+        run: |
+          mkdir -p package/models
+          cp build/voracle-desktop package/
+          cp -r android/app/src/main/assets/environmental package/
+          cp LICENSE NOTICE package/
+          curl -fL --retry 3 https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/beatrice-public-native-v1.tar.gz -o models.tar.gz
+          echo 'c4aedecedf89ff3ae65461d7e04c10c7c7f18ef5561ed1db9e4660510fec6925  models.tar.gz' | sha256sum -c
+          tar -xzf models.tar.gz -C package/models
+          tar -czf Voracle-Linux-x64.tar.gz -C package .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Voracle-Linux-x64
+          path: Voracle-Linux-x64.tar.gz
+          if-no-files-found: error
   windows:
     runs-on: windows-latest
     steps:
@@ -25,3 +41,25 @@ jobs:
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git pocketfft
       - run: cmake -S desktop -B build -A x64 "-DPOCKETFFT_ROOT=$env:GITHUB_WORKSPACE/pocketfft" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
       - run: cmake --build build --config Release --parallel 2
+      - name: Package Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package/models | Out-Null
+          Copy-Item build/Release/voracle-desktop.exe package/
+          Copy-Item build/Release/*.dll package/ -ErrorAction SilentlyContinue
+          Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/*.dll" package/
+          windeployqt --release --no-translations package/voracle-desktop.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item android/app/src/main/assets/environmental package/ -Recurse
+          Copy-Item LICENSE,NOTICE package/
+          curl.exe -fL --retry 3 https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/beatrice-public-native-v1.tar.gz -o models.tar.gz
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash models.tar.gz -Algorithm SHA256).Hash.ToLower() -ne 'c4aedecedf89ff3ae65461d7e04c10c7c7f18ef5561ed1db9e4660510fec6925') { throw 'Model checksum mismatch' }
+          tar -xzf models.tar.gz -C package/models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path package/* -DestinationPath Voracle-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Voracle-Windows-x64
+          path: Voracle-Windows-x64.zip
+          if-no-files-found: error

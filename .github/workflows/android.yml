@@ -9,7 +9,7 @@ on:
         default: false
   push:
     branches: [main, feature/unified-native]
-    tags: ['v2.4.1-ci-*']
+    tags: ['v2.4.1-ci-*', 'v2.4.1']
     paths:
       - 'android/**'
       - 'engine/beatrice/**'
@@ -88,7 +88,7 @@ jobs:
   sign:
     name: Sign release APK
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v2.4.1-ci-') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.signing_test == true))
+    if: (startsWith(github.ref, 'refs/tags/v2.4.1-ci-') || github.ref == 'refs/tags/v2.4.1') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.signing_test == true))
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -117,7 +117,7 @@ jobs:
           trap 'rm -f "$KEYSTORE"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
           BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
-          "$BUILD_TOOLS/zipalign" -f -p 4 app-release-unsigned.apk app-release-aligned.apk
+          "$BUILD_TOOLS/zipalign" -f -P 16 4 app-release-unsigned.apk app-release-aligned.apk
           "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out Voracle-2.4.1-android-arm64.apk app-release-aligned.apk
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs Voracle-2.4.1-android-arm64.apk
           actual=$("$BUILD_TOOLS/apksigner" verify --print-certs Voracle-2.4.1-android-arm64.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
