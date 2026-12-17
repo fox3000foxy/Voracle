@@ -47,7 +47,8 @@ class Window : public QWidget {
 #endif
     QString envRoot=QDir(QCoreApplication::applicationDirPath()).filePath("environmental");
     QJsonObject envProfiles;
-    QSettings prefs{"Voracle","Desktop"};
+    static QString editionTitle(){QFile f(":/voracle/edition-title.txt");return f.open(QIODevice::ReadOnly)?QString::fromUtf8(f.readAll()).trimmed():QString("Voracle");}
+    QSettings prefs{editionTitle(),"Desktop"};
     QStackedWidget *pages = new QStackedWidget;
     QLabel *status = new QLabel(tr("Moteur audio non connecté"));
     QVBoxLayout* page(QVBoxLayout** footer=nullptr) {
@@ -129,9 +130,9 @@ public:
 #endif
     }
     Window(){
-        setWindowTitle("Voracle");setMinimumWidth(350);resize(390,qMin(620,QGuiApplication::primaryScreen()->availableGeometry().height()-48));
+        setWindowTitle(editionTitle());setMinimumWidth(350);resize(390,qMin(620,QGuiApplication::primaryScreen()->availableGeometry().height()-48));
         auto *root=new QVBoxLayout(this);root->setContentsMargins(0,0,0,0);root->addWidget(pages);
-        QVBoxLayout *footer=nullptr;auto *l=page(&footer);auto *header=new QHBoxLayout;header->addWidget(label("Voracle","heading"));header->addStretch();
+        QVBoxLayout *footer=nullptr;auto *l=page(&footer);auto *header=new QHBoxLayout;header->addWidget(label(editionTitle(),"heading"));header->addStretch();
         auto *settings=new QPushButton(QString::fromUtf8("⚙"));settings->setAccessibleName(tr("Paramètres"));header->addWidget(settings);l->addLayout(header);
         auto *hero=panel(l);auto *summary=new QHBoxLayout;summary->addWidget(new Mic);auto *info=new QVBoxLayout;info->setSpacing(2);
         info->addWidget(label(tr("Microphone virtuel"),"subheading"));status->setWordWrap(true);status->setObjectName("section");info->addWidget(status);summary->addLayout(info,1);hero->addLayout(summary);

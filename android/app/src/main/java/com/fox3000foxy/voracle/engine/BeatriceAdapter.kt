@@ -25,18 +25,35 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     private var output = StreamResampler(24000, rate)
 
     init {
-            nativeDir = File(context.filesDir, "beatrice-public-native-v2")
-            check(nativeDir.isDirectory || nativeDir.mkdirs())
-            for (name in listOf("phone.weights", "pitch.weights", "vocoder-shared-v1.weights") + catalog.voices.map { it.speaker }.map { "speaker-$it.weights" }) {
-                val file = File(nativeDir, name)
-                if (!file.exists()) {
-                    val tmp = File(nativeDir, "$name.tmp")
-                    context.assets.open("beatrice-native/$name").use { src ->
-                        tmp.outputStream().use { src.copyTo(it) }
+        val assets = context.assets
+        val names = assets.list("beatrice-native")?.toSet().orEmpty()
+        val required = listOf("phone.weights", "pitch.weights") +
+            if ("vocoder-shared-v1.weights" in names)
+                listOf("vocoder-shared-v1.weights") + catalog.voices.map { "speaker-${it.speaker}.weights" }
+            else catalog.voices.map { "vocoder-${it.speaker}.weights" }
+        val manifest = assets.open("beatrice-native/manifest.json").bufferedReader().use { it.readText() }
+        val hashes = JSONObject(manifest)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
+        val key = hex(digest.digest(manifest.toByteArray()))
+        nativeDir = File(context.filesDir, "beatrice-native-$key")
+        check(nativeDir.isDirectory || nativeDir.mkdirs())
+        for (name in required) {
+            val file = File(nativeDir, name)
+            if (!file.exists()) {
+                val tmp = File.createTempFile("weight-", ".tmp", nativeDir)
+                try {
+                    digest.reset()
+                    assets.open("beatrice-native/$name").use { src ->
+                        java.security.DigestInputStream(src, digest).use { input ->
+                            tmp.outputStream().use { input.copyTo(it) }
+                        }
                     }
+                    check(hex(digest.digest()) == hashes.getString(name)) { "Invalid model: $name" }
                     check(tmp.renameTo(file))
-                }
+                } finally { tmp.delete() }
             }
+        }
         speaker = catalog.resolve(settings.getString("selectedVoiceId", null)).speaker
         native = NativeBeatrice(nativeDir.absolutePath, speaker)
     }

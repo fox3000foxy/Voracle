@@ -1,1 +1,1 @@
-<RCC><qresource prefix="/voracle"><file alias="icon.png">../android/app/src/main/res/drawable-nodpi/voracle_public.png</file><file alias="voice-catalog.json">../android/app/src/main/assets/voice-catalog.json</file></qresource></RCC>
+<RCC><qresource prefix="/voracle"><file alias="icon.png">../android/app/src/main/res/drawable-nodpi/voracle_public.png</file><file alias="voice-catalog.json">../android/app/src/main/assets/voice-catalog.json</file><file alias="edition-title.txt">../android/app/src/main/assets/edition-title.txt</file></qresource></RCC>
