@@ -70,7 +70,7 @@ jobs:
           version: '6.8.2'
           arch: ${{ matrix.qt }}
           modules: qtmultimedia
-      - run: vcpkg install libsamplerate:${{ matrix.arch }}-windows
+      - run: vcpkg install libsamplerate:${{ matrix.arch }}-windows zlib:${{ matrix.arch }}-windows
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git pocketfft
       # Built-in catalog/models are staged from the pinned official Flamingo
       # pack before compiling, so rcc embeds the staged catalog
