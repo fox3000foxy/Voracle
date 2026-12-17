@@ -54,9 +54,9 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     private val pitchDefaults: Map<String, Int> = loadPitchDefaults(context)
 
     init {
-            nativeDir = File(context.filesDir, "beatrice-public-native-v1")
+            nativeDir = File(context.filesDir, "beatrice-public-native-v2")
             check(nativeDir.isDirectory || nativeDir.mkdirs())
-            for (name in listOf("phone.weights", "pitch.weights") + SPEAKER_ORDER.indices.map { "vocoder-$it.weights" }) {
+            for (name in listOf("phone.weights", "pitch.weights", "vocoder-shared-v1.weights") + SPEAKER_ORDER.indices.map { "speaker-$it.weights" }) {
                 val file = File(nativeDir, name)
                 if (!file.exists()) {
                     val tmp = File(nativeDir, "$name.tmp")

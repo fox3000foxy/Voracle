@@ -7,6 +7,8 @@
 #include <exception>
 #include <filesystem>
 #include <streambuf>
+#include <sstream>
+#include <array>
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -63,6 +65,26 @@ struct Stream::Impl {
     }
     static Voc loadVoc(const std::filesystem::path &p, int speaker) {
         if (speaker >= 0) {
+            const auto shared = p / "vocoder-shared-v1.weights";
+            if (std::filesystem::exists(shared)) {
+                constexpr size_t total = 17465356;
+                constexpr std::array<std::pair<size_t, size_t>, 5> ranges{{
+                    {595968, 1024}, {2700800, 393216}, {4449288, 393216},
+                    {6197776, 393216}, {7946264, 393216}
+                }};
+                auto common = open(shared);
+                auto specific = open(p / ("speaker-" + std::to_string(speaker) + ".weights"));
+                std::string data(total, '\0');
+                if (!common.read(data.data(), total) || common.peek() != EOF)
+                    throw std::runtime_error("Invalid shared vocoder size");
+                for (auto [offset, size] : ranges)
+                    if (!specific.read(data.data() + offset, size))
+                        throw std::runtime_error("Truncated speaker weights");
+                if (specific.peek() != EOF)
+                    throw std::runtime_error("Invalid speaker weights size");
+                std::istringstream f(std::move(data), std::ios::binary | std::ios::in);
+                return Voc(f);
+            }
             auto f = open(p / ("vocoder-" + std::to_string(speaker) + ".weights"));
             return Voc(f);
         }
