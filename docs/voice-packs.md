@@ -9,6 +9,8 @@ build-time editions and no app-name/application-ID/icon overrides; the
 built-in voices are the official Flamingo pack, staged by CI from a pinned
 upstream ZIP (see below).
 
+For a practical walkthrough, see [Create your own voice pack](create-voice-pack.md).
+
 ## Pack format
 
 A pack is a ZIP with files at the root (not inside a wrapper directory):

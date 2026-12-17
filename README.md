@@ -5,7 +5,7 @@ Real-time, local voice conversion for Android, Windows and Linux, powered by Bea
 [![Release](https://img.shields.io/github/v/release/fox3000foxy/Voracle)](https://github.com/fox3000foxy/Voracle/releases/latest)
 [![License](https://img.shields.io/github/license/fox3000foxy/Voracle)](LICENSE)
 
-## Installation
+## Download and installation
 
 Download the appropriate package from [Releases](https://github.com/fox3000foxy/Voracle/releases/latest).
 
@@ -18,12 +18,34 @@ Keep the desktop models and environmental directories alongside the executable. 
 ## Features
 
 - 15 built-in voices (the official Flamingo pack), with calibrated pitch defaults and adjustable pitch.
-- Runtime voice packs: import validated ZIPs on Android and desktop (see [Runtime voice packs](docs/voice-packs.md)).
+- Runtime voice packs: import, update and remove custom voices without rebuilding the app.
+- Optional pack and voice icons, persistent imports and instant voice switching.
+- Automatic localization in 16 languages, with English fallback and Arabic right-to-left support.
 - Local inference, microphone and output selection, RNNoise denoising.
 - Native desktop applications and an Android application.
 - No cloud inference service required.
 
 Browser extensions from earlier releases are legacy and are no longer maintained.
+
+## Custom voice packs
+
+Voracle ships with 15 voices and supports additional Beatrice v2 voice packs.
+Select **Import voice pack** in the voice section and choose a compatible ZIP.
+Imported packs survive app restarts and updates and can be removed independently.
+
+Want to distribute your own voices?
+
+- [Create your own voice pack](docs/create-voice-pack.md): step-by-step tutorial.
+- [Pack builder](tools/create-voice-pack.py): validate and package native models using Python.
+- [Starter metadata](templates/voice-pack/): copy and customize the example JSON files.
+- [Runtime pack specification](docs/voice-packs.md): technical format and validation rules.
+
+## Languages
+
+English, French, German, Spanish, Italian, Portuguese, Russian, Turkish,
+Arabic, Hindi, Chinese (Simplified), Japanese, Korean, Indonesian, Thai and
+Vietnamese. The interface follows the system locale, with English as fallback.
+See [localization](docs/localization.md) for details.
 
 ## Models and credits
 
@@ -39,6 +61,19 @@ Use JDK 17, Android SDK 36, NDK 27.0.12077973, CMake 3.22.1 and Gradle 9.6.1.
 Export the public checkpoint with `tools/beatrice/export_native.py`, then run `tools/prepare-android.sh /path/to/exported-native-weights`
 (or stage the pinned official pack, as CI does: `python3 tools/official-flamingo-pack.py stage --zip Official-Flamingo-Pack.zip --catalog-out android/app/src/main/assets/voice-catalog.json --models-dir android/app/src/main/assets/beatrice-native --manifest`).
 From the android directory, run `gradle assembleRelease -PrnnoiseRoot="$(realpath ../vendor/rnnoise)" -PpocketfftRoot=/path/to/pocketfft`.
-Sign the resulting APK with your own key. The app version is 2.4.3 (version code 21). The UI language follows the device/system locale automatically (English and French built in; see `docs/localization.md`).
+Sign the resulting APK with your own key. The app version is 2.4.3 (version code 21). The UI language follows the device/system locale automatically.
 
 Voracle is a single application with a fixed identity (`Voracle`, package ID `com.fox3000foxy.voracle`); there are no build-time editions. See [Runtime voice packs](docs/voice-packs.md) for packs users import into an installed app (including optional pack/voice icons).
+
+
+## Building desktop
+
+The [desktop CI workflow](.github/workflows/desktop.yml) documents the
+dependencies and build commands for Windows and Linux, including Qt 6,
+Qt Linguist tools, zlib, libsamplerate and pocketfft. Stage the official
+native models and catalog as shown in the workflow before building.
+
+## License
+
+See [LICENSE](LICENSE) and [NOTICE](NOTICE) for code and third-party notices.
+Only redistribute voice models for which you have the appropriate rights.
