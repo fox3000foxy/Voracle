@@ -13,5 +13,6 @@ public:
     ~Stream();
     void reset();
     std::vector<float> push(const float* x,int semitones=0);
+    std::vector<float> push_batch(const float* x,size_t frames,int semitones=0);
 };
 }
