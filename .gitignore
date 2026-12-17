@@ -26,3 +26,5 @@ extension/chromium/wasm/assets
 extension/chromium/wasm/runtime
 
 *.weights
+
+android/.kotlin/
