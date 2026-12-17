@@ -1,0 +1,83 @@
+name: Desktop build
+on:
+  push:
+    paths: ['desktop/**', 'engine/beatrice/**', 'vendor/**', 'android/app/src/main/cpp/**', '.github/workflows/desktop.yml']
+    tags: ['v2.4.1-ci-*', 'v2.4.1']
+  pull_request:
+  workflow_dispatch:
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, simd: avx2, arch: x64}
+          - {runner: ubuntu-24.04, simd: sse2, arch: x64}
+          - {runner: ubuntu-24.04-arm, simd: neon, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libpulse-dev libsamplerate0-dev ninja-build
+      - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git /tmp/pocketfft
+      - run: cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - run: cmake --build build --parallel 2
+      - name: Package Linux
+        run: |
+          mkdir -p package/models
+          cp build/voracle-desktop package/
+          cp -r android/app/src/main/assets/environmental package/
+          cp LICENSE NOTICE package/
+          curl -fL --retry 3 https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/beatrice-public-native-v1.tar.gz -o models.tar.gz
+          echo 'c4aedecedf89ff3ae65461d7e04c10c7c7f18ef5561ed1db9e4660510fec6925  models.tar.gz' | sha256sum -c
+          tar -xzf models.tar.gz -C package/models
+          build/beatrice-lifecycle-test package/models 2
+          tar -czf Voracle-Linux-${{ matrix.arch }}-${{ matrix.simd }}.tar.gz -C package .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Voracle-Linux-${{ matrix.arch }}-${{ matrix.simd }}
+          path: Voracle-Linux-${{ matrix.arch }}-${{ matrix.simd }}.tar.gz
+          if-no-files-found: error
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, simd: avx2, arch: x64, platform: x64, qt: win64_msvc2022_64}
+          - {runner: windows-latest, simd: sse2, arch: x64, platform: x64, qt: win64_msvc2022_64}
+          - {runner: windows-11-arm, simd: neon, arch: arm64, platform: ARM64, qt: win64_msvc2022_arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          arch: ${{ matrix.qt }}
+          modules: qtmultimedia
+      - run: vcpkg install libsamplerate:${{ matrix.arch }}-windows
+      - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git pocketfft
+      - run: cmake -S desktop -B build -A ${{ matrix.platform }} -DVORACLE_SIMD=${{ matrix.simd }} -DVCPKG_TARGET_TRIPLET=${{ matrix.arch }}-windows "-DPOCKETFFT_ROOT=$env:GITHUB_WORKSPACE/pocketfft" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+      - run: cmake --build build --config Release --parallel 2
+      - name: Package Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package/models | Out-Null
+          Copy-Item build/Release/voracle-desktop.exe package/
+          Copy-Item build/Release/*.dll package/ -ErrorAction SilentlyContinue
+          Copy-Item "$env:VCPKG_INSTALLATION_ROOT/installed/${{ matrix.arch }}-windows/bin/*.dll" package/
+          windeployqt --release --no-translations package/voracle-desktop.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item android/app/src/main/assets/environmental package/ -Recurse
+          Copy-Item LICENSE,NOTICE package/
+          curl.exe -fL --retry 3 https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/beatrice-public-native-v1.tar.gz -o models.tar.gz
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash models.tar.gz -Algorithm SHA256).Hash.ToLower() -ne 'c4aedecedf89ff3ae65461d7e04c10c7c7f18ef5561ed1db9e4660510fec6925') { throw 'Model checksum mismatch' }
+          tar -xzf models.tar.gz -C package/models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/beatrice-lifecycle-test.exe package/models 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path package/* -DestinationPath Voracle-Windows-${{ matrix.arch }}-${{ matrix.simd }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Voracle-Windows-${{ matrix.arch }}-${{ matrix.simd }}
+          path: Voracle-Windows-${{ matrix.arch }}-${{ matrix.simd }}.zip
+          if-no-files-found: error

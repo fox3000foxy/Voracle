@@ -1,0 +1,45 @@
+{
+  "format_version": 1,
+  "presets": [
+    {
+      "id": "home",
+      "label": "Home \u00b7 Apartment"
+    },
+    {
+      "id": "outdoor_forest",
+      "label": "Outside \u00b7 Forest"
+    },
+    {
+      "id": "outdoor_wind",
+      "label": "Outside \u00b7 Light wind"
+    },
+    {
+      "id": "outdoor_windy",
+      "label": "Outside \u00b7 Strong wind"
+    },
+    {
+      "id": "outdoor_rain",
+      "label": "Rain \u00b7 Concrete"
+    },
+    {
+      "id": "outdoor_umbrella",
+      "label": "Rain \u00b7 Umbrella"
+    },
+    {
+      "id": "outdoor_summer_rain",
+      "label": "Rain \u00b7 Terrace"
+    },
+    {
+      "id": "outdoor_meadow",
+      "label": "Outside \u00b7 Meadow"
+    },
+    {
+      "id": "outdoor_forest_wind",
+      "label": "Outside \u00b7 Wind in trees"
+    },
+    {
+      "id": "outdoor_puddles",
+      "label": "Rain \u00b7 Puddles"
+    }
+  ]
+}

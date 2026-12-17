@@ -1,0 +1,15 @@
+{
+  "id": "outdoor_wind",
+  "label": "Outside · Light wind",
+  "asset": "environmental/ambiences/opus__vent-arbre.opus",
+  "voice_gain_db": -3.0,
+  "ambience_gain_db": -21.2614,
+  "target_ambience_rms_dbfs": -57.5,
+  "voice_ambience_lowpass_hz": 7500,
+  "sample_rate": 24000,
+  "loop": true,
+  "source_origin": "opus__vent-arbre.opus",
+  "status": "experimental",
+  "sha256": "c101a320cbdd43dbcc67028b542bfd3764ac13daf1725a6c53a9bd99e7fe90da",
+  "asset_size_bytes": 788257
+}

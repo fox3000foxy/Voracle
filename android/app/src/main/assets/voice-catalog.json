@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "default_voice": "skye",
+  "voices": [
+    {
+      "id": "skye",
+      "label": "Skye",
+      "speaker": 10,
+      "pitch": 7
+    },
+    {
+      "id": "sebastien",
+      "label": "Sébastien",
+      "speaker": 8,
+      "pitch": -6
+    },
+    {
+      "id": "axel",
+      "label": "Axel",
+      "speaker": 0,
+      "pitch": -1
+    },
+    {
+      "id": "harper",
+      "label": "Harper",
+      "speaker": 1,
+      "pitch": -1
+    },
+    {
+      "id": "quinn",
+      "label": "Quinn",
+      "speaker": 7,
+      "pitch": 5
+    },
+    {
+      "id": "justus",
+      "label": "Justus",
+      "speaker": 2,
+      "pitch": -3
+    },
+    {
+      "id": "solara",
+      "label": "Solara",
+      "speaker": 11,
+      "pitch": 4
+    },
+    {
+      "id": "lina",
+      "label": "Lina",
+      "speaker": 3,
+      "pitch": 6
+    },
+    {
+      "id": "maelle",
+      "label": "Maelle",
+      "speaker": 4,
+      "pitch": 5
+    },
+    {
+      "id": "malo",
+      "label": "Malo",
+      "speaker": 5,
+      "pitch": -2
+    },
+    {
+      "id": "noe",
+      "label": "Noe",
+      "speaker": 6,
+      "pitch": -5
+    },
+    {
+      "id": "siwis",
+      "label": "Siwis",
+      "speaker": 9,
+      "pitch": 5
+    },
+    {
+      "id": "tom",
+      "label": "Tom",
+      "speaker": 12,
+      "pitch": 0
+    },
+    {
+      "id": "tristan",
+      "label": "Tristan",
+      "speaker": 13,
+      "pitch": -4
+    },
+    {
+      "id": "zoe",
+      "label": "Zoe",
+      "speaker": 14,
+      "pitch": 6
+    }
+  ]
+}

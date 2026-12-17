@@ -1,0 +1,15 @@
+{
+  "id": "outdoor_meadow",
+  "label": "Outside · Meadow",
+  "asset": "environmental/ambiences/opus__campagne.opus",
+  "voice_gain_db": -3.0,
+  "ambience_gain_db": -19.754,
+  "target_ambience_rms_dbfs": -57.5,
+  "voice_ambience_lowpass_hz": 7500,
+  "sample_rate": 24000,
+  "loop": true,
+  "source_origin": "opus__campagne.opus",
+  "status": "experimental",
+  "sha256": "0edf69490d15502a553e38f7882472b80edd8ff5355c48dfd1d64a745ef738a9",
+  "asset_size_bytes": 850626
+}

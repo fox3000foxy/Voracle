@@ -1,0 +1,15 @@
+{
+  "id": "outdoor_windy",
+  "label": "Outside · Strong wind",
+  "asset": "environmental/ambiences/windy__vent-fort.opus",
+  "voice_gain_db": -3.0,
+  "ambience_gain_db": -40.1205,
+  "target_ambience_rms_dbfs": -57.5,
+  "voice_ambience_lowpass_hz": 7500,
+  "sample_rate": 24000,
+  "loop": true,
+  "source_origin": "windy__vent-fort.opus",
+  "status": "experimental",
+  "sha256": "146e994c26ddf168a6cdb46267f1bd14280a0c5ae7829849c3d092eacf8a4766",
+  "asset_size_bytes": 403122
+}

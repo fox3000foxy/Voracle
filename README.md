@@ -10,10 +10,10 @@ Real-time, local voice conversion for Android, Windows and Linux, powered by Bea
 Download the appropriate package from [Releases](https://github.com/fox3000foxy/Voracle/releases/latest).
 
 - Android (ARM64, Android 8+): install the APK and grant microphone access. Virtual microphone routing may require additional setup. The package ID changed in 2.0; uninstall the old public app separately.
-- Windows (x64, AVX2/FMA): extract the ZIP and run voracle-desktop.exe. Install the included Visual C++ redistributable if needed.
-- Linux (x64, AVX2/FMA): extract the archive and run ./voracle-desktop. On Debian 13, install libqt6widgets6 libpulse0 libsamplerate0 pulseaudio-utils. Other distributions may require equivalent packages.
+- Windows (x64 AVX2/FMA or SSE2, ARM64 NEON): extract the ZIP and run voracle-desktop.exe. Install the appropriate Microsoft Visual C++ redistributable if needed.
+- Linux (x64 AVX2/FMA or SSE2, ARM64 NEON): extract the archive and run ./voracle-desktop. On Debian 13, install libqt6widgets6 libpulse0 libsamplerate0 pulseaudio-utils. Other distributions may require equivalent packages.
 
-Keep the desktop models directory alongside the executable.
+Keep the desktop models and environmental directories alongside the executable. Select AVX2 for compatible x64 CPUs, SSE2 for older x64 CPUs, or NEON for ARM64.
 
 ## Features
 
@@ -35,6 +35,6 @@ Voracle's original code is Apache-2.0. Third-party components and model assets r
 ## Building Android
 
 Use JDK 17, Android SDK 36, NDK 27.0.12077973, CMake 3.22.1 and Gradle 9.6.1.
-Run `tools/prepare-android.sh` to obtain the model and ONNX Runtime dependencies.
-From the android directory, run `gradle assembleRelease -PrnnoiseRoot="$(realpath ../vendor/rnnoise)"`.
+Export the public checkpoint with `tools/beatrice/export_native.py`, then run `tools/prepare-android.sh /path/to/exported-native-weights`.
+From the android directory, run `gradle assembleRelease -PrnnoiseRoot="$(realpath ../vendor/rnnoise)" -PpocketfftRoot=/path/to/pocketfft`.
 Sign the resulting APK with your own key.

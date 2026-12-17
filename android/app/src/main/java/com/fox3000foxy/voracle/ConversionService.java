@@ -63,29 +63,58 @@ public final class ConversionService extends Service {
     private static final Object engineLock = new Object();
     private static com.fox3000foxy.voracle.engine.BeatriceAdapter cachedEngine;
     private static boolean engineLoading;
+    private static boolean discardPreload;
     static volatile String engineStatus = "Chargement de Beatrice...";
     static void preload(android.content.Context context) {
         synchronized(engineLock) {
-            if(cachedEngine != null || engineLoading) return;
+            if(active || cachedEngine != null || engineLoading) return;
             engineLoading = true;
+            discardPreload = false;
         }
         new Thread(() -> {
             try {
                 var prefs = context.getSharedPreferences(PREFERENCES, MODE_PRIVATE);
                 var adapter = new com.fox3000foxy.voracle.engine.BeatriceAdapter(context.getApplicationContext(), prefs, prefs.getInt("outputRateHz",48000));
-                synchronized(engineLock) { cachedEngine = adapter; }
-                engineStatus = "Beatrice prêt";
-            } catch(Exception | LinkageError e) {
+                boolean discard;
+                synchronized(engineLock) {
+                    discard = discardPreload && !active;
+                    if (!discard) cachedEngine = adapter;
+                }
+                if (discard) adapter.close();
+                else engineStatus = "Beatrice prêt";
+            } catch(Exception | LinkageError | OutOfMemoryError e) {
                 engineStatus = "Beatrice : " + e.getClass().getSimpleName();
                 Log.w("Voracle","Preload failed",e);
             } finally { synchronized(engineLock) { engineLoading=false; engineLock.notifyAll(); } }
         },"voracle-preload").start();
     }
+    static void releaseIdlePreload() {
+        com.fox3000foxy.voracle.engine.BeatriceAdapter idle;
+        synchronized(engineLock) {
+            if (active) return;
+            discardPreload = true;
+            idle = cachedEngine;
+            cachedEngine = null;
+        }
+        if (idle != null) {
+            try { idle.close(); } catch (Exception | LinkageError e) { Log.w("Voracle", "Idle engine cleanup", e); }
+        }
+        engineStatus = "Ready";
+    }
     private static com.fox3000foxy.voracle.engine.BeatriceAdapter acquireEngine(android.content.Context context,int rate) throws IOException {
         synchronized(engineLock) {
             while(engineLoading) try { engineLock.wait(); } catch(InterruptedException e) { Thread.currentThread().interrupt(); throw new IOException(e); }
             if(cachedEngine != null) {
-                var result=cachedEngine; cachedEngine=null; result.setRate(rate); return result;
+                var result=cachedEngine;
+                cachedEngine=null;
+                try {
+                    result.setRate(rate);
+                    return result;
+                } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
+                    try { result.close(); }
+                    catch (Exception | LinkageError cleanup) { e.addSuppressed(cleanup); }
+                    throw e;
+                }
             }
         }
         return new com.fox3000foxy.voracle.engine.BeatriceAdapter(context,context.getSharedPreferences(PREFERENCES,MODE_PRIVATE),rate);
@@ -143,7 +172,7 @@ public final class ConversionService extends Service {
             return START_NOT_STICKY;
         }
         running = true;
-        active = true;
+        synchronized (engineLock) { active = true; }
         status = "Loading Beatrice…";
         worker = new Thread(this::stream, "voracle-audio");
         worker.start();
@@ -185,6 +214,7 @@ public final class ConversionService extends Service {
         com.fox3000foxy.voracle.engine.BeatriceAdapter engine = null;
         int engineRate = 48000;
         RouteProbeOutput routeProbe = null;
+        EnvironmentalEffects environment = null;
         String result = "Stopped";
         PowerManager.WakeLock wakeLock = getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Voracle:Conversion");
@@ -197,6 +227,17 @@ public final class ConversionService extends Service {
             engineRate = outputRate;
             engine = acquireEngine(this, outputRate);
             if (engine == null) throw new IOException("Beatrice initialization failed");
+            // Sound assets are opened and decoded by the separate native worker.
+            // The converted voice is always produced at this session's outputRate;
+            // the renderer supports the usual 48 kHz route plus 24 kHz output.
+            if (outputRate == 24000 || outputRate == 48000) {
+                try {
+                    environment = EnvironmentalEffects.open(this,
+                            settings.getString("environmentProfile", "off"), outputRate);
+                } catch (Exception | LinkageError error) {
+                    Log.w("VoracleEnv", "Environment disabled: " + error.getMessage(), error);
+                }
+            }
             if (!running) return;
 
             int micBuffer = AudioRecord.getMinBufferSize(RATE,
@@ -263,6 +304,15 @@ public final class ConversionService extends Service {
                         speaker = replacement;
                         outputRate = requestedRate;
                         engineRate = requestedRate;
+                        if (environment != null) { environment.close(); environment = null; }
+                        if (requestedRate == 24000 || requestedRate == 48000) {
+                            try {
+                                environment = EnvironmentalEffects.open(this,
+                                        settings.getString("environmentProfile", "off"), requestedRate);
+                            } catch (Exception | LinkageError error) {
+                                Log.w("VoracleEnv", "Environment disabled after rate change", error);
+                            }
+                        }
                         volume = -1;
                         firstOutput = true;
                         if (routeProbe != null) { routeProbe.close(); routeProbe = null; }
@@ -318,7 +368,7 @@ public final class ConversionService extends Service {
                     speaker.setVolume(volume / 100f);
                     Log.i("Voracle", "Monitor gain " + volume + "%");
                 }
-                float[] output = engine.push(block, settings.getString("selectedVoiceId","skye"), pitch);
+                float[] output = engine.push(block, settings.getString("selectedVoiceId",null), pitch);
                 inferenceNanos += System.nanoTime() - inferenceStart;
                 packets++;
                 if (firstOutput && output.length != 0) {
@@ -339,6 +389,11 @@ public final class ConversionService extends Service {
                     }
                     inferenceNanos = 0;
                 }
+                // Experimental treatment is after Beatrice and before all output
+                // routes (local monitor and virtual microphone). No Opus decode
+                // or file I/O occurs in this loop.
+                if (environment != null && output.length != 0)
+                    environment.process(output, settings);
                 // Output gain applies to the actual converted PCM, including virtual mic.
                 float outputGain = settings.getInt("volume", 80) / 100f;
                 if (outputGain != 1f) {
@@ -369,21 +424,26 @@ public final class ConversionService extends Service {
                     if (written < 0) Log.w("Voracle", "Monitor playback error " + written);
                 }
             }
-        } catch (Exception | LinkageError error) {
+        } catch (Exception | LinkageError | OutOfMemoryError error) {
             result = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
             Log.w("Voracle", "Conversion stopped: " + result);
         } finally {
-            if (routeProbe != null) routeProbe.close();
-            if (mic != null) mic.release();
-            if (privilegedMic != null) try { privilegedMic.close(); } catch (IOException ignored) {}
-            if (speaker != null) speaker.release();
-            if (engine != null) engine.close();
-            if (wakeLock.isHeld()) wakeLock.release();
+            if (routeProbe != null) try { routeProbe.close(); } catch (Exception | LinkageError e) { Log.w("Voracle", "Probe cleanup", e); }
+            if (environment != null) {
+                try { Log.i("VoracleEnv", "Ambient underruns: " + environment.underflows()); }
+                catch (Exception | LinkageError e) { Log.w("Voracle", "Environment statistics", e); }
+                try { environment.close(); } catch (Exception | LinkageError e) { Log.w("Voracle", "Environment cleanup", e); }
+            }
+            if (mic != null) try { mic.release(); } catch (Exception e) { Log.w("Voracle", "Microphone cleanup", e); }
+            if (privilegedMic != null) try { privilegedMic.close(); } catch (IOException e) { Log.w("Voracle", "Virtual microphone cleanup", e); }
+            if (speaker != null) try { speaker.release(); } catch (Exception e) { Log.w("Voracle", "Playback cleanup", e); }
+            if (engine != null) try { engine.close(); } catch (Exception | LinkageError e) { Log.w("Voracle", "Engine cleanup", e); }
+            try { if (wakeLock.isHeld()) wakeLock.release(); } catch (Exception e) { Log.w("Voracle", "Wake lock cleanup", e); }
             String message = result;
             main.post(() -> {
                 worker = null;
                 running = false;
-                active = false;
+                synchronized (engineLock) { active = false; }
                 inputLevel = outputLevel = 0f;
                 inputWave = new float[128];
                 outputWave = new float[128];

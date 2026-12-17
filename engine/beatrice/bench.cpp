@@ -18,5 +18,6 @@ int main(int argc,char** argv){
  }
  double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
  std::cout<<"speaker="<<argv[2]<<" frames="<<frames<<" samples="<<n<<" RTF="<<sec/(frames*.01)<<" RMS="<<std::sqrt(sum/n)<<"\n";
+ std::cout<<"profile_ms phone="<<s.profile.phone<<" pitch="<<s.profile.pitch<<" vocoder="<<s.profile.vocoder<<" synth="<<s.profile.synth<<"\n";
  return !n||!std::isfinite(sum)||sum==0;
 }

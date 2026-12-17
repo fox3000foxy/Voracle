@@ -1,0 +1,15 @@
+{
+  "id": "home",
+  "label": "Home · Apartment",
+  "asset": "environmental/ambiences/home__apartment.opus",
+  "voice_gain_db": 0.0,
+  "ambience_gain_db": -3.298,
+  "target_ambience_rms_dbfs": -57.5,
+  "voice_ambience_lowpass_hz": 0,
+  "sample_rate": 24000,
+  "loop": true,
+  "source_origin": "home__apartment.opus",
+  "status": "experimental",
+  "sha256": "678000e4a4bd3b46b0648fa0f7d1705fa606d6148f59a60c1ef9e33966dd574d",
+  "asset_size_bytes": 794361
+}

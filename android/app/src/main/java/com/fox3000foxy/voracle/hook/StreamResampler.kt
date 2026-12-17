@@ -26,6 +26,7 @@ class StreamResampler(private val from: Int, private val to: Int) {
 
     /** Unread input: [pos] is the fractional read position inside it. */
     private var buffer = FloatArray(0)
+    private var buffered = 0
     private var pos = 0L
     private val kernels = Array(phases) { phase ->
         DoubleArray(half*2) { j ->
@@ -38,21 +39,22 @@ class StreamResampler(private val from: Int, private val to: Int) {
     }
 
     fun reset() {
-        buffer = FloatArray(0)
+        buffered = 0
         pos = 0L
     }
 
     fun process(input: FloatArray): FloatArray {
         if (identity) return input
-        if (input.isEmpty() && buffer.isEmpty()) return EMPTY
+        if (input.isEmpty() && buffered == 0) return EMPTY
 
-        val joined = FloatArray(buffer.size + input.size)
-        System.arraycopy(buffer, 0, joined, 0, buffer.size)
-        System.arraycopy(input, 0, joined, buffer.size, input.size)
+        val length = buffered + input.size
+        if (buffer.size < length) buffer = buffer.copyOf(maxOf(length, buffer.size * 2, 64))
+        System.arraycopy(input, 0, buffer, buffered, input.size)
+        buffered = length
 
-        var out = FloatArray(((joined.size - pos.toDouble()/phases) * to / from).toInt().coerceAtLeast(1) + 1)
+        var out = FloatArray(((length - pos.toDouble()/phases) * to / from).toInt().coerceAtLeast(1) + 1)
         var n = 0
-        val last = joined.size - 1
+        val last = length - 1
         while (pos + (half - 1L)*phases < last.toLong()*phases) {
             if (n == out.size) out = out.copyOf(out.size * 2 + 8)
             val base = (pos/phases).toInt()
@@ -64,22 +66,22 @@ class StreamResampler(private val from: Int, private val to: Int) {
                 if (idx < 0) continue
                 if (idx > last) break
                 val c = kernel[k+half-1]
-                acc += joined[idx] * c
+                acc += buffer[idx] * c
                 norm += c
             }
             out[n++] = if (norm != 0.0) (acc / norm).toFloat() else 0f
             pos += step
         }
         if (n == 0) {
-            buffer = joined
             return EMPTY
         }
 
         // Keep just enough history for the next call's kernel.
-        val keepFrom = ((pos/phases).toInt() - half).coerceIn(0, joined.size)
-        buffer = joined.copyOfRange(keepFrom, joined.size)
+        val keepFrom = ((pos/phases).toInt() - half).coerceIn(0, length)
+        buffered = length - keepFrom
+        System.arraycopy(buffer, keepFrom, buffer, 0, buffered)
         pos -= keepFrom.toLong()*phases
-        return out.copyOf(n)
+        return if (n == out.size) out else out.copyOf(n)
     }
 
     private companion object {

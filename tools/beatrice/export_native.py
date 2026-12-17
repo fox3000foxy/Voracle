@@ -9,7 +9,9 @@ torch.set_num_threads(2)
 with gzip.open(a.checkpoint,'rb') as f: ck=torch.load(f,map_location='cpu',weights_only=True)
 phone=BT.PhoneExtractor().eval();phone.load_state_dict(ck['phone_extractor']);phone.remove_weight_norm()
 pitch=BT.PitchEstimator().eval();pitch.load_state_dict(ck['pitch_estimator'])
-h=BT.AttrDict(ck['h']);m=BT.ConverterNetwork(phone,pitch,15,h.pitch_bins,h.hidden_channels,h.vq_topk,h.training_time_vq,h.phone_noise_ratio,h.floor_noise_level).eval();m.load_state_dict(ck['net_g'],strict=False)
+count=int(ck["net_g"]["embed_speaker.weight"].shape[0])
+assert count>0
+h=BT.AttrDict(ck['h']);m=BT.ConverterNetwork(phone,pitch,count,h.pitch_bins,h.hidden_channels,h.vq_topk,h.training_time_vq,h.phone_noise_ratio,h.floor_noise_level).eval();m.load_state_dict(ck['net_g'],strict=False)
 a.output.mkdir(parents=True,exist_ok=True)
 def put(*ts):
  for t in ts:
@@ -41,7 +43,7 @@ with torch.no_grad():
     norm(b.attn_norm);layer(b.mha.q_projection);layer(b.mha.out_projection);put(b.mha.kv_projection(m.key_value_speaker_embedding.weight[i].reshape(384,128)))
    layer(b.dwconv);norm(b.norm);layer(b.pwconv1);layer(b.pwconv2);put(getattr(b,'gamma',torch.ones(256)),torch.tensor([float(b.pre_scale),float(b.post_scale*b.post_scale_weight)]))
   norm(s.final_layer_norm)
- for i in range(15):
+ for i in range(count):
   with open(a.output/f'vocoder-{i}.weights','wb') as f:
    layer(m.embed_phone);layer(m.embed_pitch_features);put(m.embed_quantized_pitch.weight,m.embed_speaker.weight[i]+m.embed_formant_shift.weight[4])
    for s,l in [(v.prenet,None),(v.ir_generator,v.ir_generator_post),(v.aperiodicity_generator,v.aperiodicity_generator_post),(v.post_filter_generator,v.post_filter_generator_post)]:

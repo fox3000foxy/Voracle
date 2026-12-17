@@ -1,4 +1,3 @@
-*.onnx
 *.npy
 *.wav
 *.flac
@@ -18,9 +17,8 @@
 build/
 dist/
 __pycache__/
-android/app/src/main/assets/models_int8/
-android/app/src/main/assets/voices/
 android/app/.cxx/
-web/runtime/
-extension/chromium/wasm/assets
-extension/chromium/wasm/runtime
+
+*.weights
+
+android/.kotlin/

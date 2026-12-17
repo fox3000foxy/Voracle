@@ -1,0 +1,15 @@
+{
+  "id": "outdoor_forest_wind",
+  "label": "Outside · Wind in trees",
+  "asset": "environmental/ambiences/windy__vent-fort-arbres.opus",
+  "voice_gain_db": -3.0,
+  "ambience_gain_db": -38.655,
+  "target_ambience_rms_dbfs": -57.5,
+  "voice_ambience_lowpass_hz": 7500,
+  "sample_rate": 24000,
+  "loop": true,
+  "source_origin": "windy__vent-fort-arbres.opus",
+  "status": "experimental",
+  "sha256": "6116ed747290b979fc4e2a73c7b6e4f01066c7c9dd2434a9c6b548729608d0f7",
+  "asset_size_bytes": 2928482
+}

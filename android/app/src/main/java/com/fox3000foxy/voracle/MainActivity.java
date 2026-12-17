@@ -131,16 +131,20 @@ public final class MainActivity extends Activity {
         heroContainer.addView(hero, new android.widget.FrameLayout.LayoutParams(-1, -2));
         layout.addView(heroContainer);
 
+        com.fox3000foxy.voracle.engine.VoiceCatalog catalog = new com.fox3000foxy.voracle.engine.VoiceCatalog(this);
+        String[] voiceIds = catalog.getVoices().stream().map(v -> v.getId()).toArray(String[]::new);
+        String[] voiceNames = catalog.getVoices().stream().map(v -> v.getLabel()).toArray(String[]::new);
+        String selectedVoice = catalog.resolve(settings.getString("selectedVoiceId",null)).getId();
+        settings.edit().putString("selectedVoiceId",selectedVoice).apply();
+        if (voiceIds.length > 1) {
         section(layout, "VOIX");
         Spinner voiceSelector = new Spinner(this);
-        String[] voiceIds = {"skye","sebastien","axel","harper","quinn","justus","solara","lina","maelle","malo","noe","siwis","tom","tristan","zoe"};
-        String[] voiceNames = {"Skye","Sébastien","Axel","Harper","Quinn","Justus","Solara","Lina","Maelle","Malo","Noe","Siwis","Tom","Tristan","Zoe"};
         voiceSelector.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, voiceNames));
-        voiceSelector.setSelection(Math.max(0, java.util.Arrays.asList(voiceIds).indexOf(settings.getString("selectedVoiceId","skye"))));
+        voiceSelector.setSelection(Math.max(0, java.util.Arrays.asList(voiceIds).indexOf(settings.getString("selectedVoiceId",selectedVoice))));
         voiceSelector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int index, long id) {
                 String voice = voiceIds[index];
-                if (!voice.equals(settings.getString("selectedVoiceId","skye"))) {
+                if (!voice.equals(settings.getString("selectedVoiceId",selectedVoice))) {
                     settings.edit().putString("selectedVoiceId",voice).apply();
                     android.widget.Toast.makeText(MainActivity.this,"Voix appliquée au prochain démarrage du micro",android.widget.Toast.LENGTH_SHORT).show();
                 }
@@ -148,6 +152,7 @@ public final class MainActivity extends Activity {
             public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
         layout.addView(voiceSelector);
+        }
         section(layout, "CONTRÔLES");
         monitorButton = new ImageButton(this);
         monitorButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
@@ -256,6 +261,45 @@ public final class MainActivity extends Activity {
             slider(extra, "Buffer audio (prochain démarrage)", "buffer", 40, 350, 350, " ms");
             settingDescription(extra, "Seuil de préchargement de la lecture locale. Une valeur élevée stabilise le son, mais retarde son écoute. 350 ms est la valeur par défaut ; ce réglage ne garantit pas la stabilité du micro virtuel.");
         }
+        {
+            java.util.List<EnvironmentalEffects.Choice> environmental = EnvironmentalEffects.choices(this);
+            if (!environmental.isEmpty()) {
+                section(extra, "POST-TREATMENT EFFECTS · EXPÉRIMENTAL");
+                TextView caption = new TextView(this);
+                caption.setText("Ambiances locales en boucle. Profil appliqué à la prochaine session, réglages en direct. Compatible avec les sorties 24 et 48 kHz.");
+                caption.setTextColor(MUTED);
+                extra.addView(caption);
+                Spinner effects = new Spinner(this);
+                ArrayList<String> labels = new ArrayList<>();
+                labels.add("Aucun effet (dry)");
+                String[] ids = new String[environmental.size() + 1];
+                ids[0] = "off";
+                for (int i = 0; i < environmental.size(); i++) {
+                    labels.add(environmental.get(i).label);
+                    ids[i + 1] = environmental.get(i).id;
+                }
+                ArrayAdapter<String> effectAdapter = new ArrayAdapter<>(this,
+                        android.R.layout.simple_spinner_item, labels);
+                effectAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                effects.setAdapter(effectAdapter);
+                String current = settings.getString("environmentProfile", "off");
+                for (int i = 0; i < ids.length; i++)
+                    if (ids[i].equals(current)) { effects.setSelection(i); break; }
+                LinearLayout effectControls = new LinearLayout(this);
+                effectControls.setOrientation(LinearLayout.VERTICAL);
+                effects.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                    @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                        if (!ids[position].equals(settings.getString("environmentProfile", "off")))
+                            settings.edit().putString("environmentProfile", ids[position]).apply();
+                        populateEnvironmentControls(effectControls, ids[position]);
+                    }
+                    @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+                });
+                extra.addView(effects);
+                extra.addView(effectControls);
+                populateEnvironmentControls(effectControls, current);
+            }
+        }
         settingsScroll.setVisibility(View.GONE);
         root.addView(settingsScroll, new LinearLayout.LayoutParams(-1, 0, 1));
         mainPage = scroll;
@@ -292,13 +336,31 @@ public final class MainActivity extends Activity {
         bottomControls = bottom;
     }
 
+    private Object settingsBack;
+    @android.annotation.TargetApi(33)
+    private void updateSettingsBack(boolean show) {
+        if (show) {
+            android.window.OnBackInvokedCallback callback = () -> showSettings(false);
+            settingsBack = callback;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+        } else if (settingsBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                    (android.window.OnBackInvokedCallback) settingsBack);
+            settingsBack = null;
+        }
+    }
+
     private void showSettings(boolean show) {
+        if (Build.VERSION.SDK_INT >= 33 && showingSettings != show) updateSettingsBack(show);
         showingSettings = show;
         mainPage.setVisibility(show ? View.GONE : View.VISIBLE);
         bottomControls.setVisibility(show ? View.GONE : View.VISIBLE);
         settingsPage.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
+    // Android 8-12 require the legacy back callback.
+    @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (showingSettings) showSettings(false);
         else super.onBackPressed();
@@ -515,6 +577,26 @@ public final class MainActivity extends Activity {
         layout.addView(control, controlParams);
     }
 
+    private void populateEnvironmentControls(LinearLayout layout, String id) {
+        layout.removeAllViews();
+        if ("off".equals(id)) return;
+        String k = "env_" + id + "_";
+        slider(layout,"Volume ambiance",k+"ambience",0,200,100,"%");
+        slider(layout,"Gain voix (relatif)",k+"voice",-12,6,0," dB");
+        slider(layout,"Intensité des filtres",k+"intensity",0,100,100,"%");
+        slider(layout,"Passe-haut",k+"hp",20,1000,20," Hz");
+        slider(layout,"Limite passe-bas",k+"lp",2000,12000,12000," Hz");
+        Button reset = new Button(this);
+        reset.setText("Reset");
+        reset.setOnClickListener(v -> {
+            var edit=settings.edit();
+            for(String suffix:new String[]{"ambience","voice","intensity","hp","lp"}) edit.remove(k+suffix);
+            edit.apply();
+            populateEnvironmentControls(layout,id);
+        });
+        layout.addView(reset);
+    }
+
     private void slider(LinearLayout layout, String label, String key, int min, int max,
                         int initial, String unit) {
         TextView caption = new TextView(this);
@@ -547,6 +629,12 @@ public final class MainActivity extends Activity {
         super.onStart();
         refresh.run();
         VirtualMicControls.show(this, null);
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            ConversionService.releaseIdlePreload();
     }
 
     @Override protected void onStop() {

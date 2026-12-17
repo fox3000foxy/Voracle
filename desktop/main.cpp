@@ -8,10 +8,10 @@
 #endif
 class AudioWorker : public QThread {
  Q_OBJECT
- public: QString models,source,sink; int speaker=0,shift=0,buffer=350; bool pre=false,post=true,enhance=true; float preStrength=1,postStrength=.7,inputGain=1,outputGain=.8; std::atomic<bool> stopping{false};
+ public: QString models,source,sink; int speaker=0,shift=0,buffer=350; bool pre=false,post=true,enhance=true; float preStrength=1,postStrength=.7,inputGain=1,outputGain=.8; std::atomic<bool> stopping{false}; EnvironmentControls environment; QString environmentId;
  void stop(){stopping=true;}
  signals: void message(QString);
- protected: void run() override {try {liveAudio(models.toStdString(),speaker,shift,pre,post,enhance,preStrength,postStrength,inputGain,outputGain,buffer,source.toStdString(),sink.toStdString(),stopping,[this](double r,double a,double b){emit message(QString("RTF %1 | In %2 | Out %3").arg(r,0,'f',2).arg(a,0,'f',1).arg(b,0,'f',1));});}catch(const std::exception& e){emit message(QString::fromUtf8(e.what()));}}
+ protected: void run() override {try {liveAudio(models.toStdString(),speaker,shift,pre,post,enhance,preStrength,postStrength,inputGain,outputGain,buffer,source.toStdString(),sink.toStdString(),stopping,environment,[this](double r,double a,double b){emit message(QString("RTF %1 | In %2 | Out %3").arg(r,0,'f',2).arg(a,0,'f',1).arg(b,0,'f',1));});}catch(const std::exception& e){emit message(QString::fromUtf8(e.what()));}}
 };
 #endif
 
@@ -45,6 +45,8 @@ class Window : public QWidget {
     AudioWorker *worker=nullptr;
     QComboBox *input=new QComboBox,*output=new QComboBox;
 #endif
+    QString envRoot=QDir(QCoreApplication::applicationDirPath()).filePath("environmental");
+    QJsonObject envProfiles;
     QSettings prefs{"Voracle","Desktop"};
     QStackedWidget *pages = new QStackedWidget;
     QLabel *status = new QLabel(tr("Moteur audio non connecté"));
@@ -77,6 +79,49 @@ class Window : public QWidget {
         connect(t,&QCheckBox::toggled,this,[=,this](bool v){prefs.setValue(key,v);t->update();});
         r->addWidget(t);l->addLayout(r);range(l,"",key+"Strength",0,100,strength,"%",10);
     }
+#ifdef VORACLE_AUDIO
+    void updateEnvironment(){
+        if(!worker)return;
+        QString k="env_"+worker->environmentId+"_";
+        auto &e=worker->environment;
+        e.volume=prefs.value(k+"ambience",100).toInt();e.gain=prefs.value(k+"voice",0).toInt();
+        e.intensity=prefs.value(k+"intensity",100).toInt();e.hp=prefs.value(k+"hp",20).toInt();e.lp=prefs.value(k+"lp",12000).toInt();
+    }
+    void environmentPanel(QVBoxLayout* a){
+        section(a,tr("POST-TREATMENT EFFECTS"));
+        auto *choice=new QComboBox;choice->addItem(tr("Aucun effet"),"off");
+        QDir dir(envRoot+"/profiles");
+        for(const auto &name:dir.entryList({"*.json"},QDir::Files)){
+            QFile f(dir.filePath(name));if(!f.open(QIODevice::ReadOnly))continue;
+            auto cfg=QJsonDocument::fromJson(f.readAll()).object();auto id=cfg.value("id").toString();
+            auto asset=cfg.value("asset").toString();
+            if(id.isEmpty()||!asset.startsWith("environmental/ambiences/")||!QFile::exists(QDir(QCoreApplication::applicationDirPath()).filePath(asset)))continue;
+            envProfiles.insert(id,cfg);choice->addItem(cfg.value("label").toString(id),id);
+        }
+        a->addWidget(choice);a->addWidget(label(tr("Profil au prochain démarrage, réglages en direct."),"muted"));
+        auto *controls=new QWidget;auto *layout=new QVBoxLayout(controls);a->addWidget(controls);
+        auto populate=[=,this]{
+            while(auto *item=layout->takeAt(0)){delete item->widget();delete item;}
+            QString id=choice->currentData().toString();prefs.setValue("environmentProfile",id);
+            if(id=="off")return;
+            QString k="env_"+id+"_";
+            range(layout,tr("Volume ambiance"),k+"ambience",0,200,100,"%");
+            range(layout,tr("Gain voix (relatif)"),k+"voice",-12,6,0," dB");
+            range(layout,tr("Intensité des filtres"),k+"intensity",0,100,100,"%");
+            range(layout,tr("Passe-haut"),k+"hp",20,1000,20," Hz");
+            range(layout,tr("Limite passe-bas"),k+"lp",2000,12000,12000," Hz");
+            for(auto *slider:controls->findChildren<QSlider*>())connect(slider,&QSlider::valueChanged,this,[this]{updateEnvironment();});
+            auto *reset=new QPushButton("Reset");layout->addWidget(reset);
+            connect(reset,&QPushButton::clicked,this,[=,this]{
+                const int defaults[]={100,0,100,20,12000};int i=0;
+                for(auto *slider:controls->findChildren<QSlider*>())if(i<5)slider->setValue(defaults[i++]);
+                updateEnvironment();
+            });
+        };
+        choice->setCurrentIndex(qMax(0,choice->findData(prefs.value("environmentProfile","off"))));
+        connect(choice,&QComboBox::currentIndexChanged,this,[populate](int){populate();});populate();
+    }
+#endif
 public:
     ~Window(){
 #ifdef VORACLE_AUDIO
@@ -90,8 +135,19 @@ public:
         auto *settings=new QPushButton(QString::fromUtf8("⚙"));settings->setAccessibleName(tr("Paramètres"));header->addWidget(settings);l->addLayout(header);
         auto *hero=panel(l);auto *summary=new QHBoxLayout;summary->addWidget(new Mic);auto *info=new QVBoxLayout;info->setSpacing(2);
         info->addWidget(label(tr("Microphone virtuel"),"subheading"));status->setWordWrap(true);status->setObjectName("section");info->addWidget(status);summary->addLayout(info,1);hero->addLayout(summary);
-        section(l,tr("VOIX"));auto *voice=new QComboBox;const QStringList names={"Axel","Harper","Justus","Lina","Maelle","Malo","Noe","Quinn","Sebastien","Siwis","Skye","Solara","Tom","Tristan","Zoe"};
-        voice->addItems(names);voice->setCurrentIndex(10);l->addWidget(voice);
+        QFile catalogFile(":/voracle/voice-catalog.json");
+        if(!catalogFile.open(QIODevice::ReadOnly)) throw std::runtime_error("Missing voice catalog");
+        auto catalog=QJsonDocument::fromJson(catalogFile.readAll()).object();
+        auto voices=catalog.value("voices").toArray();
+        if(voices.isEmpty()) throw std::runtime_error("Empty voice catalog");
+        auto *voice=new QComboBox;
+        for(const auto &entry:voices){auto v=entry.toObject();voice->addItem(v.value("label").toString(),v);}
+        QString selected=prefs.value("selectedVoiceId",catalog.value("default_voice").toString()).toString();
+        int selectedIndex=-1, defaultIndex=0;
+        for(int i=0;i<voice->count();++i){auto id=voice->itemData(i).toJsonObject().value("id").toString();if(id==selected)selectedIndex=i;if(id==catalog.value("default_voice").toString())defaultIndex=i;}
+        voice->setCurrentIndex(selectedIndex<0?defaultIndex:selectedIndex);
+        connect(voice,&QComboBox::currentIndexChanged,this,[=,this](int){prefs.setValue("selectedVoiceId",voice->currentData().toJsonObject().value("id").toString());});
+        if(voice->count()>1){section(l,tr("VOIX"));l->addWidget(voice);}else{voice->setParent(this);voice->hide();}
         auto *enhance=new QCheckBox(tr("Amélioration du signal source"));
         enhance->setChecked(prefs.value("sourceEnhance",true).toBool());
         connect(enhance,&QCheckBox::toggled,this,[this](bool v){prefs.setValue("sourceEnhance",v);});
@@ -127,9 +183,9 @@ public:
             QString models=QDir(QCoreApplication::applicationDirPath()).filePath("models");
             if(!QFile::exists(models+"/phone.weights")){models=QFileDialog::getExistingDirectory(this,tr("Dossier des modèles"));if(models.isEmpty())return;}
             worker=new AudioWorker;
-            worker->models=models;worker->speaker=voice->currentIndex();
-            const int offsets[]={-1,-1,-3,6,5,-2,-5,5,-6,5,7,4,0,-4,6};
-            worker->shift=qBound(-12,offsets[worker->speaker]+prefs.value("beatricePitch",0).toInt(),12);
+            auto selectedVoice=voice->currentData().toJsonObject();
+            worker->models=models;worker->speaker=selectedVoice.value("speaker").toInt();
+            worker->shift=qBound(-12,selectedVoice.value("pitch").toInt()+prefs.value("beatricePitch",0).toInt(),12);
             #ifdef _WIN32
             worker->source=input->currentText();worker->sink=output->currentText();
 #else
@@ -140,6 +196,15 @@ public:
             worker->pre=prefs.value("rnnoise",false).toBool();worker->post=prefs.value("rnnoisePost",true).toBool();
             worker->preStrength=prefs.value("rnnoiseStrength",100).toFloat()/100;worker->postStrength=prefs.value("rnnoisePostStrength",70).toFloat()/100;
             worker->inputGain=prefs.value("inputGain",100).toFloat()/100;worker->outputGain=prefs.value("volume",80).toFloat()/100;
+            worker->environmentId=prefs.value("environmentProfile","off").toString();
+            auto cfg=envProfiles.value(worker->environmentId).toObject();
+            if(!cfg.isEmpty()){
+                worker->environment.path=QDir(QCoreApplication::applicationDirPath()).filePath(cfg.value("asset").toString()).toStdString();
+                worker->environment.voice=cfg.value("voice_gain_db").toDouble();
+                worker->environment.ambience=cfg.value("ambience_gain_db").toDouble(-45);
+                worker->environment.lowpass=cfg.value("voice_ambience_lowpass_hz").toDouble();
+            }
+            updateEnvironment();
             connect(worker,&AudioWorker::message,status,&QLabel::setText);
             connect(worker,&QThread::finished,this,[=,this]{worker->deleteLater();worker=nullptr;start->setEnabled(true);start->setText(tr("Démarrer la conversion"));input->setEnabled(true);output->setEnabled(true);});
             start->setText(tr("Arrêter"));input->setEnabled(false);output->setEnabled(false);status->setText(tr("Chargement des modèles..."));worker->start();
@@ -147,7 +212,11 @@ public:
 #endif
         auto *a=page();auto *back=new QPushButton(tr("Retour"));a->addWidget(back);a->addWidget(label(tr("Paramètres avancés"),"heading"));
         section(a,tr("AUDIO"));
-        range(a,tr("Buffer audio"),"bufferMs",40,350,350," ms",10);a->addWidget(label(tr("Appliqué au prochain démarrage."),"muted"));a->addStretch();
+        range(a,tr("Buffer audio"),"bufferMs",40,350,350," ms",10);a->addWidget(label(tr("Appliqué au prochain démarrage."),"muted"));
+#ifdef VORACLE_AUDIO
+        environmentPanel(a);
+#endif
+        a->addStretch();
         connect(settings,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(1);});connect(back,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(0);});
     }
 };
