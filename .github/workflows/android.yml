@@ -124,7 +124,7 @@ jobs:
           [[ "$actual" == "$EXPECTED_CERT" ]] || { echo 'Release signing certificate mismatch' >&2; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
-          name: voracle-2.4.1-android-signed-test
+          name: Voracle-Android-arm64
           path: Voracle-2.4.1-android-arm64.apk
           if-no-files-found: error
           retention-days: 7

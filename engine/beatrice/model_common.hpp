@@ -8,8 +8,14 @@
 #include <numeric>
 #if defined(__AVX2__) || defined(_M_AVX2)
 #include <immintrin.h>
-#elif defined(__aarch64__) && defined(__ARM_NEON)
+#elif (defined(__aarch64__) && defined(__ARM_NEON)) || defined(_M_ARM64)
+#if defined(_MSC_VER) && defined(_M_ARM64)
+#include <arm64_neon.h>
+#else
 #include <arm_neon.h>
+#endif
+#elif defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
 #endif
 using V = std::vector<float>;
 inline V read(std::istream &f, int n) {
@@ -42,7 +48,7 @@ struct Linear {
             _mm256_store_ps(sums, _mm256_add_ps(u, z));
             for (float t : sums)
                 s += t;
-#elif defined(__aarch64__) && defined(__ARM_NEON)
+#elif (defined(__aarch64__) && defined(__ARM_NEON)) || defined(_M_ARM64)
             float32x4_t u = vdupq_n_f32(0), z = u, q = u, r = u;
             for (; k + 16 <= i; k += 16) {
                 u = vfmaq_f32(u, vld1q_f32(a+k), vld1q_f32(v+k));
@@ -51,6 +57,17 @@ struct Linear {
                 r = vfmaq_f32(r, vld1q_f32(a+k+12), vld1q_f32(v+k+12));
             }
             s = vaddvq_f32(vaddq_f32(vaddq_f32(u,z),vaddq_f32(q,r)));
+#elif defined(__SSE2__) || defined(_M_X64)
+            __m128 u = _mm_setzero_ps(), z = u, q = u, r = u;
+            for (; k + 16 <= i; k += 16) {
+                u = _mm_add_ps(u, _mm_mul_ps(_mm_loadu_ps(a+k), _mm_loadu_ps(v+k)));
+                z = _mm_add_ps(z, _mm_mul_ps(_mm_loadu_ps(a+k+4), _mm_loadu_ps(v+k+4)));
+                q = _mm_add_ps(q, _mm_mul_ps(_mm_loadu_ps(a+k+8), _mm_loadu_ps(v+k+8)));
+                r = _mm_add_ps(r, _mm_mul_ps(_mm_loadu_ps(a+k+12), _mm_loadu_ps(v+k+12)));
+            }
+            alignas(16) float sums[4];
+            _mm_store_ps(sums, _mm_add_ps(_mm_add_ps(u,z),_mm_add_ps(q,r)));
+            for (float t : sums) s += t;
 #endif
             for (; k < i; k++)
                 s += a[k] * v[k];
