@@ -2,9 +2,11 @@ package com.fox3000foxy.voracle;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -15,12 +17,17 @@ import android.widget.Spinner;
 import android.widget.ArrayAdapter;
 import android.media.AudioManager;
 import android.media.AudioDeviceInfo;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.view.View;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -39,6 +46,7 @@ public final class MainActivity extends Activity {
     private static final int TEXT = Color.rgb(230, 238, 245);
     private static final int MIC_PERMISSION = 1;
     private static final int VIRTUAL_PERMISSIONS = 2;
+    private static final int IMPORT_PACK = 3;
     private final Handler main = new Handler(Looper.getMainLooper());
     private SharedPreferences settings;
     private ImageButton monitorButton;
@@ -85,7 +93,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
 
         TextView title = new TextView(this);
-        title.setText("Voracle"); title.setTextSize(27); title.setTextColor(TEXT);
+        title.setText(R.string.app_name); title.setTextSize(27); title.setTextColor(TEXT);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -132,14 +140,50 @@ public final class MainActivity extends Activity {
         layout.addView(heroContainer);
 
         com.fox3000foxy.voracle.engine.VoiceCatalog catalog = new com.fox3000foxy.voracle.engine.VoiceCatalog(this);
-        String[] voiceIds = catalog.getVoices().stream().map(v -> v.getId()).toArray(String[]::new);
-        String[] voiceNames = catalog.getVoices().stream().map(v -> v.getLabel()).toArray(String[]::new);
+        Map<String, String> packNames = new HashMap<>();
+        for (com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack : catalog.getPacks())
+            packNames.put(pack.getPackId(), pack.getName());
+        ArrayList<String> voiceIdList = new ArrayList<>();
+        ArrayList<String> voiceNameList = new ArrayList<>();
+        for (com.fox3000foxy.voracle.engine.VoiceCatalog.Voice voice : catalog.getVoices()) {
+            voiceIdList.add(voice.getId());
+            String label = voice.getLabel();
+            String packId = voice.getPackId();
+            if (packId != null)
+                label = packNames.getOrDefault(packId, packId) + " · " + label;
+            voiceNameList.add(label);
+        }
+        String[] voiceIds = voiceIdList.toArray(new String[0]);
+        String[] voiceNames = voiceNameList.toArray(new String[0]);
+        // Per-voice icons (validated by VoicePackStore at import): voice icon,
+        // else pack icon, else the generic app-icon fallback. Decoded once up
+        // front at a small size; the store bounds-checked them at <=512px.
+        final android.graphics.Bitmap[] voiceIcons = new android.graphics.Bitmap[catalog.getVoices().size()];
+        java.util.Map<String, com.fox3000foxy.voracle.engine.VoicePackStore.Pack> packsById = new HashMap<>();
+        for (com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack : catalog.getPacks())
+            packsById.put(pack.getPackId(), pack);
+        for (int i = 0; i < catalog.getVoices().size(); i++) {
+            com.fox3000foxy.voracle.engine.VoiceCatalog.Voice voice = catalog.getVoices().get(i);
+            java.io.File icon = voice.getIconFile();
+            if (icon == null && voice.getPackId() != null) {
+                com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack = packsById.get(voice.getPackId());
+                if (pack != null) icon = pack.getIconFile();
+            }
+            voiceIcons[i] = decodePackIcon(icon, 96);
+        }
         String selectedVoice = catalog.resolve(settings.getString("selectedVoiceId",null)).getId();
         settings.edit().putString("selectedVoiceId",selectedVoice).apply();
         if (voiceIds.length > 1) {
         section(layout, "VOIX");
         Spinner voiceSelector = new Spinner(this);
-        voiceSelector.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, voiceNames));
+        voiceSelector.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, voiceNames) {
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                return voiceRow(position, convertView, voiceNames, voiceIcons);
+            }
+            @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
+                return voiceRow(position, convertView, voiceNames, voiceIcons);
+            }
+        });
         voiceSelector.setSelection(Math.max(0, java.util.Arrays.asList(voiceIds).indexOf(settings.getString("selectedVoiceId",selectedVoice))));
         voiceSelector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int index, long id) {
@@ -152,6 +196,41 @@ public final class MainActivity extends Activity {
             public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
         layout.addView(voiceSelector);
+        }
+        section(layout, "VOICE PACKS");
+        Button importButton = new Button(this);
+        importButton.setText("Import voice pack");
+        importButton.setAllCaps(false);
+        importButton.setOnClickListener(v -> importVoicePack());
+        layout.addView(importButton);
+        if (catalog.getPacks().isEmpty()) {
+            TextView none = new TextView(this);
+            none.setText("No imported packs");
+            none.setTextColor(MUTED);
+            none.setPadding(0, dp(8), 0, 0);
+            layout.addView(none);
+        }
+        for (com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack : catalog.getPacks()) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            ImageView packIcon = new ImageView(this);
+            android.graphics.Bitmap packBitmap = decodePackIcon(pack.getIconFile(), 96);
+            if (packBitmap != null) packIcon.setImageBitmap(packBitmap);
+            else packIcon.setImageResource(R.drawable.voracle_public);
+            packIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            packIcon.setContentDescription(pack.getName() + " icon");
+            row.addView(packIcon, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            TextView packLabel = new TextView(this);
+            packLabel.setText(pack.getName() + "  ·  v" + pack.getVersion());
+            packLabel.setTextColor(TEXT);
+            row.addView(packLabel, new LinearLayout.LayoutParams(0, -2, 1));
+            Button deleteButton = new Button(this);
+            deleteButton.setText("Delete");
+            deleteButton.setAllCaps(false);
+            deleteButton.setOnClickListener(v -> confirmDeletePack(pack));
+            row.addView(deleteButton, new LinearLayout.LayoutParams(-2, -2));
+            layout.addView(row);
         }
         section(layout, "CONTRÔLES");
         monitorButton = new ImageButton(this);
@@ -703,4 +782,145 @@ public final class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) launchService();
         else ConversionService.status = "Microphone permission denied";
     }
+
+    // ---- Runtime voice packs ----
+
+    /** Bounds-checked, downsampled decode of a store-validated pack icon. */
+    private static android.graphics.Bitmap decodePackIcon(java.io.File file, int maxPx) {
+        if (file == null || !file.isFile()) return null;
+        try {
+            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            if (bounds.outWidth > com.fox3000foxy.voracle.engine.VoicePackStore.MAX_ICON_DIMENSION
+                    || bounds.outHeight > com.fox3000foxy.voracle.engine.VoicePackStore.MAX_ICON_DIMENSION)
+                return null;
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx)
+                sample *= 2;
+            android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+            options.inSampleSize = sample;
+            return android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private View voiceRow(int position, View convertView, String[] labels, android.graphics.Bitmap[] icons) {
+        LinearLayout row;
+        ImageView icon;
+        TextView label;
+        if (convertView instanceof LinearLayout && ((LinearLayout) convertView).getChildCount() == 2
+                && ((LinearLayout) convertView).getChildAt(0) instanceof ImageView) {
+            row = (LinearLayout) convertView;
+            icon = (ImageView) row.getChildAt(0);
+            label = (TextView) row.getChildAt(1);
+        } else {
+            row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            icon = new ImageView(this);
+            icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            row.addView(icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            label = new TextView(this);
+            label.setTextColor(TEXT);
+            label.setPadding(dp(10), 0, 0, 0);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        android.graphics.Bitmap bitmap = position < icons.length ? icons[position] : null;
+        if (bitmap != null) icon.setImageBitmap(bitmap);
+        else icon.setImageResource(R.drawable.voracle_public);
+        icon.setContentDescription(null);
+        label.setText(labels[position]);
+        return row;
+    }
+
+    private void importVoicePack() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("application/zip");
+        try {
+            startActivityForResult(picker, IMPORT_PACK);
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "No file picker available", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != IMPORT_PACK || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        // Copy off the UI thread: packs can be up to 2 GiB uncompressed.
+        new Thread(() -> {
+            File tmp = null;
+            try {
+                tmp = File.createTempFile("pack-import-", ".zip", getCacheDir());
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    if (in == null) throw new java.io.IOException("Cannot read selected file");
+                    byte[] buffer = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
+                }
+                com.fox3000foxy.voracle.engine.VoicePackStore store =
+                        new com.fox3000foxy.voracle.engine.VoicePackStore(
+                                new File(getFilesDir(), "voice-packs"));
+                com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack = store.importZip(tmp);
+                // A fresh adapter is required before the new voices resolve.
+                ConversionService.releaseIdlePreload();
+                main.post(() -> restartActivity());
+                main.post(() -> android.widget.Toast.makeText(MainActivity.this,
+                        "Imported pack: " + pack.getName(), android.widget.Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                final String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                main.post(() -> android.widget.Toast.makeText(MainActivity.this,
+                        "Import failed: " + message, android.widget.Toast.LENGTH_LONG).show());
+            } finally {
+                if (tmp != null) tmp.delete();
+            }
+        }, "voracle-pack-import").start();
+    }
+
+    private void restartActivity() {
+        finish();
+        startActivity(new Intent(this, MainActivity.class));
+    }
+
+    private void confirmDeletePack(com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete pack")
+                .setMessage("Delete \"" + pack.getName() + "\"? Built-in voices are not affected.")
+                .setPositiveButton("Delete", (dialog, which) -> deleteVoicePack(pack))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void deleteVoicePack(com.fox3000foxy.voracle.engine.VoicePackStore.Pack pack) {
+        new Thread(() -> {
+            boolean deleted;
+            try {
+                com.fox3000foxy.voracle.engine.VoicePackStore store =
+                        new com.fox3000foxy.voracle.engine.VoicePackStore(
+                                new File(getFilesDir(), "voice-packs"));
+                deleted = store.delete(pack.getPackId());
+            } catch (Exception e) {
+                deleted = false;
+            }
+            if (deleted) {
+                // Fall back to a built-in voice if the selection belonged to this pack.
+                String selected = settings.getString("selectedVoiceId", null);
+                if (selected != null && selected.startsWith(pack.getPackId() + ":")) {
+                    String fallback = new com.fox3000foxy.voracle.engine.VoiceCatalog(MainActivity.this).getDefaultVoice().getId();
+                    settings.edit().putString("selectedVoiceId", fallback).apply();
+                }
+                ConversionService.releaseIdlePreload();
+                main.post(() -> restartActivity());
+            } else {
+                main.post(() -> android.widget.Toast.makeText(MainActivity.this,
+                        "Could not delete pack", android.widget.Toast.LENGTH_SHORT).show());
+            }
+        }, "voracle-pack-delete").start();
+    }
+
 }

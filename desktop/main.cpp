@@ -1,5 +1,7 @@
 #include <QtWidgets>
 #include <QPainter>
+#include <QProcess>
+#include "voice-packs.hpp"
 #ifdef VORACLE_AUDIO
 #include "live.hpp"
 #include <QThread>
@@ -47,6 +49,8 @@ class Window : public QWidget {
 #endif
     QString envRoot=QDir(QCoreApplication::applicationDirPath()).filePath("environmental");
     QJsonObject envProfiles;
+    QString packsRoot=voracle::packs::defaultPacksRoot();
+    voracle::packs::Catalog catalog;
     QSettings prefs{"Voracle","Desktop"};
     QStackedWidget *pages = new QStackedWidget;
     QLabel *status = new QLabel(tr("Moteur audio non connecté"));
@@ -122,6 +126,33 @@ class Window : public QWidget {
         connect(choice,&QComboBox::currentIndexChanged,this,[populate](int){populate();});populate();
     }
 #endif
+    static void restartApp(){
+        QProcess::startDetached(QCoreApplication::applicationFilePath(),QCoreApplication::arguments().mid(1));
+        QCoreApplication::quit();
+    }
+    void importPack(){
+        QString path=QFileDialog::getOpenFileName(this,tr("Import voice pack"),{},tr("Voice pack (*.zip);;All files (*)"));
+        if(path.isEmpty())return;
+        QApplication::setOverrideCursor(Qt::BusyCursor);
+        try{
+            voracle::packs::VoicePackStore store(packsRoot);
+            auto pack=store.importZip(path);
+            QApplication::restoreOverrideCursor();
+            QMessageBox::information(this,tr("Pack imported"),pack.name+" v"+pack.version);
+            restartApp();
+        }catch(const std::exception &e){
+            QApplication::restoreOverrideCursor();
+            QMessageBox::warning(this,tr("Import failed"),QString::fromUtf8(e.what()));
+        }
+    }
+    void confirmDeletePack(const voracle::packs::PackInfo &pack){
+        if(QMessageBox::question(this,tr("Delete pack"),tr("Delete \"%1\"? Built-in voices are not affected.").arg(pack.name))!=QMessageBox::Yes)return;
+        voracle::packs::VoicePackStore store(packsRoot);
+        if(!store.remove(pack.packId)){QMessageBox::warning(this,tr("Delete failed"),tr("Could not delete this pack."));return;}
+        QString selected=prefs.value("selectedVoiceId").toString();
+        if(selected.startsWith(pack.packId+":"))prefs.setValue("selectedVoiceId",catalog.defaultVoice.id);
+        restartApp();
+    }
 public:
     ~Window(){
 #ifdef VORACLE_AUDIO
@@ -137,17 +168,50 @@ public:
         info->addWidget(label(tr("Microphone virtuel"),"subheading"));status->setWordWrap(true);status->setObjectName("section");info->addWidget(status);summary->addLayout(info,1);hero->addLayout(summary);
         QFile catalogFile(":/voracle/voice-catalog.json");
         if(!catalogFile.open(QIODevice::ReadOnly)) throw std::runtime_error("Missing voice catalog");
-        auto catalog=QJsonDocument::fromJson(catalogFile.readAll()).object();
-        auto voices=catalog.value("voices").toArray();
-        if(voices.isEmpty()) throw std::runtime_error("Empty voice catalog");
+        auto builtinCatalog=QJsonDocument::fromJson(catalogFile.readAll()).object();
+        if(builtinCatalog.value("voices").toArray().isEmpty()) throw std::runtime_error("Empty voice catalog");
+        catalog=voracle::packs::loadCatalog(builtinCatalog,packsRoot);
+        QMap<QString,QString> packNames;
+        QMap<QString,QString> packIconPaths;
+        for(const auto &pack:catalog.packs){packNames.insert(pack.packId,pack.name);if(!pack.iconPath.isEmpty())packIconPaths.insert(pack.packId,pack.iconPath);}
+        // Voice icons were header-validated (<=512 px, <=1 MiB) at import;
+        // anything failing to decode falls back to the generic app icon.
+        auto packIcon=[&](const QString &path){
+            QImage image;
+            if(!path.isEmpty()&&image.load(path)&&image.width()>0&&image.width()<=512&&image.height()>0&&image.height()<=512)
+                return QIcon(QPixmap::fromImage(image));
+            return QIcon(":/voracle/icon.png");
+        };
         auto *voice=new QComboBox;
-        for(const auto &entry:voices){auto v=entry.toObject();voice->addItem(v.value("label").toString(),v);}
-        QString selected=prefs.value("selectedVoiceId",catalog.value("default_voice").toString()).toString();
+        for(const auto &v:catalog.voices){
+            QString display=v.label;
+            if(!v.packId.isEmpty())display=packNames.value(v.packId,v.packId)+" · "+v.label;
+            QJsonObject item{{"id",v.id},{"label",v.label},{"speaker",v.speaker},{"pitch",v.pitch},{"builtin",v.builtin},{"modelsDir",v.modelsDir}};
+            QString iconPath=!v.iconPath.isEmpty()?v.iconPath:packIconPaths.value(v.packId);
+            voice->addItem(packIcon(iconPath),display,item);
+        }
+        QString selected=prefs.value("selectedVoiceId",catalog.defaultVoice.id).toString();
         int selectedIndex=-1, defaultIndex=0;
-        for(int i=0;i<voice->count();++i){auto id=voice->itemData(i).toJsonObject().value("id").toString();if(id==selected)selectedIndex=i;if(id==catalog.value("default_voice").toString())defaultIndex=i;}
+        for(int i=0;i<voice->count();++i){auto id=voice->itemData(i).toJsonObject().value("id").toString();if(id==selected)selectedIndex=i;if(id==catalog.defaultVoice.id)defaultIndex=i;}
         voice->setCurrentIndex(selectedIndex<0?defaultIndex:selectedIndex);
         connect(voice,&QComboBox::currentIndexChanged,this,[=,this](int){prefs.setValue("selectedVoiceId",voice->currentData().toJsonObject().value("id").toString());});
         if(voice->count()>1){section(l,tr("VOIX"));l->addWidget(voice);}else{voice->setParent(this);voice->hide();}
+        section(l,tr("VOICE PACKS"));
+        auto *importButton=new QPushButton(tr("Import voice pack"));l->addWidget(importButton);
+        connect(importButton,&QPushButton::clicked,this,[this]{importPack();});
+        if(catalog.packs.isEmpty()){l->addWidget(label(tr("No imported packs"),"muted"));}
+        for(const auto &pack:catalog.packs){
+            auto *row=new QHBoxLayout;
+            auto *packIconLabel=new QLabel;
+            packIconLabel->setPixmap(packIcon(pack.iconPath).pixmap(40,40));
+            packIconLabel->setFixedSize(40,40);packIconLabel->setScaledContents(true);
+            packIconLabel->setAccessibleName(tr("Pack icon"));
+            row->addWidget(packIconLabel);
+            row->addWidget(label(pack.name+" · v"+pack.version));row->addStretch();
+            auto *remove=new QPushButton(tr("Delete"));remove->setAccessibleName(tr("Delete pack %1").arg(pack.name));
+            connect(remove,&QPushButton::clicked,this,[=,this]{confirmDeletePack(pack);});
+            row->addWidget(remove);l->addLayout(row);
+        }
         auto *enhance=new QCheckBox(tr("Amélioration du signal source"));
         enhance->setChecked(prefs.value("sourceEnhance",true).toBool());
         connect(enhance,&QCheckBox::toggled,this,[this](bool v){prefs.setValue("sourceEnhance",v);});
@@ -180,10 +244,13 @@ public:
         start->setEnabled(true);
         connect(start,&QPushButton::clicked,this,[=,this]{
             if(worker){worker->stop();start->setEnabled(false);return;}
-            QString models=QDir(QCoreApplication::applicationDirPath()).filePath("models");
-            if(!QFile::exists(models+"/phone.weights")){models=QFileDialog::getExistingDirectory(this,tr("Dossier des modèles"));if(models.isEmpty())return;}
-            worker=new AudioWorker;
             auto selectedVoice=voice->currentData().toJsonObject();
+            QString models=selectedVoice.value("modelsDir").toString();
+            if(models.isEmpty()){
+                models=QDir(QCoreApplication::applicationDirPath()).filePath("models");
+                if(!QFile::exists(models+"/phone.weights")){models=QFileDialog::getExistingDirectory(this,tr("Dossier des modèles"));if(models.isEmpty())return;}
+            }
+            worker=new AudioWorker;
             worker->models=models;worker->speaker=selectedVoice.value("speaker").toInt();
             worker->shift=qBound(-12,selectedVoice.value("pitch").toInt()+prefs.value("beatricePitch",0).toInt(),12);
             #ifdef _WIN32

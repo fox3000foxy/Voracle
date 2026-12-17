@@ -22,3 +22,8 @@ android/app/.cxx/
 *.weights
 
 android/.kotlin/
+
+android/app/src/main/assets/beatrice-native/manifest.json
+
+# Runtime voice-pack test fixtures (generated, model-sized placeholders)
+tools/voice-pack-fixtures/

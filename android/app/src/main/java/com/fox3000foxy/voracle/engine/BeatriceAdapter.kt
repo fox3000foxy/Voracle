@@ -6,6 +6,7 @@ import com.fox3000foxy.voracle.audio.RnNoise
 import com.fox3000foxy.voracle.hook.StreamResampler
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 
 class BeatriceAdapter(context: Context, private val settings: SharedPreferences, rate: Int) : AutoCloseable {
     companion object {
@@ -13,9 +14,10 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
         const val MAX_PITCH = 12
     }
 
+    private val appContext: Context = context.applicationContext
     private val catalog = VoiceCatalog(context)
     private var native: NativeBeatrice
-    private val nativeDir: File
+    private var currentVoiceId: String
     private var speaker = 0
     private val nativePre = RnNoise(16000)
     private val nativePost = RnNoise(24000)
@@ -24,21 +26,47 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     private val input = StreamResampler(48000, 16000)
     private var output = StreamResampler(24000, rate)
 
-    init {
-            nativeDir = File(context.filesDir, "beatrice-public-native-v2")
-            check(nativeDir.isDirectory || nativeDir.mkdirs())
-            for (name in listOf("phone.weights", "pitch.weights", "vocoder-shared-v1.weights") + catalog.voices.map { it.speaker }.map { "speaker-$it.weights" }) {
-                val file = File(nativeDir, name)
-                if (!file.exists()) {
-                    val tmp = File(nativeDir, "$name.tmp")
-                    context.assets.open("beatrice-native/$name").use { src ->
-                        tmp.outputStream().use { src.copyTo(it) }
+    /** Directory holding the models for [voice]: built-in (asset-extracted) or pack. */
+    private fun modelDirectoryFor(voice: VoiceCatalog.Voice): String {
+        voice.modelsDirectory?.let { return it.absolutePath }
+        // Built-in: keep the staged asset extraction + SHA-256 manifest check.
+        val assets = appContext.assets
+        val names = assets.list("beatrice-native")?.toSet().orEmpty()
+        val required = listOf("phone.weights", "pitch.weights") +
+            if ("vocoder-shared-v1.weights" in names)
+                listOf("vocoder-shared-v1.weights") + catalog.builtinVoices.map { "speaker-${it.speaker}.weights" }
+            else catalog.builtinVoices.map { "vocoder-${it.speaker}.weights" }
+        val manifest = assets.open("beatrice-native/manifest.json").bufferedReader().use { it.readText() }
+        val hashes = JSONObject(manifest)
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
+        val key = hex(digest.digest(manifest.toByteArray()))
+        val nativeDir = File(appContext.filesDir, "beatrice-native-$key")
+        check(nativeDir.isDirectory || nativeDir.mkdirs())
+        for (name in required) {
+            val file = File(nativeDir, name)
+            if (!file.exists()) {
+                val tmp = File.createTempFile("weight-", ".tmp", nativeDir)
+                try {
+                    digest.reset()
+                    assets.open("beatrice-native/$name").use { src ->
+                        java.security.DigestInputStream(src, digest).use { stream ->
+                            tmp.outputStream().use { stream.copyTo(it) }
+                        }
                     }
+                    check(hex(digest.digest()) == hashes.getString(name)) { "Invalid model: $name" }
                     check(tmp.renameTo(file))
-                }
+                } finally { tmp.delete() }
             }
-        speaker = catalog.resolve(settings.getString("selectedVoiceId", null)).speaker
-        native = NativeBeatrice(nativeDir.absolutePath, speaker)
+        }
+        return nativeDir.absolutePath
+    }
+
+    init {
+        val selected = catalog.resolve(settings.getString("selectedVoiceId", null))
+        currentVoiceId = selected.id
+        speaker = selected.speaker
+        native = NativeBeatrice(modelDirectoryFor(selected), selected.speaker)
     }
 
     fun setRate(rate: Int) {
@@ -46,12 +74,15 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     }
 
     fun setSpeaker(voiceId: String?) {
-        val index = catalog.resolve(voiceId).speaker
-        if (index == speaker) return
-        val next = NativeBeatrice(nativeDir.absolutePath, index)
+        val voice = catalog.resolve(voiceId)
+        if (voice.id == currentVoiceId) return
+        // Models are loaded from the selected voice's own directory, so a
+        // pack voice never mixes files with the built-in set (or another pack).
+        val next = NativeBeatrice(modelDirectoryFor(voice), voice.speaker)
         native.close()
         native = next
-        speaker = index
+        speaker = voice.speaker
+        currentVoiceId = voice.id
         nativeFill = 0
         nativePre.reset()
         nativePost.reset()

@@ -1,8 +1,8 @@
 name: Desktop build
 on:
   push:
-    paths: ['desktop/**', 'engine/beatrice/**', 'vendor/**', 'android/app/src/main/cpp/**', '.github/workflows/desktop.yml']
-    tags: ['v2.4.1-ci-*', 'v2.4.1']
+    paths: ['desktop/**', 'engine/beatrice/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', '.github/workflows/desktop.yml']
+    tags: ['v2.4.2-ci-*', 'v2.4.2']
   pull_request:
   workflow_dispatch:
 jobs:
@@ -19,6 +19,25 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libpulse-dev libsamplerate0-dev ninja-build
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git /tmp/pocketfft
+      # Built-in catalog/models are staged from the pinned official Flamingo
+      # pack before compiling, so rcc embeds the staged catalog
+      # (same source as the Android job and the canonical runtime ZIP; see
+      # docs/voice-packs.md).
+      - name: Stage built-in catalog and models
+        env:
+          PACK_URL: https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/Official-Flamingo-Runtime-Pack.zip
+          PACK_SHA256: a9e1f1ad0d7087c91b48b53c492871a905db9b04de6fa266b7f5bf6857c77b0f
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o "$RUNNER_TEMP/Official-Flamingo-Pack.zip" "$PACK_URL"
+          echo "$PACK_SHA256  $RUNNER_TEMP/Official-Flamingo-Pack.zip" | sha256sum --check --status
+          rm -rf android/app/src/main/assets/beatrice-native
+          mkdir -p android/app/src/main/assets/beatrice-native
+          python3 tools/official-flamingo-pack.py stage \
+            --zip "$RUNNER_TEMP/Official-Flamingo-Pack.zip" \
+            --catalog-out android/app/src/main/assets/voice-catalog.json \
+            --models-dir android/app/src/main/assets/beatrice-native
+          test "$(find android/app/src/main/assets/beatrice-native -maxdepth 1 -name '*.weights' -type f | wc -l)" -eq 18
       - run: cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - run: cmake --build build --parallel 2
       - name: Package Linux
@@ -27,9 +46,7 @@ jobs:
           cp build/voracle-desktop package/
           cp -r android/app/src/main/assets/environmental package/
           cp LICENSE NOTICE package/
-          curl -fL --retry 3 https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/beatrice-public-native-v1.tar.gz -o models.tar.gz
-          echo 'c4aedecedf89ff3ae65461d7e04c10c7c7f18ef5561ed1db9e4660510fec6925  models.tar.gz' | sha256sum -c
-          tar -xzf models.tar.gz -C package/models
+          cp android/app/src/main/assets/beatrice-native/*.weights package/models/
           build/beatrice-lifecycle-test package/models 2
           tar -czf Voracle-Linux-${{ matrix.arch }}-${{ matrix.simd }}.tar.gz -C package .
       - uses: actions/upload-artifact@v4
@@ -55,6 +72,24 @@ jobs:
           modules: qtmultimedia
       - run: vcpkg install libsamplerate:${{ matrix.arch }}-windows
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git pocketfft
+      # Built-in catalog/models are staged from the pinned official Flamingo
+      # pack before compiling, so rcc embeds the staged catalog
+      # (same source as the Android/Linux jobs; see docs/voice-packs.md).
+      - name: Stage built-in catalog and models
+        shell: pwsh
+        run: |
+          $packUrl = 'https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/Official-Flamingo-Runtime-Pack.zip'
+          $packSha256 = 'a9e1f1ad0d7087c91b48b53c492871a905db9b04de6fa266b7f5bf6857c77b0f'
+          $packPath = Join-Path $env:RUNNER_TEMP 'Official-Flamingo-Pack.zip'
+          curl.exe -fL --retry 3 $packUrl -o $packPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $packPath -Algorithm SHA256).Hash.ToLower() -ne $packSha256) { throw 'Official pack checksum mismatch' }
+          Remove-Item -Recurse -Force android/app/src/main/assets/beatrice-native -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force android/app/src/main/assets/beatrice-native | Out-Null
+          python tools/official-flamingo-pack.py stage --zip $packPath --catalog-out android/app/src/main/assets/voice-catalog.json --models-dir android/app/src/main/assets/beatrice-native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $count = (Get-ChildItem android/app/src/main/assets/beatrice-native/*.weights | Measure-Object).Count
+          if ($count -ne 18) { throw "Expected 18 staged model files, got $count" }
       - run: cmake -S desktop -B build -A ${{ matrix.platform }} -DVORACLE_SIMD=${{ matrix.simd }} -DVCPKG_TARGET_TRIPLET=${{ matrix.arch }}-windows "-DPOCKETFFT_ROOT=$env:GITHUB_WORKSPACE/pocketfft" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
       - run: cmake --build build --config Release --parallel 2
       - name: Package Windows
@@ -68,10 +103,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item android/app/src/main/assets/environmental package/ -Recurse
           Copy-Item LICENSE,NOTICE package/
-          curl.exe -fL --retry 3 https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/beatrice-public-native-v1.tar.gz -o models.tar.gz
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((Get-FileHash models.tar.gz -Algorithm SHA256).Hash.ToLower() -ne 'c4aedecedf89ff3ae65461d7e04c10c7c7f18ef5561ed1db9e4660510fec6925') { throw 'Model checksum mismatch' }
-          tar -xzf models.tar.gz -C package/models
+          Copy-Item android/app/src/main/assets/beatrice-native/*.weights package/models/
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/beatrice-lifecycle-test.exe package/models 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

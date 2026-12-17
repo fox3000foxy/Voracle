@@ -9,17 +9,19 @@ on:
         default: false
   push:
     branches: [main, feature/unified-native]
-    tags: ['v2.4.1-ci-*', 'v2.4.1']
+    tags: ['v2.4.2-ci-*', 'v2.4.2']
     paths:
       - 'android/**'
       - 'engine/beatrice/**'
       - 'vendor/rnnoise/**'
+      - 'tools/official-flamingo-pack.py'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
       - 'android/**'
       - 'engine/beatrice/**'
       - 'vendor/rnnoise/**'
+      - 'tools/official-flamingo-pack.py'
       - '.github/workflows/android.yml'
 permissions:
   contents: read
@@ -42,27 +44,27 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Install Android SDK components
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
-      - name: Fetch and verify public Beatrice models
+      # Built-in voices/catalog/models come from the pinned official Flamingo
+      # pack (verified below). The canonical runtime ZIP is derived from the
+      # same file with tools/official-flamingo-pack.py (see
+      # docs/voice-packs.md); the runtime importers refuse pack_id
+      # "official-flamingo" because those voices are already built in.
+      - name: Fetch and verify official Flamingo pack, stage built-ins
         env:
-          MODEL_URL: https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/beatrice-public-native-v1.tar.gz
-          MODEL_SHA256: c4aedecedf89ff3ae65461d7e04c10c7c7f18ef5561ed1db9e4660510fec6925
+          PACK_URL: https://github.com/fox3000foxy/Voracle/releases/download/models-beatrice-native-v1/Official-Flamingo-Runtime-Pack.zip
+          PACK_SHA256: a9e1f1ad0d7087c91b48b53c492871a905db9b04de6fa266b7f5bf6857c77b0f
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/beatrice-public-native-v1.tar.gz" "$MODEL_URL"
-          echo "$MODEL_SHA256  $RUNNER_TEMP/beatrice-public-native-v1.tar.gz" | sha256sum --check --status
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/Official-Flamingo-Pack.zip" "$PACK_URL"
+          echo "$PACK_SHA256  $RUNNER_TEMP/Official-Flamingo-Pack.zip" | sha256sum --check --status
+          test "$(python3 -c 'import zipfile,sys; print(len(zipfile.ZipFile(sys.argv[1]).namelist()))' "$RUNNER_TEMP/Official-Flamingo-Pack.zip")" -eq 21
+          rm -rf android/app/src/main/assets/beatrice-native
           mkdir -p android/app/src/main/assets/beatrice-native
-          tar -tzf "$RUNNER_TEMP/beatrice-public-native-v1.tar.gz" > "$RUNNER_TEMP/model-entries.txt"
-          test "$(wc -l < "$RUNNER_TEMP/model-entries.txt")" -eq 18
-          while IFS= read -r entry; do
-            [[ "$entry" =~ ^(phone|pitch|vocoder-shared-v1|speaker-([0-9]|1[0-4]))\.weights$ ]] || { echo "Unexpected model entry: $entry" >&2; exit 1; }
-          done < "$RUNNER_TEMP/model-entries.txt"
-          tar -xzf "$RUNNER_TEMP/beatrice-public-native-v1.tar.gz" -C android/app/src/main/assets/beatrice-native --no-same-owner --no-same-permissions
+          python3 tools/official-flamingo-pack.py stage \
+            --zip "$RUNNER_TEMP/Official-Flamingo-Pack.zip" \
+            --catalog-out android/app/src/main/assets/voice-catalog.json \
+            --models-dir android/app/src/main/assets/beatrice-native --manifest
           test "$(find android/app/src/main/assets/beatrice-native -maxdepth 1 -name '*.weights' -type f | wc -l)" -eq 18
-          python3 - <<'PYTHON'
-          import hashlib,json,pathlib
-          p=pathlib.Path('android/app/src/main/assets/beatrice-native')
-          (p/'manifest.json').write_text(json.dumps({f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in p.glob('*.weights')},sort_keys=True))
-          PYTHON
       - name: Install PocketFFT
         run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git "$RUNNER_TEMP/pocketfft"
       - name: Compile release APK (unsigned)
@@ -88,7 +90,7 @@ jobs:
   sign:
     name: Sign release APK
     needs: build
-    if: (startsWith(github.ref, 'refs/tags/v2.4.1-ci-') || github.ref == 'refs/tags/v2.4.1') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.signing_test == true))
+    if: (startsWith(github.ref, 'refs/tags/v2.4.2-ci-') || github.ref == 'refs/tags/v2.4.2') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.signing_test == true))
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -118,13 +120,13 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
           BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
           "$BUILD_TOOLS/zipalign" -f -P 16 4 app-release-unsigned.apk app-release-aligned.apk
-          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out Voracle-2.4.1-android-arm64.apk app-release-aligned.apk
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs Voracle-2.4.1-android-arm64.apk
-          actual=$("$BUILD_TOOLS/apksigner" verify --print-certs Voracle-2.4.1-android-arm64.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out Voracle-2.4.2-android-arm64.apk app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs Voracle-2.4.2-android-arm64.apk
+          actual=$("$BUILD_TOOLS/apksigner" verify --print-certs Voracle-2.4.2-android-arm64.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           [[ "$actual" == "$EXPECTED_CERT" ]] || { echo 'Release signing certificate mismatch' >&2; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: Voracle-Android-arm64
-          path: Voracle-2.4.1-android-arm64.apk
+          path: Voracle-2.4.2-android-arm64.apk
           if-no-files-found: error
           retention-days: 7

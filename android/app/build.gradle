@@ -16,8 +16,8 @@ android {
         applicationId 'com.fox3000foxy.voracle'
         minSdk 26
         targetSdk 35
-        versionCode 19
-        versionName '2.4.1'
+        versionCode 20
+        versionName '2.4.2'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
@@ -39,6 +39,11 @@ dependencies {
 
     implementation 'dev.rikka.shizuku:api:13.1.5'
     implementation 'dev.rikka.shizuku:provider:13.1.5'
+
+    // VoicePackStore / VoiceCatalog tests run on the JVM; org.json ships with
+    // Android but is stubbed in the local unit-test android.jar.
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
 }
 
 tasks.withType(JavaCompile).configureEach {

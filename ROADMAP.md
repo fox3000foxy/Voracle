@@ -27,11 +27,24 @@ Private voice assets, branding and artifacts remain outside this repository.
 - [ ] Validate desktop builds, routing and all voices.
 
 ## Build variants and distribution
-- [ ] Load voice IDs, labels, speaker indices and pitch defaults from a validated catalog.
-- [ ] Hide selector for a single voice; migrate unavailable saved selections.
-- [ ] Inject variant models, title and icon at build time; keep one Android application ID.
+- [x] Load voice IDs, labels, speaker indices and pitch defaults from a validated catalog.
+- [x] Hide selector for a single voice; migrate unavailable saved selections.
+- [x] Single fixed-identity application: no build-time editions or app-name/application-ID/icon overrides; native optimizations retained.
 - [ ] Verify signing certificate compatibility and monotonic version codes.
 - [ ] Build public artifacts in public CI; build private artifacts only in access-restricted private CI using a pinned reviewed public commit.
 - [ ] Audit repository access, workflow permissions, logs, caches and artifacts for private asset leakage.
 - [ ] Verify model and ambience redistribution rights and attribution.
 - [ ] Run cross-platform regression tests before release.
+
+## Runtime voice packs / official Flamingo (2.4.2)
+- [x] Runtime pack importers (Android + desktop) with strict ZIP/catalog/model validation; built-ins are non-deletable.
+- [x] Canonical runtime ZIP converted from the pinned official pack with `tools/official-flamingo-pack.py`; original ZIP untouched.
+- [x] Reserved pack id `official-flamingo` refused at import/scan/delete, so built-in Flamingo voices are never duplicated or deleted.
+- [x] Optional `icon.png` / `icons/<voice_id>.png` in the runtime pack format (PNG only, ≤512×512, ≤1 MiB, header-validated), rendered in pack management and the voice selector with a generic fallback; iconless packs stay compatible.
+- [x] CI pins the official ZIP by SHA-256 and stages built-in catalog/models from it; release signing retained; version 2.4.2 (code 20).
+
+## Localization (2.4.3)
+- [ ] Automatically select the UI language from the Android device locale and the desktop system locale.
+- [ ] Fall back to English when the locale is unsupported or a translation is missing.
+- [ ] Externalize UI strings using Android string resources and Qt translation catalogs.
+- [ ] Test locale changes, regional variants and English fallback on Android and desktop.
