@@ -67,7 +67,17 @@ jobs:
         run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git "$RUNNER_TEMP/pocketfft"
       - name: Compile release APK (unsigned)
         working-directory: android
-        run: gradle :app:assembleRelease --console=plain --no-daemon -PrnnoiseRoot="$GITHUB_WORKSPACE/vendor/rnnoise" -PpocketfftRoot="$RUNNER_TEMP/pocketfft"
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle :app:assembleRelease --console=plain --no-daemon -PrnnoiseRoot="$GITHUB_WORKSPACE/vendor/rnnoise" -PpocketfftRoot="$RUNNER_TEMP/pocketfft" 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq '429.*Too Many Requests|Too Many Requests.*429' "$RUNNER_TEMP/gradle-build.log"; then
+              exit 1
+            fi
+            sleep "$((attempt * 30))"
+          done
       - name: Upload unsigned APK for signing
         uses: actions/upload-artifact@v4
         with:
