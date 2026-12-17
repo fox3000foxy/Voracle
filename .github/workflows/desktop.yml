@@ -17,7 +17,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev qt6-l10n-tools libpulse-dev libsamplerate0-dev ninja-build
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev qt6-tools-dev qt6-l10n-tools libpulse-dev libsamplerate0-dev ninja-build
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git /tmp/pocketfft
       # Built-in catalog/models are staged from the pinned official Flamingo
       # pack before compiling, so rcc embeds the staged catalog
