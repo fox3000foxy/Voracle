@@ -331,13 +331,31 @@ public final class MainActivity extends Activity {
         bottomControls = bottom;
     }
 
+    private Object settingsBack;
+    @android.annotation.TargetApi(33)
+    private void updateSettingsBack(boolean show) {
+        if (show) {
+            android.window.OnBackInvokedCallback callback = () -> showSettings(false);
+            settingsBack = callback;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+        } else if (settingsBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                    (android.window.OnBackInvokedCallback) settingsBack);
+            settingsBack = null;
+        }
+    }
+
     private void showSettings(boolean show) {
+        if (Build.VERSION.SDK_INT >= 33 && showingSettings != show) updateSettingsBack(show);
         showingSettings = show;
         mainPage.setVisibility(show ? View.GONE : View.VISIBLE);
         bottomControls.setVisibility(show ? View.GONE : View.VISIBLE);
         settingsPage.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
+    // Android 8-12 require the legacy back callback.
+    @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (showingSettings) showSettings(false);
         else super.onBackPressed();

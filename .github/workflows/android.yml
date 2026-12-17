@@ -1,0 +1,30 @@
+name: Android build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/**', 'engine/beatrice/**', 'vendor/rnnoise/**', '.github/workflows/android.yml']
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.1'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+      - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git "$RUNNER_TEMP/pocketfft"
+      - name: Compile Android
+        working-directory: android
+        run: gradle :app:assembleDebug --console=plain --no-daemon -PrnnoiseRoot="$GITHUB_WORKSPACE/vendor/rnnoise" -PpocketfftRoot="$RUNNER_TEMP/pocketfft"
