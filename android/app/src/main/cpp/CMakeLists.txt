@@ -19,10 +19,12 @@ target_compile_options(rnnoise PRIVATE -O3)
 add_library(voracle_noise SHARED noise_jni.cpp)
 target_link_libraries(voracle_noise PRIVATE rnnoise)
 
-# Environmental audio DSP and local Opus decoder.
+# Environmental audio DSP and local Opus decoder (shared engine; see
+# engine/audio_post_processing). Same relative style as BEATRICE_ROOT below.
 set(VORACLE_ENABLE_OPUS ON CACHE BOOL "Build local Ogg Opus decoder" FORCE)
-add_subdirectory(audio_post_processing)
-add_library(voracle_environment SHARED audio_post_processing/environment_jni.cpp)
+get_filename_component(AUDIO_POST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../engine/audio_post_processing" ABSOLUTE)
+add_subdirectory("${AUDIO_POST_ROOT}" "${CMAKE_BINARY_DIR}/audio_post_processing")
+add_library(voracle_environment SHARED "${AUDIO_POST_ROOT}/environment_jni.cpp")
 target_link_libraries(voracle_environment PRIVATE voracle_environment_renderer)
 
 # Shared desktop/mobile Beatrice engine.

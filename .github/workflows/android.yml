@@ -12,14 +12,14 @@ on:
     tags: ['v2.4.3-ci-*', 'v2.4.3']
     paths:
       - 'android/**'
-      - 'engine/beatrice/**'
+      - 'engine/**'
       - 'vendor/rnnoise/**'
       - 'tools/official-flamingo-pack.py'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
       - 'android/**'
-      - 'engine/beatrice/**'
+      - 'engine/**'
       - 'vendor/rnnoise/**'
       - 'tools/official-flamingo-pack.py'
       - '.github/workflows/android.yml'

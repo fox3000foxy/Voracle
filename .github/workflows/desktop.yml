@@ -1,7 +1,7 @@
 name: Desktop build
 on:
   push:
-    paths: ['desktop/**', 'engine/beatrice/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', '.github/workflows/desktop.yml']
+    paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', '.github/workflows/desktop.yml']
     tags: ['v2.4.3-ci-*', 'v2.4.3']
   pull_request:
   workflow_dispatch:

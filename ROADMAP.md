@@ -54,9 +54,9 @@ Private voice assets, branding and artifacts remain outside this repository.
 
 Scope: behavior-preserving maintenance only. No new audio features, model format changes, or new runtime dependencies without a measured justification.
 
-- [ ] Establish a 2.4.3 baseline: first-party source inventory, build matrix, tests, model output fixtures, RTF, latency, RSS/PSS and sustained audio continuity.
-- [ ] Remove verified dead code, unused assets and obsolete scripts; retain licensing notices and historical documentation where required.
-- [ ] Move platform-independent audio processing out of Android-specific directories into the shared engine; consolidate duplicated build configuration where practical.
+- [x] Establish a 2.4.3 baseline: first-party source inventory, build matrix, tests, model output fixtures, RTF, latency, RSS/PSS and sustained audio continuity. (Phase 1: `docs/technical-debt.md`; sustained 600 s continuity and on-device validation carried over.)
+- [x] Remove verified dead code, unused assets and obsolete scripts; retain licensing notices and historical documentation where required. (Phase 1: dead `bridge.cpp`/`output_resampler.hpp`, `package_windows.py`, unreferenced `beatrice20k` assets, empty placeholder dirs; licenses untouched.)
+- [x] Move platform-independent audio processing out of Android-specific directories into the shared engine; consolidate duplicated build configuration where practical. (Phase 1: `audio_post_processing` + vendored codecs → `engine/`; both CMake consumers and CI path filters updated; RNNoise CMake dedup deferred — not clearly beneficial, see `docs/technical-debt.md`.)
 - [ ] Keep C++ for inference, DSP and necessary native platform integration. Avoid rewriting working SIMD kernels or adding abstraction solely to reduce line counts.
 - [ ] Migrate first-party Android Java to Kotlin incrementally; split MainActivity and ConversionService by responsibility, preserve JNI/AIDL contracts, lifecycle and routing behavior.
 - [ ] Refactor desktop UI into focused components; split large implementation headers into declarations and implementation files, format first-party C++ consistently.
