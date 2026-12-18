@@ -170,7 +170,7 @@ class VirtualMicUserService(private val app: Context) : IVirtualMicRoute.Stub() 
         val policy = Class.forName("android.media.audiopolicy.AudioPolicy")
         val policyBuilder = Class.forName(policy.name + "\$Builder")
         val policies = policyBuilder.getConstructor(Context::class.java).newInstance(context)
-        policyBuilder.getMethod("addMix", policy).invoke(policies, builtMix)
+        policyBuilder.getMethod("addMix", mix).invoke(policies, builtMix)
         val builtPolicy = policyBuilder.getMethod("build").invoke(policies)
         val unregister = AudioManager::class.java.getMethod("unregisterAudioPolicyAsync", policy)
         val result = AudioManager::class.java.getMethod("registerAudioPolicy", policy).invoke(manager, builtPolicy) as Int
