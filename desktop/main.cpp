@@ -103,20 +103,10 @@ class Window : public QWidget {
             auto asset=cfg.value("asset").toString();
             if(id.isEmpty()||!asset.startsWith("environmental/ambiences/")||!QFile::exists(QDir(QCoreApplication::applicationDirPath()).filePath(asset)))continue;
             envProfiles.insert(id,cfg);
-            // Asset labels are English; map known preset ids to localized
-            // strings, fall back to the asset label for unknown presets.
-            QString presetLabel=cfg.value("label").toString(id);
-            if(id=="home")presetLabel=tr("Home · Apartment");
-            else if(id=="outdoor_forest")presetLabel=tr("Outside · Forest");
-            else if(id=="outdoor_wind")presetLabel=tr("Outside · Light wind");
-            else if(id=="outdoor_windy")presetLabel=tr("Outside · Strong wind");
-            else if(id=="outdoor_rain")presetLabel=tr("Rain · Concrete");
-            else if(id=="outdoor_umbrella")presetLabel=tr("Rain · Umbrella");
-            else if(id=="outdoor_summer_rain")presetLabel=tr("Rain · Terrace");
-            else if(id=="outdoor_meadow")presetLabel=tr("Outside · Meadow");
-            else if(id=="outdoor_forest_wind")presetLabel=tr("Outside · Wind in trees");
-            else if(id=="outdoor_puddles")presetLabel=tr("Rain · Puddles");
-            choice->addItem(presetLabel,id);
+            // Preset labels in the asset JSON are the English source strings;
+            // tr() resolves them per catalog, exactly like the previous
+            // per-id mapping (same strings for all 10 shipped presets).
+            choice->addItem(tr(qPrintable(cfg.value("label").toString(id))),id);
         }
         a->addWidget(choice);a->addWidget(label(tr("Profile applies at the next start, settings in real time."),"muted"));
         auto *controls=new QWidget;auto *layout=new QVBoxLayout(controls);a->addWidget(controls);
@@ -241,12 +231,16 @@ public:
         output->setCurrentIndex(qMax(0,output->findData(QMediaDevices::defaultAudioOutput().id())));
 #else
         input->addItem(tr("Default"),QString());output->addItem(tr("Default"),QString());
-        for(auto pair:{std::make_pair(input,QString("sources")),std::make_pair(output,QString("sinks"))}){
-            QProcess proc;proc.start("pactl",{"list","short",pair.second});
-            if(proc.waitForFinished(1000))for(const auto &line:QString::fromUtf8(proc.readAllStandardOutput()).split('\n')){
-                auto fields=line.split('\t');if(fields.size()>1)pair.first->addItem(fields[1],fields[1]);
+        // Enumerate PulseAudio sources/sinks via pactl (names double as ids).
+        auto enumerate=[&](QComboBox *combo,const char *kind){
+            QProcess proc;proc.start("pactl",{"list","short",kind});
+            if(!proc.waitForFinished(1000))return;
+            for(const auto &line:QString::fromUtf8(proc.readAllStandardOutput()).split('\n')){
+                const auto fields=line.split('\t');
+                if(fields.size()>1)combo->addItem(fields[1],fields[1]);
             }
-        }
+        };
+        enumerate(input,"sources");enumerate(output,"sinks");
 #endif
         l->addWidget(label(tr("Microphone"),"muted"));l->addWidget(input);
         l->addWidget(label(tr("Output / virtual cable"),"muted"));l->addWidget(output);

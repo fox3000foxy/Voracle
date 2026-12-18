@@ -45,10 +45,11 @@ All sixteen catalogs are complete: every English key/message is translated
 on both platforms. Voice names and pack metadata (pack name, version, voice
 labels) come from the voice catalog / pack files and are never translated;
 the format strings that join them (`%1$s · %2$s`, `%1$s · v%2$s`) are
-placeholder-only. Ambience preset labels (bundled English in
-`environmental/manifest.json`) are mapped by preset id to localized string
-resources (`env_preset_*` on Android, `tr()` calls in `main.cpp`), with the
-asset label as fallback for unknown presets. Engine-internal messages that
+placeholder-only. Ambience preset labels (bundled English in the profile JSONs) are localized
+per platform: Android maps preset ids to `env_preset_*` string resources with
+the asset label as fallback; desktop passes the asset label through `tr()`
+(the label strings are catalog keys in all 16 Qt catalogs), so unknown
+presets fall back to the English asset label. Engine-internal messages that
 can reach the user (pack import errors, status lines, notifications) are
 externalized on both platforms; log output stays in English. The obsolete
 "voice applied at next start" toast was removed (no string, no call).

@@ -1,9 +1,10 @@
 name: Desktop build
 on:
   push:
-    paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', '.github/workflows/desktop.yml']
-    tags: ['v2.4.3-ci-*', 'v2.4.3']
+    paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
+    tags: ['v2.4.4-ci-*', 'v2.4.4']
   pull_request:
+    paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
   workflow_dispatch:
 jobs:
   linux:
@@ -48,6 +49,8 @@ jobs:
           cp LICENSE NOTICE package/
           cp android/app/src/main/assets/beatrice-native/*.weights package/models/
           build/locale-test
+          python3 tools/voice-pack-fixtures.py "$RUNNER_TEMP/voice-pack-fixtures"
+          build/voice-packs-test "$RUNNER_TEMP/voice-pack-fixtures" "$RUNNER_TEMP/voice-packs-work"
           build/beatrice-lifecycle-test package/models 2
           tar -czf Voracle-Linux-${{ matrix.arch }}-${{ matrix.simd }}.tar.gz -C package .
       - uses: actions/upload-artifact@v4
@@ -107,6 +110,10 @@ jobs:
           Copy-Item android/app/src/main/assets/beatrice-native/*.weights package/models/
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/locale-test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/voice-pack-fixtures.py (Join-Path $env:RUNNER_TEMP 'voice-pack-fixtures')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/voice-packs-test.exe (Join-Path $env:RUNNER_TEMP 'voice-pack-fixtures') (Join-Path $env:RUNNER_TEMP 'voice-packs-work')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/beatrice-lifecycle-test.exe package/models 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,4 +1,9 @@
 #pragma once
+// Desktop live conversion path: capture -> gain/enhance -> downsample ->
+// Beatrice -> upsample -> post-noise/AGC -> optional environment renderer
+// -> playback. Runs on the AudioWorker thread (see main.cpp); the UI only
+// ferries settings through EnvironmentControls atomics and status reports.
+#include "audio-queue.hpp"
 #include "stream.hpp"
 #include "environment_renderer.h"
 #ifdef _WIN32
@@ -9,7 +14,6 @@
 #include <pulse/error.h>
 #endif
 #include <rnnoise.h>
-#include <samplerate.h>
 #include <QCoreApplication>
 #include <array>
 #include <atomic>
@@ -19,37 +23,24 @@
 #include <chrono>
 #include <algorithm>
 #include <stdexcept>
-class AudioResampler {
- using Ptr=std::unique_ptr<SRC_STATE,decltype(&src_delete)>;
- Ptr state{nullptr,src_delete};
- double ratio;
+
+// Slow AGC shared by the input enhancer and the output limiter: tracks the
+// short-term RMS in `power_` and eases the gain toward the level that would
+// make the RMS match the target (gain correction band-limited to [1, 4],
+// sample clamped to ±0.98). One instance per stage (different targets);
+// single-threaded by design.
+class Agc {
+ float power_=0,gain_=1;
+ const float targetRms_;
 public:
- explicit AudioResampler(double r):ratio(r){int e=0;state.reset(src_new(SRC_SINC_FASTEST,1,&e));if(!state)throw std::runtime_error(src_strerror(e));}
- void reset(){src_reset(state.get());}
- void push(const float* x,size_t n,std::vector<float>& out){
-  std::array<float,4096> buf;SRC_DATA d{};d.data_in=x;d.input_frames=n;d.data_out=buf.data();d.output_frames=buf.size();d.src_ratio=ratio;
-  int e=src_process(state.get(),&d);if(e||d.input_frames_used!=long(n))throw std::runtime_error("Resampler failure");
-  out.insert(out.end(),buf.begin(),buf.begin()+d.output_frames_gen);
- }
-};
-// Contiguous append buffer with amortized compaction; no per-frame front erase.
-class AudioQueue {
- std::vector<float> data;
- size_t head=0;
-public:
- explicit AudioQueue(size_t capacity){data.reserve(capacity);}
- size_t size() const{return data.size()-head;}
- void clear(){data.clear();head=0;}
- std::vector<float>& appendBuffer(){
-  if(head && (head>=data.size()/2 || data.size()==data.capacity())){
-   data.erase(data.begin(),data.begin()+head);head=0;
-  }
-  return data;
- }
- void pop(float* out,size_t n){
-  if(n>size())throw std::runtime_error("Audio queue underflow");
-  std::copy_n(data.data()+head,n,out);head+=n;
-  if(head==data.size())clear();
+ explicit Agc(float targetRms):targetRms_(targetRms){}
+ float apply(float sample){
+  const float square=sample*sample;
+  power_+=(square-power_)*(square>power_?.00104f:.000104f);
+  const float rms=std::sqrt(std::max(power_,1e-12f));
+  const float target=rms>.003f?std::clamp(targetRms_/rms,1.f,4.f):1.f;
+  gain_+=(target-gain_)*(target<gain_?.00208f:.000208f);
+  return std::clamp(sample*gain_,-.98f,.98f);
  }
 };
 struct EnvironmentControls {
@@ -87,7 +78,7 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
  if(!output)throw std::runtime_error(pa_strerror(err));
 #endif
  using Noise=std::unique_ptr<DenoiseState,decltype(&rnnoise_destroy)>;
- Noise a(pre?rnnoise_create(nullptr):nullptr,rnnoise_destroy),b(post?rnnoise_create(nullptr):nullptr,rnnoise_destroy);
+ Noise preNoise(pre?rnnoise_create(nullptr):nullptr,rnnoise_destroy),postNoise(post?rnnoise_create(nullptr):nullptr,rnnoise_destroy);
  beatrice::Stream engine(models,speaker);
  std::unique_ptr<voracle::audio::EnvironmentRenderer> effect;
  if(!env.path.empty()){
@@ -96,8 +87,9 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
  }
  std::array<float,480> x{},z{};std::array<float,160> frame{};
  AudioQueue pending(960),captured(640);AudioResampler down(1./3),up(2);
- auto noise=[](DenoiseState* state,std::array<float,480>& v,float strength){if(!state)return;auto original=v;for(auto& x:v)x*=32768.f;rnnoise_process_frame(state,v.data(),v.data());for(size_t i=0;i<v.size();i++)v[i]=original[i]*(1-strength)+v[i]/32768.f*strength;};
- float prev=0,hp=0,lp=0,power=0,gain=1,outPower=0,outGain=1;
+ auto noise=[](DenoiseState* state,std::array<float,480>& v,float strength){if(!state)return;auto original=v;for(float& s:v)s*=32768.f;rnnoise_process_frame(state,v.data(),v.data());for(size_t i=0;i<v.size();i++)v[i]=original[i]*(1-strength)+v[i]/32768.f*strength;};
+ float prev=0,hp=0,lp=0;
+ Agc inputAgc(.08f),outputAgc(.10f);
  std::array<float,5> previousEnvironment{};bool environmentConfigured=false;
  double compute=0,inEnergy=0,outEnergy=0;size_t frames=0;int quiet=0;bool asleep=false;
  while(!stop.load()){
@@ -106,16 +98,28 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
 #endif
 #ifdef _WIN32
   while(captureQueue.size()<480&&!stop){
-   qint64 got=0;while(got<raw.size()&&!stop){auto n=reader->read(raw.data()+got,raw.size()-got);if(n<0||input.error()!=QAudio::NoError)throw std::runtime_error("Audio capture failed");got+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);QThread::msleep(1);}}if(stop)break;
-   for(size_t i=0;i<mono.size();i++){mono[i]=0;for(int c=0;c<inf.channelCount();c++)mono[i]+=inf.normalizedSampleValue(raw.constData()+i*inf.bytesPerFrame()+c*inf.bytesPerSample());mono[i]/=inf.channelCount();}captureRate.push(mono.data(),mono.size(),captureQueue.appendBuffer());
-  }if(stop)break;captureQueue.pop(x.data(),480);
+   // Read one 10 ms device chunk, downmix to mono, resample to 48 kHz.
+   qint64 got=0;
+   while(got<raw.size()&&!stop){
+    auto n=reader->read(raw.data()+got,raw.size()-got);
+    if(n<0||input.error()!=QAudio::NoError)throw std::runtime_error("Audio capture failed");
+    got+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);QThread::msleep(1);}
+   }
+   if(stop)break;
+   for(size_t i=0;i<mono.size();i++){mono[i]=0;for(int c=0;c<inf.channelCount();c++)mono[i]+=inf.normalizedSampleValue(raw.constData()+i*inf.bytesPerFrame()+c*inf.bytesPerSample());mono[i]/=inf.channelCount();}
+   captureRate.push(mono.data(),mono.size(),captureQueue.appendBuffer());
+  }
+  if(stop)break;captureQueue.pop(x.data(),480);
 
 #else
   if(pa_simple_read(input.get(),x.data(),sizeof(x),&err)<0)throw std::runtime_error(pa_strerror(err));
 #endif
   auto t=std::chrono::steady_clock::now();
-  for(auto& v:x)v=std::clamp(v*inputGain,-1.f,1.f);noise(a.get(),x,preStrength);
-  for(auto& v:x){if(enhance){hp=.98958f*(hp+v-prev);prev=v;lp+=.23033f*(hp-lp);float a=hp+.35f*(hp-lp);power+=(a*a-power)*(a*a>power?.00104f:.000104f);float rms=std::sqrt(std::max(power,1e-12f));float target=rms>.003f?std::clamp(.08f/rms,1.f,4.f):1.f;gain+=(target-gain)*(target<gain?.00208f:.000208f);v=std::clamp(a*gain,-.98f,.98f);}inEnergy+=v*v;}
+  for(auto& v:x)v=std::clamp(v*inputGain,-1.f,1.f);noise(preNoise.get(),x,preStrength);
+  for(auto& v:x){
+   if(enhance){hp=.98958f*(hp+v-prev);prev=v;lp+=.23033f*(hp-lp);v=inputAgc.apply(hp+.35f*(hp-lp));}
+   inEnergy+=v*v;
+  }
   down.push(x.data(),x.size(),captured.appendBuffer());
   while(captured.size()>=160){
    captured.pop(frame.data(),160);
@@ -125,7 +129,7 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
    else{asleep=false;auto y=engine.push(frame.data(),shift);if(!y.empty())up.push(y.data(),y.size(),pending.appendBuffer());}
   }
   z.fill(0);if(pending.size()>=480){pending.pop(z.data(),480);}
-  noise(b.get(),z,postStrength);for(auto& v:z){outPower+=(v*v-outPower)*(v*v>outPower?.00104f:.000104f);float rms=std::sqrt(std::max(outPower,1e-12f));float target=rms>.003f?std::clamp(.10f/rms,1.f,4.f):1.f;outGain+=(target-outGain)*(target<outGain?.00208f:.000208f);v=std::clamp(v*outGain,-.98f,.98f);}
+  noise(postNoise.get(),z,postStrength);for(auto& v:z)v=outputAgc.apply(v);
   if(effect){
    const std::array<float,5> settings{float(env.volume.load()),float(env.gain.load()),float(env.intensity.load()),float(env.hp.load()),float(env.lp.load())};
    if(!environmentConfigured||settings!=previousEnvironment){effect->adjust(settings[0],settings[1],settings[2],settings[3],settings[4]);previousEnvironment=settings;environmentConfigured=true;}
