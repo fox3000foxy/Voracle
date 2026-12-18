@@ -18,7 +18,6 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     private val catalog = VoiceCatalog(context)
     private var native: NativeBeatrice
     private var currentVoiceId: String
-    private var speaker = 0
     private val nativePre = RnNoise(16000)
     private val nativePost = RnNoise(24000)
     private val nativeBlock = FloatArray(1280)
@@ -65,7 +64,6 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
     init {
         val selected = catalog.resolve(settings.getString("selectedVoiceId", null))
         currentVoiceId = selected.id
-        speaker = selected.speaker
         native = NativeBeatrice(modelDirectoryFor(selected), selected.speaker)
     }
 
@@ -81,7 +79,6 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
         val next = NativeBeatrice(modelDirectoryFor(voice), voice.speaker)
         native.close()
         native = next
-        speaker = voice.speaker
         currentVoiceId = voice.id
         nativeFill = 0
         nativePre.reset()
