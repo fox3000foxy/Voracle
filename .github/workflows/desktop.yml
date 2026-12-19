@@ -2,7 +2,7 @@ name: Desktop build
 on:
   push:
     paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
-    tags: ['v2.4.4-ci-*', 'v2.4.4']
+    tags: ['v2.4.5-ci-*', 'v2.4.5']
   pull_request:
     paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
   workflow_dispatch:
