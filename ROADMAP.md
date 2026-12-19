@@ -69,3 +69,11 @@ Scope: behavior-preserving maintenance only. No new audio features, model format
 - [ ] Document remaining platform-specific duplication, measured before/after metrics and migration decisions. Update version and publish only after validation. (Version bumped to 2.4.4/code 22 and CI tag filters + signed artifact names aligned; publishing/tagging left to the release step.)
 
 Speaker Gate, Speaker Isolation and AEC remain experimental and out of scope for 2.4.4.
+
+## Breath gate continuous vowel protection (2.4.6 candidate, unreleased)
+
+- [x] Reproduce the baseline defect: synthetic formant vowels (not real recordings) at 80–300 Hz are attenuated the full −16 dB floor over 30 s because Silero probability decays to ~0 on sustained vowels. No real sustained-vowel recording was available locally (only ~10 s speech clips, used as a loud-window sanity check with unchanged behavior).
+- [x] Add lightweight voicing protection in the shared C++ engine (`engine/silero-vad`): normalized autocorrelation + harmonic richness/inter-harmonic energy + energy floor, strong-candidate and speech-context/episode paths, mains-lock rejection for rock-stable 50/60/100/120 Hz pitch, 150 ms voiced hangover. 70 ms latency, bit-exact bypass, no allocations/locks, no new model/dependencies; desktop and Android JNI share the path.
+- [x] Fix `feedVad` timing/chunk assumptions: feed the 16 kHz side chain before the audio block, feed the VAD in 160-sample slices so no Silero chunk is dropped on large blocks, and run voicing analysis once per 10 ms of vad16 timeline regardless of caller slicing.
+- [x] Quantify before/after worst 100 ms window gain (vowels 0.00 dB worst/mean after, breath/tones/fan/mains/breath-after-speech at the −16 dB floor, −60 dBFS vowel below the energy floor) and add regression tests to `desktop/breath-gate-test`; desktop CI now runs it on Linux and Windows. Desktop CMake build, full desktop smoke run, Android JNI compiled for arm64-v8a/x86_64 (+4,792 bytes), and the Kotlin BreathGateTest pass locally; full APK build still needs a Gradle ≥ 9.6 host with staged model weights. See `docs/breath-gate-live-settings.md`.
+- [ ] Bump version to 2.4.6, tag and publish — pending review (deliberately not done with this change).

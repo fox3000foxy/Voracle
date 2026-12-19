@@ -57,6 +57,85 @@ had no verified real-breath ground truth (synthetic shapes + unverified
 auto-labels), and neither does this gate's validation. Do not claim verified
 real-breath suppression.
 
+### Continuous vowel protection (2.4.6 candidate, unreleased)
+
+Baseline defect, reproduced on synthetic formant vowels (source-filter
+harmonic stacks with jitter/shimmer/vibrato at 48 kHz, decimated to the
+16 kHz side chain exactly like the callers; **synthetic, not real
+recordings**): Silero probability decays to ~0.00 on sustained steady
+vowels, so the gate attenuated every long vowel to the full floor —
+worst and mean 100 ms window gain **−16.00 dB** (the −16 dB floor) for
+/a/ at 80/120/220/300 Hz over 30 s, /i/, /u/, /o/, humming, −8 dBFS and
+−40 dBFS levels, and every caller block size tried. No real sustained
+vowel recording was available locally to check (the local `Record*.wav`
+clips are ~10 s speech, used below only as a loud-window sanity check),
+so do not claim the defect was reproduced on real sustained vowels.
+
+Fix (shared `engine/silero-vad/breath_gate.*`, same code on desktop and
+Android via JNI; no new model or dependency, fixed-size state only, no
+allocation/lock in the callback, 70 ms ring and bit-exact bypass
+unchanged): a voicing analysis of the 16 kHz side signal every 10 ms over
+a trailing 50 ms window — normalized autocorrelation peak over
+55–450 Hz, upper-harmonic energy fraction and strong-harmonic count
+(Goertzel, ≤4 kHz), harmonic/inter-harmonic separation, and window RMS.
+A candidate needs autocorrelation ≥ 0.60, upper harmonics ≥ 6% of
+harmonic energy, ≥ 3 harmonics ≥ 2% of peak harmonic power,
+harmonic/inter-harmonic ≥ 20 (f0 ≥ 100 Hz), and RMS ≥ −55 dBFS. Strong
+candidates (autocorrelation ≥ 0.75) protect unconditionally; moderate
+candidates protect only with speech context (Silero > 0.60 within 3 s) or
+inside an established strong-voicing episode, and a 150 ms voiced
+hangover bridges deep-vibrato dips. Safeguards: breath/fan noise fails
+the autocorrelation peak; pure tones fail harmonic richness; a pitch
+within 2% of 50/60/100/120 Hz whose folded pitch range over ~1 s is
+< 0.4% with no Silero speech in the last 1 s is treated as mains-locked
+and rejected (grid hum is far steadier than a jittery voice; a perfectly
+steady synth hum at exactly 100 Hz is rejected by design — that case is
+indistinguishable from mains hum).
+
+Two `feedVad` timing/chunk defects were fixed with it, both relevant to
+the shared path: the side chain is now fed *before* the audio block is
+processed (previously one caller block of the 70 ms ring was spent before
+decisions became visible, which could starve the 30 ms lookahead at
+chunk boundaries with 20 ms Android blocks), and `feedVad` now feeds the
+VAD in 160-sample slices so every completed 512-sample Silero chunk is
+recorded for its own frames (previously a call carrying more than 512
+vad16 samples reported only the last chunk and dropped the earlier
+probabilities; the current 10 ms desktop / 20 ms Android blocks never
+triggered this, but the API contract did not guarantee it). Voicing
+analyses run once per 10 ms of vad16 timeline regardless of caller
+slicing.
+
+Measured after the fix (same synthetic harness, delay-aligned 100 ms
+windows, steady region excluding the first 0.5 s; −16 dB floor):
+
+| Signal | Baseline worst/mean | With protection worst/mean |
+|---|---|---|
+| /a/ 80/120/220/300 Hz, 30 s | −16.00 / −16.00 dB | 0.00 / 0.00 dB |
+| /i/ 220, /u/ 110, /o/ 140, hum 110 | −16.00 / −16.00 dB | 0.00 / 0.00 dB |
+| /a/ 120 at −8/−40/−50 dBFS, 80-cent vibrato, no vibrato | −16.00 / −16.00 dB | 0.00 / 0.00 dB |
+| pure sine 220/440, mains 50 square, fan, breath −20/−40 dB | −16.00 / −16.00 dB | −16.00 / −16.00 dB (closes) |
+| mains 100/120 harmonic stacks | −16.00 / −16.00 dB | floor after ~1 s stability evidence (steady [2,5.8) s mean −16.00 dB) |
+| vowel 2 s → breath | −16.00 / −16.00 dB | vowel 0.00 dB; breath part −16.00 dB |
+| /a/ 120 at −60 dBFS | −16.00 / −16.00 dB | −16.00 / −16.00 dB (below the −55 dBFS energy floor; documented limit) |
+
+Block-size invariance verified at 48/480/1440/14400/15360 audio samples
+per call (worst window 0.00 dB for the vowel in all cases; the 15360 case
+also exercises several Silero chunks per `feedVad` call). Real-recording
+sanity check on local `Record-1/16/17` speech clips (~10 s each, raw mic
+(not post-Beatrice) audio): loud-window (RMS > −38 dBFS) mean/worst gain
+identical baseline vs. fixed (worst loud window in Record-17 is a
+fricative-like burst closed by both). Cost on this loaded host
+(load ≈ 10 on 4 cores, bench numbers vary between runs): full-gate RTF
+≈ 0.05–0.13 vs. Silero-only ≈ 0.016–0.04 in the same runs (baseline gate
+≈ Silero-only, 0.021–0.028); the voicing analysis adds roughly
+0.03–0.05 RTF unloaded. Android arm64 `libvoracle_silero.so` grows by
+4,792 bytes (1,294,000 → 1,298,792). Limitations: synthetic vowels are
+fed directly, not through Beatrice, whose converted timbre may differ;
+very fundamental-dominant vowels (/i/-like) lean on the context/episode
+path; a fan recording with strong tonal components plus rich harmonics
+was not available to test (the synthetic periodic-noise fan tested
+closes).
+
 ### Silero inference without ONNX Runtime
 
 The pinned model is Silero VAD v5.1.2 ONNX, SHA-256
@@ -148,6 +227,11 @@ SharedPreferences mechanisms.
   (max diff < 5e-7), bypass bit-exactness, speech preservation (0.00 dB),
   noise-tail attenuation (-15.96 dB at the -16 dB floor), onset protection
   (0.00 dB), click-free enable/disable/attenuation transitions, CPU bench.
+  The 2.4.6 candidate adds sustained-vowel cases (30 s /a/, low/high
+  pitch, /i/, /u/, hum, −40 dBFS, 80-cent vibrato, no-vibrato 120 Hz),
+  periodic-noise closure (pure tones, mains 100/120 stacks, fan, breath,
+  silence), speech-to-breath transition, and block sizes
+  48–15360 samples. Desktop CI now runs this test on Linux and Windows.
 - `live-settings-test`: ramp convergence/no-overshoot and a concurrent
   hot-update hammer; also run clean under ThreadSanitizer.
 - Actual-chain harness (RNNoise 70% -> AGC -> gate) on pilot Beatrice outputs:

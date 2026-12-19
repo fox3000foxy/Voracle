@@ -13,6 +13,11 @@
 
 class SileroVad {
 public:
+    // Samples per inference chunk @16 kHz (32 ms). push16k reports only the
+    // last chunk completed in a call, so streaming callers that need every
+    // chunk probability should feed slices well under this size (the breath
+    // gate feeds 160-sample slices).
+    static constexpr int kChunkSamples = 512;
     SileroVad();
     void reset();
     // Feeds 16 kHz mono samples. Returns true (and sets probOut and

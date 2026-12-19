@@ -10,11 +10,29 @@
 // (enabled=false and the ~20 ms bypass ramp has settled) process() is a
 // bit-exact pass-through with no delay and no VAD work.
 //
+// Continuous-vowel protection (2.4.6 candidate): Silero's LSTM probability
+// decays toward zero on sustained steady vowels/humming even though the
+// sound is speech, so the gate used to attenuate the tail of every long
+// vowel to the floor. A lightweight voicing analysis of the same 16 kHz
+// side signal (normalized autocorrelation over a 50 ms window, harmonic
+// richness, inter-harmonic energy, window energy) can therefore hold the
+// gate open across a sustained vowel. Safeguards keep periodic non-speech
+// from holding it open: breath/fan noise has no autocorrelation peak,
+// pure tones have no upper harmonics, and a rock-stable pitch locked to a
+// mains frequency (50/60/100/120 Hz) without recent Silero speech context
+// is rejected. Moderate voicing only protects with speech context (recent
+// Silero speech) or inside an already-established strong-voicing episode.
+// See docs/breath-gate-live-settings.md for thresholds and measurements.
+//
 // The caller feeds the same signal downsampled to 16 kHz (vad16) alongside
-// the gated audio. Resampler group delay in that side chain shifts the VAD
-// timeline by a few samples, well inside the lookahead margin; the caller
-// must reset its downsampler when `enabled` rises (the gate resets its VAD
-// state at the same edge) so both timelines restart together.
+// the gated audio; process() consumes vad16 (in slices of at most 160
+// samples, so no Silero chunk probability is ever skipped) *before*
+// processing the current audio block, which keeps the full 70 ms ring as
+// decision lookahead regardless of block size. Resampler group delay in
+// that side chain shifts the VAD timeline by a few samples, well inside
+// the lookahead margin; the caller must reset its downsampler when
+// `enabled` rises (the gate resets its VAD/voicing state at the same edge)
+// so both timelines restart together.
 //
 // Single-threaded stream object: no allocations after construction, no
 // locking. Hot `enabled`/`attenuationDb` changes are plain parameters read
@@ -29,7 +47,8 @@
 class BreathGate {
 public:
     explicit BreathGate(int sampleRate);
-    // Full reset (stream start, sample-rate change): VAD, mask, gain, ring.
+    // Full reset (stream start, sample-rate change): VAD, voicing, mask,
+    // gain, ring.
     void reset();
     // True while the gate still needs the 16 kHz side signal: enabled, or
     // still ramping out of bypass-crossfade after a disable edge.
@@ -42,9 +61,20 @@ public:
 
 private:
     void resetVadAndMask();
+    void resetVoicing();
     void feedVad(const float* samples, size_t n);
     float probAt(int64_t frame) const;
+    bool voicedAt(int64_t frame) const;
+    void analyzeVoicing(int64_t frame);
+    float goertzelPower(const float* x, float freqHz) const;
     void updateMask(int64_t frame);
+
+    static constexpr int kVoiceWindow = 800;        // 50 ms @16 kHz
+    static constexpr int kVoiceHistCapacity = 1024;
+    static constexpr int kVoiceLagMin = 36;          // 444 Hz @16 kHz
+    static constexpr int kVoiceLagMax = 290;         // 55 Hz @16 kHz
+    static constexpr int kVoiceMaxHarmonics = 32;
+    static constexpr int kPitchRingSize = 128;       // ~1.28 s of analyses
 
     int rate_;
     int delaySamples_ = 0;
@@ -69,4 +99,21 @@ private:
     float attackCoef_ = 0.f;    // per-sample one-pole coefficients
     float releaseCoef_ = 0.f;
     float mixCoef_ = 0.f;
+
+    // Continuous-vowel protection state (fixed-size, no allocation).
+    struct VoiceSlot { int64_t frame = -1; bool voiced = false; };
+    VoiceSlot voiced_[128];
+    float voiceHist_[kVoiceHistCapacity] = {};
+    int64_t voiceFed_ = 0;      // vad16 samples fed since the last reset
+    int64_t voiceSinceAnalyze_ = 0;  // vad16 samples since last voicing analysis
+    float voiceWin_[kVoiceWindow] = {};   // Hann window for Goertzel sums
+    float voiceBuf_[kVoiceWindow] = {};   // contiguous analysis window
+    float pitchRing_[kPitchRingSize] = {};
+    int pitchRingPos_ = 0;
+    int pitchRingCount_ = 0;
+    int64_t lastSpeechPos16_ = -1;  // end position of last Silero chunk > on-threshold
+    bool voiceEpisode_ = false;     // inside a strong-voicing episode
+    int voiceGap_ = 0;              // analyses since the episode last saw a candidate
+    int voiceRun_ = 0;              // consecutive voiced analyses (debounce)
+    int voiceHoldLeft_ = 0;         // voiced hangover in 10 ms frames
 };

@@ -253,6 +253,269 @@ static void testTransitionsSmooth() {
     CHECK(exact, "settled bypass after disable must be bit-exact");
 }
 
+// ---- Continuous-vowel protection (2.4.6 candidate) -----------------------
+// Synthetic formant vowels only (source-filter harmonic stacks with jitter,
+// shimmer and optional vibrato); these are NOT real recordings. The gate
+// must hold sustained vowels/humming open even though Silero decays to ~0
+// on them, while still closing on breath, pure tones, mains hum and
+// periodic fan noise.
+
+static std::vector<float> vowel48(double secs, double f0base, const double* formants,
+                                  int nFormants, double rmsDb = -20.0,
+                                  double vibratoCents = 35.0, double jitter = 0.006,
+                                  double shimmer = 0.04, int seed = 7) {
+    const int sr = 48000;
+    const size_t n = static_cast<size_t>(secs * sr);
+    std::vector<float> v(n);
+    uint32_t st = static_cast<uint32_t>(seed * 7919 + 13);
+    auto rnd = [&]() {
+        st = st * 1664525u + 1013904223u;
+        return (double((st >> 8) & 0xffffff) / 8388608.0) - 1.0;
+    };
+    double phases[200];
+    for (double& p : phases) p = (rnd() * 0.5 + 0.5) * 2 * M_PI;
+    double phase = 0.0, periodJitter = 1.0, ampShimmer = 1.0, curF0 = f0base;
+    int sincePeriod = 0;
+    double acc = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        const double t = double(i) / sr;
+        if (sincePeriod <= 0) {
+            periodJitter = 1.0 + jitter * rnd();
+            ampShimmer = 1.0 + shimmer * rnd();
+            sincePeriod = int(sr / curF0);
+        }
+        --sincePeriod;
+        const double vib = std::pow(2.0, (vibratoCents / 1200.0) *
+                                             std::sin(2 * M_PI * 5.5 * t));
+        curF0 = f0base * vib * periodJitter;
+        const double envSlow = 0.92 + 0.08 * std::sin(2 * M_PI * 0.13 * t + 1.0);
+        double attack = std::min(1.0, t / 0.05);
+        attack = 0.5 - 0.5 * std::cos(M_PI * attack);
+        const double remain = secs - t;
+        const double release = remain < 0.05
+            ? 0.5 - 0.5 * std::cos(M_PI * std::max(0.0, remain / 0.05)) : 1.0;
+        phase += 2 * M_PI * curF0 / sr;
+        double s = 0.0;
+        const int kmax = int(std::min<double>(200, 9000.0 / curF0));
+        for (int k = 1; k <= kmax; ++k) {
+            const double f = k * curF0;
+            double env = 0.02;
+            for (int j = 0; j < nFormants; ++j) {
+                const double bw = j == 0 ? 0.55 : (j == 1 ? 0.7 : 0.9);
+                const double d = std::log(f / formants[j]);
+                env += std::exp(-(d * d) / (2 * bw * bw * 0.25));
+            }
+            s += env / std::pow(double(k), 1.1) * std::sin(k * phase + phases[k - 1]);
+        }
+        v[i] = static_cast<float>(s * attack * release * envSlow * ampShimmer);
+        acc += double(v[i]) * v[i];
+    }
+    const double scale = std::pow(10.0, rmsDb / 20.0) /
+                         (std::sqrt(acc / double(n)) + 1e-12);
+    for (auto& x : v) x = static_cast<float>(x * scale);
+    return v;
+}
+
+static std::vector<float> fan48(double secs, double rmsDb = -20.0) {
+    const int sr = 48000;
+    const size_t n = static_cast<size_t>(secs * sr);
+    std::vector<float> v(n);
+    uint32_t st = 4242;
+    double lp = 0.0, acc = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        const double t = double(i) / sr;
+        st = st * 1664525u + 1013904223u;
+        const double w = (double((st >> 8) & 0xffffff) / 8388608.0) - 1.0;
+        lp += 0.12 * (w - lp);
+        const double mod = 0.55 + 0.45 * std::sin(2 * M_PI * 93.0 * t);
+        const double s = lp * mod + 0.35 * std::sin(2 * M_PI * 93.0 * t) +
+                         0.15 * std::sin(2 * M_PI * 186.0 * t);
+        v[i] = static_cast<float>(s);
+        acc += s * s;
+    }
+    const double scale = std::pow(10.0, rmsDb / 20.0) /
+                         (std::sqrt(acc / double(n)) + 1e-12);
+    for (auto& x : v) x = static_cast<float>(x * scale);
+    return v;
+}
+
+static std::vector<float> mainsStack48(double secs, double freq, double rmsDb = -20.0) {
+    const int sr = 48000;
+    const size_t n = static_cast<size_t>(secs * sr);
+    std::vector<float> v(n);
+    double acc = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        const double t = double(i) / sr;
+        double s = 0.0;
+        for (int k = 1; k < 15; ++k) s += std::sin(2 * M_PI * freq * k * t) / k;
+        v[i] = static_cast<float>(s);
+        acc += s * s;
+    }
+    const double scale = std::pow(10.0, rmsDb / 20.0) /
+                         (std::sqrt(acc / double(n)) + 1e-12);
+    for (auto& x : v) x = static_cast<float>(x * scale);
+    return v;
+}
+
+// Gate at 48 kHz with a caller-chosen block size (multiple of 3 so the
+// aligned 16 kHz decimation stays exact). vad16 is consumed in slices
+// inside the gate regardless of block size.
+static std::vector<float> runGate48Block(const std::vector<float>& in48, size_t block) {
+    BreathGate gate(48000);
+    std::vector<float> out = in48;
+    std::vector<float> vad16;
+    vad16.reserve(in48.size() / 3);
+    for (size_t i = 0; i + 2 < in48.size(); i += 3)
+        vad16.push_back((in48[i] + in48[i + 1] + in48[i + 2]) / 3.f);
+    size_t vpos = 0;
+    for (size_t base = 0; base < out.size(); base += block) {
+        const size_t n = std::min(block, out.size() - base);
+        const size_t nv = std::min(block / 3, vad16.size() - vpos);
+        gate.process(out.data() + base, n, vad16.data() + vpos, nv, true, 16.f);
+        vpos += nv;
+    }
+    return out;
+}
+
+// Per-100 ms delay-aligned window gains (dB) over [beginSec, endSec) of the
+// input timeline. Returns {worst, mean}.
+static void windowGains(const std::vector<float>& out, const std::vector<float>& in48,
+                        double beginSec, double endSec, double& worstDb, double& meanDb) {
+    const int D = 3360, W = 4800;
+    worstDb = 1e9;
+    meanDb = 0.0;
+    int count = 0;
+    for (size_t st = static_cast<size_t>(beginSec * 48000);
+         st + W <= static_cast<size_t>(endSec * 48000) && st + W <= in48.size();
+         st += W) {
+        double ao = 0.0, ai = 0.0;
+        for (int i = 0; i < W; ++i) {
+            ao += double(out[st + D + i]) * out[st + D + i];
+            ai += double(in48[st + i]) * in48[st + i];
+        }
+        if (ai < 1e-12) continue;
+        const double db = 10 * std::log10((ao + 1e-12) / (ai + 1e-12));
+        worstDb = std::min(worstDb, db);
+        meanDb += db;
+        ++count;
+    }
+    if (count) meanDb /= count;
+}
+
+static void checkVowel(const char* name, const std::vector<float>& in, double secs) {
+    const auto gated = runGate48Block(in, 480);
+    double worst = 0, mean = 0;
+    windowGains(gated, in, 0.5, secs - 0.2, worst, mean);
+    std::printf("vowel %-24s worst100ms %6.2f dB mean %6.2f dB\n", name, worst, mean);
+    CHECK(worst > -3.0, "%s: sustained vowel attenuated, worst window %.2f dB", name, worst);
+    CHECK(mean > -1.0, "%s: sustained vowel attenuated, mean %.2f dB", name, mean);
+}
+
+static void checkCloses(const char* name, const std::vector<float>& in,
+                        double beginSec, double endSec) {
+    const auto gated = runGate48Block(in, 480);
+    double worst = 0, mean = 0;
+    windowGains(gated, in, beginSec, endSec, worst, mean);
+    std::printf("closes %-23s mean %6.2f dB (worst %6.2f dB) in [%.1f,%.1f)s\n",
+                name, mean, worst, beginSec, endSec);
+    CHECK(mean < -12.0, "%s: periodic/breath noise held open, mean %.2f dB", name, mean);
+}
+
+static void testSustainedVowelsProtected() {
+    static const double kA[] = {730, 1090, 2440};
+    static const double kI[] = {270, 2290, 3010};
+    static const double kU[] = {300, 870, 2240};
+    static const double kHum[] = {250, 600, 900};
+    checkVowel("/a/ f0=120 30s", vowel48(30, 120, kA, 3), 30);
+    checkVowel("/a/ f0=80 10s", vowel48(10, 80, kA, 3), 10);
+    checkVowel("/a/ f0=220 10s", vowel48(10, 220, kA, 3), 10);
+    checkVowel("/a/ f0=300 5s", vowel48(5, 300, kA, 3), 5);
+    checkVowel("/i/ f0=220 5s", vowel48(5, 220, kI, 3), 5);
+    checkVowel("/u/ f0=110 5s", vowel48(5, 110, kU, 3), 5);
+    checkVowel("hum f0=110 5s", vowel48(5, 110, kHum, 3, -20, 20), 5);
+    checkVowel("/a/ f0=120 -40dB 5s", vowel48(5, 120, kA, 3, -40), 5);
+    checkVowel("/a/ f0=120 vib80c 5s", vowel48(5, 120, kA, 3, -20, 80), 5);
+    // No vibrato at exactly 120 Hz (a mains frequency): natural jitter must
+    // keep it out of the mains-lock rejection.
+    checkVowel("/a/ f0=120 noVib 5s", vowel48(5, 120, kA, 3, -20, 0.0), 5);
+    checkVowel("/a/ f0=100 vib35c 5s", vowel48(5, 100, kA, 3), 5);
+}
+
+static void testPeriodicNoiseStillCloses() {
+    for (double freq : {220.0, 440.0}) {
+        std::vector<float> v(48000 * 5);
+        for (size_t i = 0; i < v.size(); ++i)
+            v[i] = static_cast<float>(0.1 * std::sin(2 * M_PI * freq * double(i) / 48000.0));
+        char name[32];
+        std::snprintf(name, sizeof name, "pure sine %.0f", freq);
+        const std::vector<float> sig = v;
+        // checkCloses copies the name pointer only for the call duration.
+        checkCloses(name, sig, 1.0, 4.8);
+    }
+    // Mains-locked stacks: rejection engages once ~1 s of rock-stable pitch
+    // is measured, so judge the steady region after that.
+    checkCloses("mains 100 stack", mainsStack48(6, 100), 2.0, 5.8);
+    checkCloses("mains 120 stack", mainsStack48(6, 120), 2.0, 5.8);
+    checkCloses("fan periodic noise", fan48(5), 1.0, 4.8);
+    {
+        std::vector<float> v(48000 * 5, 0.f);
+        fillNoise(v, 0, v.size(), 0.1f);  // -20 dBFS RMS breath-like noise
+        checkCloses("breath noise", v, 1.0, 4.8);
+    }
+    {
+        const auto gated = runGate48Block(std::vector<float>(48000 * 2, 0.f), 480);
+        float peak = 0.f;
+        for (float x : gated) peak = std::max(peak, std::abs(x));
+        CHECK(peak < 1e-4f, "silence must stay silent, peak %.3g", peak);
+    }
+}
+
+static void testSpeechToBreathCloses() {
+    static const double kA[] = {730, 1090, 2440};
+    std::vector<float> in = vowel48(2, 120, kA, 3);
+    std::vector<float> breath(48000 * 4, 0.f);
+    fillNoise(breath, 0, breath.size(), 0.0316f);  // -30 dBFS RMS
+    in.insert(in.end(), breath.begin(), breath.end());
+    const auto gated = runGate48Block(in, 480);
+    double worst = 0, mean = 0;
+    windowGains(gated, in, 0.5, 1.9, worst, mean);
+    std::printf("speech->breath vowel part worst %6.2f dB mean %6.2f dB\n", worst, mean);
+    CHECK(worst > -3.0, "vowel before breath must be protected, worst %.2f dB", worst);
+    // 1 s grace after the transition covers the 50 ms analysis window tail,
+    // the 150 ms voiced hangover and the gain release; then it must close.
+    windowGains(gated, in, 3.0, 5.8, worst, mean);
+    std::printf("speech->breath breath part mean %6.2f dB\n", mean);
+    CHECK(mean < -12.0, "breath after vowel must close, mean %.2f dB", mean);
+}
+
+static void testChunkBoundaries() {
+    static const double kA[] = {730, 1090, 2440};
+    const auto vowel = vowel48(6, 120, kA, 3);
+    for (size_t block : {size_t(48), size_t(480), size_t(1440), size_t(15360)}) {
+        const auto gated = runGate48Block(vowel, block);
+        double worst = 0, mean = 0;
+        windowGains(gated, vowel, 0.5, 5.8, worst, mean);
+        std::printf("chunk block=%-6zu vowel worst100ms %6.2f dB mean %6.2f dB\n",
+                    block, worst, mean);
+        CHECK(worst > -3.0, "block %zu: vowel attenuated, worst %.2f dB", block, worst);
+    }
+    // Large blocks deliver >512 vad16 samples per call (several Silero
+    // chunks per feedVad): speech must survive and the noise tail must
+    // still reach the floor, i.e. no chunk probability may be dropped.
+    std::vector<float> in(48000 * 3, 0.f);
+    const auto sp = speech48(48000);
+    std::copy(sp.begin(), sp.end(), in.begin());
+    fillNoise(in, 48000, 48000 * 3, 0.0056f);
+    const auto gated = runGate48Block(in, 15360);
+    double worst = 0, mean = 0;
+    windowGains(gated, in, 0.2, 0.9, worst, mean);
+    std::printf("chunk block=15360 speech mean %6.2f dB\n", mean);
+    CHECK(mean > -1.0, "large-block speech must be preserved, mean %.2f dB", mean);
+    windowGains(gated, in, 1.5, 2.9, worst, mean);
+    std::printf("chunk block=15360 noise-tail mean %6.2f dB\n", mean);
+    CHECK(mean < -10.0, "large-block noise tail must close, mean %.2f dB", mean);
+}
+
 static void bench() {
     const auto sig = sigSine(16000 * 10, 220.0, 0.3);
     SileroVad vad;
@@ -285,6 +548,10 @@ int main() {
     testBypassParity();
     testGateAttenuatesSilenceKeepsSpeech();
     testTransitionsSmooth();
+    testSustainedVowelsProtected();
+    testPeriodicNoiseStillCloses();
+    testSpeechToBreathCloses();
+    testChunkBoundaries();
     bench();
     if (failures) {
         std::printf("%d FAILURE(S)\n", failures);
