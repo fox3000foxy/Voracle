@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">Paket değiştirilemiyor: %1$s</string>
     <string name="err_cannot_install_pack">Paket yüklenemiyor: %1$s</string>
     <string name="err_missing_model">Eksik model: %1$s</string>
+    <string name="section_breath_gate">NEFES AZALTMA</string>
+    <string name="breath_gate">Nefes azaltma</string>
+    <string name="breath_attenuation">Nefes zayıflatma</string>
 </resources>

@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">Tidak dapat mengganti paket: %1$s</string>
     <string name="err_cannot_install_pack">Tidak dapat memasang paket: %1$s</string>
     <string name="err_missing_model">Model tidak ada: %1$s</string>
+    <string name="section_breath_gate">PENGURANGAN NAPAS</string>
+    <string name="breath_gate">Pengurangan napas</string>
+    <string name="breath_attenuation">Atenuasi napas</string>
 </resources>

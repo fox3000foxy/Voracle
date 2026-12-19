@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>Rain · Puddles</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>Show</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>Quit</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>Audio device disconnected. Waiting for it to return...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>Audio interrupted. Retrying in %1 s...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>Audio device reconnected.</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>Audio recovery failed. Press Start conversion to try again.</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>Microphone unavailable</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>Output unavailable</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>Output AGC</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>BREATH GATE</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>Breath gate</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>Breath attenuation</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>Applies in real time.</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

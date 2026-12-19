@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>雨 · 水洼</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>显示</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>退出</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>音频设备已断开。正在等待其恢复...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>音频中断。将在 %1 秒后重试...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>音频设备已重新连接。</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>音频恢复失败。请再次按“启动转换”。</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>麦克风不可用</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>输出不可用</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>输出自动增益</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>呼吸抑制</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>呼吸抑制</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>呼吸衰减</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>实时生效。</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

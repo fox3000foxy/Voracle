@@ -27,6 +27,13 @@ add_subdirectory("${AUDIO_POST_ROOT}" "${CMAKE_BINARY_DIR}/audio_post_processing
 add_library(voracle_environment SHARED "${AUDIO_POST_ROOT}/environment_jni.cpp")
 target_link_libraries(voracle_environment PRIVATE voracle_environment_renderer)
 
+# Silero VAD breath gate (shared engine; see engine/silero-vad). No ONNX Runtime.
+get_filename_component(SILERO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../engine/silero-vad" ABSOLUTE)
+add_library(voracle_silero SHARED silero_jni.cpp "${SILERO_ROOT}/silero_vad.cpp" "${SILERO_ROOT}/silero_weights.cpp" "${SILERO_ROOT}/breath_gate.cpp")
+target_include_directories(voracle_silero PRIVATE "${SILERO_ROOT}")
+target_compile_features(voracle_silero PRIVATE cxx_std_17)
+target_compile_options(voracle_silero PRIVATE -O3)
+
 # Shared desktop/mobile Beatrice engine.
 get_filename_component(BEATRICE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../engine/beatrice" ABSOLUTE)
 if(NOT EXISTS "${POCKETFFT_ROOT}/pocketfft_hdronly.h")

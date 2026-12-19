@@ -17,6 +17,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import com.fox3000foxy.voracle.audio.BreathGate
+import com.fox3000foxy.voracle.audio.GainSmoother
 import com.fox3000foxy.voracle.engine.BeatriceAdapter
 import java.io.IOException
 import kotlin.math.abs
@@ -123,6 +125,7 @@ class ConversionService : Service() {
         var engine: BeatriceAdapter? = null
         var routeProbe: RouteProbeOutput? = null
         var environment: EnvironmentalEffects? = null
+        var breathGate: BreathGate? = null
         var outputRate = 48000
         var resultStatus = getString(R.string.status_stopped)
         val wakeLock = getSystemService(PowerManager::class.java)
@@ -135,6 +138,9 @@ class ConversionService : Service() {
             if (BuildConfig.DEBUG) routeProbe = RouteProbeOutput.open(filesDir, outputRate)
             val acquired = EnginePreload.acquire(this, outputRate).also { engine = it }
             environment = openEnvironment(settings, outputRate)
+            breathGate = BreathGate(outputRate)
+            val inputGainSmoother = GainSmoother()
+            val outputGainSmoother = GainSmoother()
             if (!running) return
 
             val micBuffer = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -195,6 +201,7 @@ class ConversionService : Service() {
                         outputRate = requestedRate
                         environment?.close(); environment = null
                         environment = openEnvironment(settings, requestedRate)
+                        breathGate?.close(); breathGate = BreathGate(requestedRate)
                         volume = -1; firstOutput = true
                         routeProbe?.close(); routeProbe = null
                         Log.i("Voracle", "Live output rate changed to $outputRate Hz")
@@ -217,8 +224,9 @@ class ConversionService : Service() {
                     if (virtual) inputPeak = max(inputPeak, abs(block[i]))
                 }
                 // Software input gain applies to both local and virtual capture.
+                // Smoothed so slider drags cannot click (steady state unchanged).
                 val inputGain = settings.getInt("inputGain", 100) / 100f
-                if (inputGain != 1f) for (i in 0 until BLOCK) block[i] = (block[i] * inputGain).coerceIn(-1f, 1f)
+                inputGainSmoother.applyTo(block, inputGain, 0.35f)
                 var inPeak = 0f
                 for (sample in block) inPeak = max(inPeak, abs(sample))
                 ConversionState.inputLevel = ConversionState.inputLevel * 0.65f + inPeak * 0.35f
@@ -249,10 +257,17 @@ class ConversionService : Service() {
                     }
                     inferenceNanos = 0
                 }
+                // Optional breath gate runs post-Beatrice, before the environment
+                // renderer (same placement as desktop); bypass is bit-exact when off.
+                breathGate?.process(
+                    output,
+                    settings.getBoolean("breathGate", false),
+                    settings.getInt("breathAttenuation", 16).toFloat(),
+                )
                 // Environmental treatment runs after Beatrice, before every output route; no decode or I/O here.
                 if (environment != null && output.isNotEmpty()) environment!!.process(output, settings)
                 val outputGain = settings.getInt("volume", 80) / 100f
-                if (outputGain != 1f) for (i in output.indices) output[i] = (output[i] * outputGain).coerceIn(-1f, 1f)
+                outputGainSmoother.applyTo(output, outputGain, 0.35f)
                 var outPeak = 0f
                 for (sample in output) outPeak = max(outPeak, abs(sample))
                 ConversionState.outputLevel = ConversionState.outputLevel * 0.65f + outPeak * 0.35f
@@ -289,6 +304,7 @@ class ConversionService : Service() {
                 }
                 quietClose("Environment cleanup") { env.close() }
             }
+            quietClose("Breath gate cleanup") { breathGate?.close() }
             quietClose("Microphone cleanup") { mic?.release() }
             quietClose("Playback cleanup") { speaker?.release() }
             quietClose("Engine cleanup") { engine?.close() }

@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">Pack kann nicht ersetzt werden: %1$s</string>
     <string name="err_cannot_install_pack">Pack kann nicht installiert werden: %1$s</string>
     <string name="err_missing_model">Modell fehlt: %1$s</string>
+    <string name="section_breath_gate">ATEMREDUKTION</string>
+    <string name="breath_gate">Atemreduktion</string>
+    <string name="breath_attenuation">Atemdämpfung</string>
 </resources>

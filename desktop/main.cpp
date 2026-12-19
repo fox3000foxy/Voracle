@@ -2,7 +2,9 @@
 #include <QPainter>
 #include <QProcess>
 #include <QTranslator>
+#include "audio-recovery.hpp"
 #include "locale.hpp"
+#include "tray.hpp"
 #include "voice-packs.hpp"
 #ifdef VORACLE_AUDIO
 #include "live.hpp"
@@ -12,10 +14,94 @@
 #endif
 class AudioWorker : public QThread {
  Q_OBJECT
- public: QString models,source,sink; int speaker=0,shift=0,buffer=350; bool pre=false,post=true,enhance=true; float preStrength=1,postStrength=.7,inputGain=1,outputGain=.8; std::atomic<bool> stopping{false}; EnvironmentControls environment; QString environmentId;
- void stop(){stopping=true;}
+ public: QString models,source,sink; int speaker=0,basePitch=0,buffer=350; LiveSettings live; std::atomic<bool> stopping{false}; EnvironmentControls environment; QString environmentId;
+ // Explicit stop (button, device switch, quit): cancels any pending
+ // recovery wait and the capture loop's intent, then wakes the wait.
+ void stop(){{QMutexLocker locker(&waitMutex_);stopping.store(true);}waitCondition_.wakeAll();}
+ // Hotplug hint from the UI thread: the selected device may be back.
+ // Generation-counted so a hint arriving while streaming (not waiting)
+ // cannot shortcut the next backoff wait.
+ void notifyDeviceAvailable(){{QMutexLocker locker(&waitMutex_);deviceEvents_.fetch_add(1);}waitCondition_.wakeAll();}
  signals: void message(QString);
- protected: void run() override {try {liveAudio(models.toStdString(),speaker,shift,pre,post,enhance,preStrength,postStrength,inputGain,outputGain,buffer,source.toStdString(),sink.toStdString(),stopping,environment,[this](double r,double a,double b){emit message(tr("RTF %1 | In %2 | Out %3").arg(r,0,'f',2).arg(a,0,'f',1).arg(b,0,'f',1));});}catch(const std::exception& e){emit message(QString::fromUtf8(e.what()));}}
+ // (recovery::State, next delay in ms, consecutive failures)
+ signals: void captureStateChanged(int,int,int);
+ protected:
+ void run() override {
+  using namespace voracle::recovery;
+  CaptureController controller;
+  controller.setSelectedDevice(source);
+  controller.startRequested();
+  auto emitState=[&]{emit captureStateChanged(static_cast<int>(controller.state()),controller.nextDelayMs(),controller.attempts());};
+  // Presence of the selected device by id (description accepted on
+  // Windows). An empty id is the system default, always present.
+  auto devicePresent=[&](const QString &id,bool isInput){
+   if(id.isEmpty())return true;
+#ifdef _WIN32
+   for(const auto &d:(isInput?QMediaDevices::audioInputs():QMediaDevices::audioOutputs()))
+    if(QString::fromUtf8(d.id())==id||d.description()==id)return true;
+   return false;
+#else
+   QProcess proc;proc.start(QStringLiteral("pactl"),{QStringLiteral("list"),QStringLiteral("short"),isInput?QStringLiteral("sources"):QStringLiteral("sinks")});
+   if(!proc.waitForFinished(1000))return false;
+   for(const auto &line:QString::fromUtf8(proc.readAllStandardOutput()).split('\n')){
+    const auto fields=line.split('\t');
+    if(fields.size()>1&&fields[1]==id)return true;
+   }
+   return false;
+#endif
+  };
+  emitState();
+  while(!stopping.load()){
+   if(!devicePresent(source,true)||!devicePresent(sink,false)){
+    // Selected device absent: park without consuming the retry budget
+    // until it returns (hotplug hint) or the user stops. Each previous
+    // liveAudio() call has fully unwound, so no duplicate streams.
+    controller.failed(Failure::DeviceMissing);
+    emitState();
+    if(controller.state()==State::Failed||controller.state()==State::Stopped)break;
+    if(!waitForRetry(controller.nextDelayMs())&&stopping.load())break;
+    continue;
+   }
+   if(controller.state()==State::WaitingDevice){controller.deviceAvailable(source);emitState();}
+   controller.attemptStarted();
+   try{
+    bool streamUp=false;
+    liveAudio(models.toStdString(),speaker,basePitch,live,buffer,source.toStdString(),sink.toStdString(),stopping,environment,[this,&controller,&streamUp,&emitState](double r,double a,double b){
+     if(!streamUp){streamUp=true;controller.started();emitState();}
+     emit message(tr("RTF %1 | In %2 | Out %3").arg(r,0,'f',2).arg(a,0,'f',1).arg(b,0,'f',1));
+    });
+    break;  // clean exit only happens on explicit stop
+   }catch(const AudioDeviceError &e){
+    if(stopping.load())break;
+    controller.failed(Failure::DeviceError);
+    if(controller.state()==State::Failed)emit message(QString::fromUtf8(e.what()));
+    emitState();
+    if(controller.state()==State::Failed)break;
+    if(!waitForRetry(controller.nextDelayMs())&&stopping.load())break;
+   }catch(const std::exception &e){
+    if(stopping.load())break;
+    controller.failed(Failure::Fatal);
+    emitState();
+    emit message(QString::fromUtf8(e.what()));  // raw cause wins over guidance
+    break;
+   }
+  }
+  if(stopping.load())controller.stopRequested();
+ }
+ private:
+ // Interruptible backoff wait on the worker thread: sleeps until the
+ // delay elapses, an explicit stop, or a device-available hint.
+ // Returns false when woken early.
+ bool waitForRetry(int ms){
+  const int seen=deviceEvents_.load();
+  QMutexLocker locker(&waitMutex_);
+  if(stopping.load()||deviceEvents_.load()!=seen)return false;
+  waitCondition_.wait(&waitMutex_,ms);
+  return !stopping.load()&&deviceEvents_.load()==seen;
+ }
+ QMutex waitMutex_;
+ QWaitCondition waitCondition_;
+ std::atomic<int> deviceEvents_{0};
 };
 #endif
 
@@ -48,7 +134,16 @@ class Window : public QWidget {
 #ifdef VORACLE_AUDIO
     AudioWorker *worker=nullptr;
     QComboBox *input=new QComboBox,*output=new QComboBox;
+#ifdef _WIN32
+    QMediaDevices *mediaDevices=nullptr;
+#else
+    QTimer *deviceTimer=nullptr;
 #endif
+#endif
+    QSystemTrayIcon *tray=nullptr;
+    bool trayAvailable=false;
+    bool quitting=false;
+    int captureState=0;  // voracle::recovery::State of the worker, mirrors UI enablement
     QString envRoot=QDir(QCoreApplication::applicationDirPath()).filePath("environmental");
     QJsonObject envProfiles;
     QString packsRoot=voracle::packs::defaultPacksRoot();
@@ -76,22 +171,111 @@ class Window : public QWidget {
         auto *caption=label("","muted");auto *s=new QSlider(Qt::Horizontal);
         s->setAccessibleName(name.isEmpty()?key:name);s->setRange(min,max);s->setSingleStep(step);s->setPageStep(step);
         s->setValue(prefs.value(key,def).toInt());
-        auto update=[=,this](int v){caption->setText((name.isEmpty()?QString():name+": ")+QString::number(v)+unit);prefs.setValue(key,v);};
+        auto update=[=,this](int v){caption->setText((name.isEmpty()?QString():name+": ")+QString::number(v)+unit);prefs.setValue(key,v);pushLive();};
         connect(s,&QSlider::valueChanged,this,update);update(s->value());l->addWidget(caption);l->addWidget(s);
     }
     void noise(QVBoxLayout *l,const QString &name,const QString &key,bool def,int strength){
         auto *r=new QHBoxLayout;r->addWidget(label(name));r->addStretch();
         auto *t=new Toggle;t->setAccessibleName(name);t->setFixedSize(48,28);t->setChecked(prefs.value(key,def).toBool());
-        connect(t,&QCheckBox::toggled,this,[=,this](bool v){prefs.setValue(key,v);t->update();});
+        connect(t,&QCheckBox::toggled,this,[=,this](bool v){prefs.setValue(key,v);t->update();pushLive();});
         r->addWidget(t);l->addLayout(r);range(l,"",key+"Strength",0,100,strength,"%",10);
     }
+    // Copies persisted UI settings into the worker's hot atomics. Called on
+    // every control change; relaxed stores only, safe while streaming.
+    void pushLive(){
 #ifdef VORACLE_AUDIO
+        if(worker)applyPrefsToLive(worker->live);
+#endif
+    }
+#ifdef VORACLE_AUDIO
+    void applyPrefsToLive(LiveSettings &live){
+        live.addedPitch=prefs.value("beatricePitch",0).toInt();
+        live.inputGain=prefs.value("inputGain",100).toFloat()/100.f;
+        live.outputGain=prefs.value("volume",80).toFloat()/100.f;
+        live.preEnabled=prefs.value("rnnoise",false).toBool();
+        live.preStrength=prefs.value("rnnoiseStrength",100).toFloat()/100.f;
+        live.postEnabled=prefs.value("rnnoisePost",true).toBool();
+        live.postStrength=prefs.value("rnnoisePostStrength",70).toFloat()/100.f;
+        live.enhance=prefs.value("sourceEnhance",true).toBool();
+        live.outputAgc=prefs.value("outputAgc",true).toBool();
+        live.breathEnabled=prefs.value("breathGate",false).toBool();
+        live.breathAttenuationDb=prefs.value("breathAttenuation",16).toFloat();
+    }
     void updateEnvironment(){
         if(!worker)return;
         QString k="env_"+worker->environmentId+"_";
         auto &e=worker->environment;
         e.volume=prefs.value(k+"ambience",100).toInt();e.gain=prefs.value(k+"voice",0).toInt();
         e.intensity=prefs.value(k+"intensity",100).toInt();e.hp=prefs.value(k+"hp",20).toInt();e.lp=prefs.value(k+"lp",12000).toInt();
+    }
+    static bool comboSelectionPresent(QComboBox *combo){
+        const int i=combo->currentIndex();
+        if(i<0)return false;
+        auto *model=qobject_cast<QStandardItemModel*>(combo->model());
+        auto *item=model?model->item(i):nullptr;
+        return !item||item->isEnabled();
+    }
+    // Rebuilds the device lists preserving the current selection by id.
+    // A previously selected device that is currently absent stays as a
+    // disabled "unavailable" entry with its id: it is never silently
+    // replaced by another device, and recovery keys off the id.
+    void refreshDevices(){
+        if(!input||!output)return;
+        const QVariant inData=input->currentData(),outData=output->currentData();
+        const bool haveIn=input->currentIndex()>=0,haveOut=output->currentIndex()>=0;
+        const QSignalBlocker blockIn(input),blockOut(output);
+        input->clear();output->clear();
+#ifdef _WIN32
+        for(const auto &d:QMediaDevices::audioInputs())input->addItem(d.description(),d.id());
+        for(const auto &d:QMediaDevices::audioOutputs())output->addItem(d.description(),d.id());
+        auto restore=[](QComboBox *combo,const QVariant &data,bool have,const QByteArray &def,const QString &missing){
+            int index=have?combo->findData(data):-1;
+            if(index<0&&have&&!data.toByteArray().isEmpty()){
+                index=combo->count();combo->addItem(missing,data);
+                if(auto *model=qobject_cast<QStandardItemModel*>(combo->model()))
+                    if(auto *item=model->item(index))item->setEnabled(false);
+            }
+            if(index<0)index=combo->findData(QVariant(def));
+            if(index<0&&combo->count()>0)index=0;
+            combo->setCurrentIndex(qMax(0,index));
+        };
+        restore(input,inData,haveIn,QMediaDevices::defaultAudioInput().id(),tr("Microphone unavailable"));
+        restore(output,outData,haveOut,QMediaDevices::defaultAudioOutput().id(),tr("Output unavailable"));
+#else
+        input->addItem(tr("Default"),QString());output->addItem(tr("Default"),QString());
+        // Enumerate PulseAudio sources/sinks via pactl (names double as ids).
+        auto enumerate=[&](QComboBox *combo,const char *kind){
+            QProcess proc;proc.start("pactl",{"list","short",kind});
+            if(!proc.waitForFinished(1000))return;
+            for(const auto &line:QString::fromUtf8(proc.readAllStandardOutput()).split('\n')){
+                const auto fields=line.split('\t');
+                if(fields.size()>1)combo->addItem(fields[1],fields[1]);
+            }
+        };
+        enumerate(input,"sources");enumerate(output,"sinks");
+        auto restore=[](QComboBox *combo,const QVariant &data,bool have,const QString &missing){
+            int index=have?combo->findData(data):-1;
+            if(index<0&&have&&!data.toByteArray().isEmpty()){
+                index=combo->count();combo->addItem(missing,data);
+                if(auto *model=qobject_cast<QStandardItemModel*>(combo->model()))
+                    if(auto *item=model->item(index))item->setEnabled(false);
+            }
+            if(index<0)index=combo->findData(QVariant(QString()));
+            if(index<0&&combo->count()>0)index=0;
+            combo->setCurrentIndex(qMax(0,index));
+        };
+        restore(input,inData,haveIn,tr("Microphone unavailable"));
+        restore(output,outData,haveOut,tr("Output unavailable"));
+#endif
+    }
+    void onDevicesChanged(){
+        refreshDevices();
+        // While parked waiting for the selected microphone, a present
+        // selection wakes the worker's backoff wait for an immediate
+        // retry. The worker re-checks presence itself before opening
+        // any stream, so shortcuts here cannot start a wrong device.
+        if(worker&&captureState==static_cast<int>(voracle::recovery::State::WaitingDevice)&&comboSelectionPresent(input))
+            worker->notifyDeviceAvailable();
     }
     void environmentPanel(QVBoxLayout* a){
         section(a,tr("POST-TREATMENT EFFECTS"));
@@ -151,6 +335,60 @@ class Window : public QWidget {
             QMessageBox::warning(this,tr("Import failed"),QString::fromUtf8(e.what()));
         }
     }
+    void showWindow(){
+        showNormal();raise();activateWindow();
+    }
+    // Explicit quit from the tray (or app shutdown): stop capture and
+    // cancel recovery first; the window destructor waits for the
+    // worker thread, so no stream outlives the app.
+    void quitFromTray(){
+        quitting=true;
+        if(tray)tray->hide();
+#ifdef VORACLE_AUDIO
+        if(worker)worker->stop();
+#endif
+        QApplication::quit();
+    }
+    void setupTray(){
+        trayAvailable=QSystemTrayIcon::isSystemTrayAvailable();
+        connect(qApp,&QApplication::aboutToQuit,this,[this]{
+            quitting=true;
+            if(tray)tray->hide();
+#ifdef VORACLE_AUDIO
+            if(worker)worker->stop();
+#endif
+        });
+        if(!trayAvailable)return;  // closeEvent then closes normally
+        auto *menu=new QMenu(this);
+        auto *showAction=menu->addAction(tr("Show"));
+        connect(showAction,&QAction::triggered,this,[this]{showWindow();});
+        auto *quitAction=menu->addAction(tr("Quit"));
+        connect(quitAction,&QAction::triggered,this,[this]{quitFromTray();});
+        tray=new QSystemTrayIcon(this);
+        tray->setIcon(QIcon(":/voracle/icon.png"));
+        tray->setToolTip(QStringLiteral("Voracle"));
+        tray->setContextMenu(menu);
+        connect(tray,&QSystemTrayIcon::activated,this,[this](QSystemTrayIcon::ActivationReason reason){
+            if(reason==QSystemTrayIcon::Trigger||reason==QSystemTrayIcon::DoubleClick)showWindow();
+        });
+        tray->show();
+    }
+protected:
+    // Close hides to the tray while capture continues; without a tray
+    // (or when quitting for real) the window closes normally instead
+    // of trapping an invisible app.
+    void closeEvent(QCloseEvent *event) override {
+        if(voracle::tray::closeAction(trayAvailable,quitting)==voracle::tray::CloseAction::HideToTray){
+            hide();event->ignore();return;
+        }
+        quitting=true;
+        if(tray)tray->hide();
+#ifdef VORACLE_AUDIO
+        if(worker)worker->stop();
+#endif
+        event->accept();
+    }
+private:
     void confirmDeletePack(const voracle::packs::PackInfo &pack){
         if(QMessageBox::question(this,tr("Delete pack"),tr("Delete \"%1\"? Built-in voices are not affected.").arg(pack.name))!=QMessageBox::Yes)return;
         voracle::packs::VoicePackStore store(packsRoot);
@@ -161,6 +399,7 @@ class Window : public QWidget {
     }
 public:
     ~Window(){
+        if(tray)tray->hide();
 #ifdef VORACLE_AUDIO
         if(worker){worker->stop();worker->wait();}
 #endif
@@ -220,27 +459,21 @@ public:
         }
         auto *enhance=new QCheckBox(tr("Source signal enhancement"));
         enhance->setChecked(prefs.value("sourceEnhance",true).toBool());
-        connect(enhance,&QCheckBox::toggled,this,[this](bool v){prefs.setValue("sourceEnhance",v);});
+        connect(enhance,&QCheckBox::toggled,this,[this](bool v){prefs.setValue("sourceEnhance",v);pushLive();});
         l->addWidget(enhance);range(l,tr("Additional pitch"),"beatricePitch",-12,12,0,tr(" semitones"));
 #ifdef VORACLE_AUDIO
         section(l,tr("DEVICES"));
+        refreshDevices();
 #ifdef _WIN32
-        for(const auto &d:QMediaDevices::audioInputs())input->addItem(d.description(),d.id());
-        for(const auto &d:QMediaDevices::audioOutputs())output->addItem(d.description(),d.id());
-        input->setCurrentIndex(qMax(0,input->findData(QMediaDevices::defaultAudioInput().id())));
-        output->setCurrentIndex(qMax(0,output->findData(QMediaDevices::defaultAudioOutput().id())));
+        mediaDevices=new QMediaDevices(this);
+        connect(mediaDevices,&QMediaDevices::audioInputsChanged,this,[this]{onDevicesChanged();});
+        connect(mediaDevices,&QMediaDevices::audioOutputsChanged,this,[this]{onDevicesChanged();});
 #else
-        input->addItem(tr("Default"),QString());output->addItem(tr("Default"),QString());
-        // Enumerate PulseAudio sources/sinks via pactl (names double as ids).
-        auto enumerate=[&](QComboBox *combo,const char *kind){
-            QProcess proc;proc.start("pactl",{"list","short",kind});
-            if(!proc.waitForFinished(1000))return;
-            for(const auto &line:QString::fromUtf8(proc.readAllStandardOutput()).split('\n')){
-                const auto fields=line.split('\t');
-                if(fields.size()>1)combo->addItem(fields[1],fields[1]);
-            }
-        };
-        enumerate(input,"sources");enumerate(output,"sinks");
+        // PulseAudio's simple API has no hotplug signal: refresh the
+        // (cheap) pactl listing a few times per minute while capture is
+        // intended, so a reconnected microphone is picked up promptly.
+        deviceTimer=new QTimer(this);deviceTimer->setInterval(3000);
+        connect(deviceTimer,&QTimer::timeout,this,[this]{onDevicesChanged();});
 #endif
         l->addWidget(label(tr("Microphone"),"muted"));l->addWidget(input);
         l->addWidget(label(tr("Output / virtual cable"),"muted"));l->addWidget(output);
@@ -262,17 +495,14 @@ public:
             }
             worker=new AudioWorker;
             worker->models=models;worker->speaker=selectedVoice.value("speaker").toInt();
-            worker->shift=qBound(-12,selectedVoice.value("pitch").toInt()+prefs.value("beatricePitch",0).toInt(),12);
+            worker->basePitch=selectedVoice.value("pitch").toInt();
             #ifdef _WIN32
-            worker->source=input->currentText();worker->sink=output->currentText();
+            worker->source=QString::fromUtf8(input->currentData().toByteArray());worker->sink=QString::fromUtf8(output->currentData().toByteArray());
 #else
             worker->source=input->currentData().toByteArray();worker->sink=output->currentData().toByteArray();
 #endif
             worker->buffer=prefs.value("bufferMs",350).toInt();
-            worker->enhance=prefs.value("sourceEnhance",true).toBool();
-            worker->pre=prefs.value("rnnoise",false).toBool();worker->post=prefs.value("rnnoisePost",true).toBool();
-            worker->preStrength=prefs.value("rnnoiseStrength",100).toFloat()/100;worker->postStrength=prefs.value("rnnoisePostStrength",70).toFloat()/100;
-            worker->inputGain=prefs.value("inputGain",100).toFloat()/100;worker->outputGain=prefs.value("volume",80).toFloat()/100;
+            applyPrefsToLive(worker->live);
             worker->environmentId=prefs.value("environmentProfile","off").toString();
             auto cfg=envProfiles.value(worker->environmentId).toObject();
             if(!cfg.isEmpty()){
@@ -283,18 +513,60 @@ public:
             }
             updateEnvironment();
             connect(worker,&AudioWorker::message,status,&QLabel::setText);
-            connect(worker,&QThread::finished,this,[=,this]{worker->deleteLater();worker=nullptr;start->setEnabled(true);start->setText(tr("Start conversion"));input->setEnabled(true);output->setEnabled(true);});
-            start->setText(tr("Stop"));input->setEnabled(false);output->setEnabled(false);status->setText(tr("Loading models..."));worker->start();
+            connect(worker,&AudioWorker::captureStateChanged,this,[this](int state,int delayMs,int){
+                using State=voracle::recovery::State;
+                const auto previous=static_cast<State>(captureState);
+                const auto current=static_cast<State>(state);
+                captureState=state;
+                // Devices stay locked while streaming; during a recovery
+                // wait they are unlocked and switching device cancels it.
+                input->setEnabled(current!=State::Running);
+                output->setEnabled(current!=State::Running);
+                if(current==State::WaitingRetry)status->setText(tr("Audio interrupted. Retrying in %1 s...").arg(delayMs/1000));
+                else if(current==State::WaitingDevice)status->setText(tr("Audio device disconnected. Waiting for it to return..."));
+                else if(current==State::Running&&(previous==State::WaitingRetry||previous==State::WaitingDevice))status->setText(tr("Audio device reconnected."));
+                else if(current==State::Failed)status->setText(tr("Audio recovery failed. Press Start conversion to try again."));
+            });
+            connect(worker,&QThread::finished,this,[=,this]{
+                worker->deleteLater();worker=nullptr;start->setEnabled(true);start->setText(tr("Start conversion"));input->setEnabled(true);output->setEnabled(true);
+#ifndef _WIN32
+                if(deviceTimer)deviceTimer->stop();
+#endif
+                if(captureState==static_cast<int>(voracle::recovery::State::WaitingRetry)||captureState==static_cast<int>(voracle::recovery::State::WaitingDevice))status->setText(tr("CPU ready"));
+                captureState=static_cast<int>(voracle::recovery::State::Stopped);
+            });
+            start->setText(tr("Stop"));input->setEnabled(false);output->setEnabled(false);status->setText(tr("Loading models..."));captureState=static_cast<int>(voracle::recovery::State::Running);worker->start();
+#ifndef _WIN32
+            deviceTimer->start();
+#endif
         });
 #endif
+#ifdef VORACLE_AUDIO
+        // Switching device during a recovery wait cancels it; the new
+        // selection applies at the next manual start, never silently.
+        connect(input,&QComboBox::activated,this,[this,start](int){if(worker){worker->stop();start->setEnabled(false);}});
+        connect(output,&QComboBox::activated,this,[this,start](int){if(worker){worker->stop();start->setEnabled(false);}});
+#endif
         auto *a=page();auto *back=new QPushButton(tr("Back"));a->addWidget(back);a->addWidget(label(tr("Advanced settings"),"heading"));
+        auto toggleRow=[this](QVBoxLayout *l,const QString &name,const QString &key,bool def){
+            auto *r=new QHBoxLayout;r->addWidget(label(name));r->addStretch();
+            auto *t=new Toggle;t->setAccessibleName(name);t->setFixedSize(48,28);t->setChecked(prefs.value(key,def).toBool());
+            connect(t,&QCheckBox::toggled,this,[=,this](bool v){prefs.setValue(key,v);pushLive();});
+            r->addWidget(t);l->addLayout(r);
+        };
         section(a,tr("AUDIO"));
         range(a,tr("Audio buffer"),"bufferMs",40,350,350," ms",10);a->addWidget(label(tr("Applies at the next start."),"muted"));
+        toggleRow(a,tr("Output AGC"),"outputAgc",true);
+        section(a,tr("BREATH GATE"));
+        toggleRow(a,tr("Breath gate"),"breathGate",false);
+        range(a,tr("Breath attenuation"),"breathAttenuation",0,40,16," dB");
+        a->addWidget(label(tr("Applies in real time."),"muted"));
 #ifdef VORACLE_AUDIO
         environmentPanel(a);
 #endif
         a->addStretch();
         connect(settings,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(1);});connect(back,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(0);});
+        setupTray();
     }
 };
 int main(int argc,char **argv){

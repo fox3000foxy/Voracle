@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">Không thay thế được gói: %1$s</string>
     <string name="err_cannot_install_pack">Không cài đặt được gói: %1$s</string>
     <string name="err_missing_model">Thiếu mô hình: %1$s</string>
+    <string name="section_breath_gate">GIẢM TIẾNG THỞ</string>
+    <string name="breath_gate">Giảm tiếng thở</string>
+    <string name="breath_attenuation">Suy giảm tiếng thở</string>
 </resources>

@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">แทนที่แพ็กไม่ได้: %1$s</string>
     <string name="err_cannot_install_pack">ติดตั้งแพ็กไม่ได้: %1$s</string>
     <string name="err_missing_model">ขาดโมเดล: %1$s</string>
+    <string name="section_breath_gate">ลดเสียงหายใจ</string>
+    <string name="breath_gate">ลดเสียงหายใจ</string>
+    <string name="breath_attenuation">ลดทอนเสียงหายใจ</string>
 </resources>

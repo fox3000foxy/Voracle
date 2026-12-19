@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>雨・水たまり</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>表示</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>終了</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>オーディオデバイスが切断されました。復帰を待っています...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>音声が中断されました。%1 秒後に再試行します...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>オーディオデバイスが再接続されました。</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>音声の復旧に失敗しました。「変換を開始」をもう一度押してください。</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>マイクを使用できません</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>出力を利用できません</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>出力オートゲイン</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>ブレスゲート</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>ブレスゲート</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>息の減衰</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>リアルタイムに適用されます。</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>비 · 웅덩이</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>표시</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>종료</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>오디오 장치가 연결 해제되었습니다. 다시 연결되기를 기다리는 중...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>음향이 중단되었습니다. %1초 후 재시도합니다...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>오디오 장치가 다시 연결되었습니다.</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>음향 복구에 실패했습니다. «변환 시작»을 다시 누르세요.</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>마이크를 사용할 수 없음</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>출력을 사용할 수 없음</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>출력 AGC</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>숨소리 감소</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>숨소리 감소</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>숨소리 감쇠</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>실시간으로 적용됩니다.</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>مطر · برك ماء</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>إظهار</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>إنهاء</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>انقطع جهاز الصوت. في انتظار عودته...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>تم مقاطعة الصوت. إعادة المحاولة بعد %1 ث...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>أعيد توصيل جهاز الصوت.</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>فشل استرداد الصوت. اضغط مرة أخرى على «بدء التحويل».</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>الميكروفون غير متاح</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>الإخراج غير متاح</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>AGC الخرج</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>تقليل التنفس</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>تقليل التنفس</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>إضعاف التنفس</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>يُطبق في الوقت الحقيقي.</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

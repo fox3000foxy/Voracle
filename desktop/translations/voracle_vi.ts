@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>Mưa · Vũng nước</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>Hiển thị</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>Thoát</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>Thiết bị âm thanh đã ngắt kết nối. Đang chờ thiết bị trở lại...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>Âm thanh bị gián đoạn. Đang thử lại sau %1 giây...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>Thiết bị âm thanh đã kết nối lại.</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>Khôi phục âm thanh thất bại. Nhấn lại «Bắt đầu chuyển đổi».</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>Micrô không khả dụng</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>Đầu ra không khả dụng</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>AGC đầu ra</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>GIẢM TIẾNG THỞ</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>Giảm tiếng thở</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>Suy giảm tiếng thở</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>Áp dụng theo thời gian thực.</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

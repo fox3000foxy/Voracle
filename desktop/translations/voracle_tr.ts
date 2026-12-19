@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>Yağmur · Su birikintileri</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>Göster</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>Çıkış</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>Ses cihazı bağlantısı kesildi. Geri gelmesi bekleniyor...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>Ses kesintiye uğradı. %1 sn içinde yeniden deneniyor...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>Ses cihazı yeniden bağlandı.</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>Ses kurtarma başarısız oldu. «Dönüştürmeyi başlat»a tekrar basın.</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>Mikrofon kullanılamıyor</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>Çıkış kullanılamıyor</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>Çıkış AGC</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>NEFES AZALTMA</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>Nefes azaltma</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>Nefes zayıflatma</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>Gerçek zamanlı uygulanır.</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

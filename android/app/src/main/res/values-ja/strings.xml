@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">パックを置き換えられませんでした：%1$s</string>
     <string name="err_cannot_install_pack">パックをインストールできませんでした：%1$s</string>
     <string name="err_missing_model">モデルが見つかりません：%1$s</string>
+    <string name="section_breath_gate">ブレスゲート</string>
+    <string name="breath_gate">ブレスゲート</string>
+    <string name="breath_attenuation">息の減衰</string>
 </resources>

@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">تعذر استبدال الحزمة: %1$s</string>
     <string name="err_cannot_install_pack">تعذر تثبيت الحزمة: %1$s</string>
     <string name="err_missing_model">نموذج مفقود: %1$s</string>
+    <string name="section_breath_gate">تقليل التنفس</string>
+    <string name="breath_gate">تقليل التنفس</string>
+    <string name="breath_attenuation">إضعاف التنفس</string>
 </resources>

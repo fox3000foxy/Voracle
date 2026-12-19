@@ -96,16 +96,21 @@ class BeatriceAdapter(context: Context, private val settings: SharedPreferences,
         val pitch = effectivePitch(voiceId, userPitch)
         val pre = settings.getBoolean("pre", false)
         val post = settings.getBoolean("post", true)
+        // Strength sliders were previously persisted but ignored here (the
+        // stages always ran at 100%); they now blend like desktop. Defaults
+        // match the UI cards (pre 100%, post 70%).
+        val preStrength = settings.getInt("preStrength", 100) / 100f
+        val postStrength = settings.getInt("postStrength", 70) / 100f
         run {
             val parts = ArrayList<FloatArray>()
             for (v in input.process(pcm)) {
                 nativeBlock[nativeFill++] = v
                 if (nativeFill == nativeBlock.size) {
-                    nativePre.process(nativeBlock, pre)
+                    nativePre.process(nativeBlock, pre, preStrength)
                     val converted = native.push(nativeBlock, pitch)
                     nativeFill = 0
                     if (converted.isNotEmpty()) {
-                        nativePost.process(converted, post)
+                        nativePost.process(converted, post, postStrength)
                         parts.add(output.process(converted))
                     }
                 }

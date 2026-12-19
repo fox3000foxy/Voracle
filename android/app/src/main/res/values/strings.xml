@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">Cannot replace pack: %1$s</string>
     <string name="err_cannot_install_pack">Cannot install pack: %1$s</string>
     <string name="err_missing_model">Missing model: %1$s</string>
+    <string name="section_breath_gate">BREATH GATE</string>
+    <string name="breath_gate">Breath gate</string>
+    <string name="breath_attenuation">Breath attenuation</string>
 </resources>

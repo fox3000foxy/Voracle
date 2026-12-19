@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">팩을 교체할 수 없어요: %1$s</string>
     <string name="err_cannot_install_pack">팩을 설치할 수 없어요: %1$s</string>
     <string name="err_missing_model">모델 누락: %1$s</string>
+    <string name="section_breath_gate">숨소리 감소</string>
+    <string name="breath_gate">숨소리 감소</string>
+    <string name="breath_attenuation">숨소리 감쇠</string>
 </resources>

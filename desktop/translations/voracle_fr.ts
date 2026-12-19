@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>Pluie · Flaques</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>Afficher</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>Quitter</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>Périphérique audio déconnecté. En attente de son retour...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>Audio interrompu. Nouvel essai dans %1 s...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>Périphérique audio reconnecté.</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>Échec de la récupération audio. Appuyez à nouveau sur « Démarrer la conversion ».</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>Microphone indisponible</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>Sortie indisponible</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>AGC de sortie</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>RÉDUCTION DU SOUFFLE</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>Réduction du souffle</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>Atténuation du souffle</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>S'applique en temps réel.</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

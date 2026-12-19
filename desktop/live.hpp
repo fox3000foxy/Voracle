@@ -4,6 +4,8 @@
 // -> playback. Runs on the AudioWorker thread (see main.cpp); the UI only
 // ferries settings through EnvironmentControls atomics and status reports.
 #include "audio-queue.hpp"
+#include "breath_gate.hpp"
+#include "live-settings.hpp"
 #include "stream.hpp"
 #include "environment_renderer.h"
 #ifdef _WIN32
@@ -23,6 +25,12 @@
 #include <chrono>
 #include <algorithm>
 #include <stdexcept>
+
+// A capture/playback device or stream failure (disconnect, busy device,
+// backend error): retryable by the AudioWorker recovery loop. Anything
+// else (model loading, environment rendering) stays a plain
+// std::runtime_error and ends the session without retries.
+struct AudioDeviceError : std::runtime_error { using std::runtime_error::runtime_error; };
 
 // Slow AGC shared by the input enhancer and the output limiter: tracks the
 // short-term RMS in `power_` and eases the gain toward the level that would
@@ -48,12 +56,23 @@ struct EnvironmentControls {
  float voice=0, ambience=-45, lowpass=0;
  std::atomic<int> volume{100}, gain{0}, intensity{100}, hp{20}, lp{12000};
 };
-inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,bool post,bool enhance,float preStrength,float postStrength,float inputGain,float outputGain,int bufferMs,const std::string& source,const std::string& sink,std::atomic<bool>& stop,EnvironmentControls& env,const std::function<void(double,double,double)>& report){
+// All user-adjustable settings except device, voice/speaker, buffer size and
+// the environment profile itself are hot (see LiveSettings): pitch, gains,
+// RNNoise enables/strengths, enhancement, output AGC and the breath gate are
+// read from `live` every frame and smoothed by the ramps below. The device
+// pair, Beatrice session (speaker), bufferMs and the environment renderer
+// path are fixed for the lifetime of this call by design.
+inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveSettings& live,int bufferMs,const std::string& source,const std::string& sink,std::atomic<bool>& stop,EnvironmentControls& env,const std::function<void(double,double,double)>& report){
 #ifdef _WIN32
  QAudioFormat fmt;fmt.setSampleRate(48000);fmt.setChannelCount(1);fmt.setSampleFormat(QAudioFormat::Float);
  auto inDevice=QMediaDevices::defaultAudioInput(),outDevice=QMediaDevices::defaultAudioOutput();
- for(const auto& d:QMediaDevices::audioInputs())if(d.description().toStdString()==source)inDevice=d;
- for(const auto& d:QMediaDevices::audioOutputs())if(d.description().toStdString()==sink)outDevice=d;
+ // `source`/`sink` carry the selected device id (description accepted for
+ // compatibility). A named device that is no longer present is an error,
+ // never a silent fallback to the system default microphone.
+ bool inFound=source.empty(),outFound=sink.empty();
+ for(const auto& d:QMediaDevices::audioInputs())if(d.id()==QByteArray::fromStdString(source)||d.description().toStdString()==source){inDevice=d;inFound=true;}
+ for(const auto& d:QMediaDevices::audioOutputs())if(d.id()==QByteArray::fromStdString(sink)||d.description().toStdString()==sink){outDevice=d;outFound=true;}
+ if(!inFound||!outFound)throw AudioDeviceError("Audio device unavailable");
  auto inf=inDevice.isFormatSupported(fmt)?fmt:inDevice.preferredFormat();
  auto outf=outDevice.isFormatSupported(fmt)?fmt:outDevice.preferredFormat();
  QAudioSource input(inDevice,inf);QAudioSink output(outDevice,outf);
@@ -66,19 +85,22 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
  playQueue.reserve(2048);
 
  auto* reader=input.start();auto* writer=output.start();
- if(!reader||!writer)throw std::runtime_error("Cannot start audio devices");
+ if(!reader||!writer||input.error()!=QAudio::NoError||output.error()!=QAudio::NoError)throw AudioDeviceError("Cannot start audio devices");
 #else
  pa_sample_spec spec{PA_SAMPLE_FLOAT32NE,48000,1};
  int err=0;
  pa_buffer_attr attr{(uint32_t)-1,static_cast<uint32_t>(480*4*bufferMs/10),(uint32_t)-1,480*4,480*4};
  using Pulse=std::unique_ptr<pa_simple,decltype(&pa_simple_free)>;
  Pulse input(pa_simple_new(nullptr,"Voracle",PA_STREAM_RECORD,source.empty()?nullptr:source.c_str(),QCoreApplication::translate("Window","Microphone").toUtf8().constData(),&spec,nullptr,&attr,&err),pa_simple_free);
- if(!input)throw std::runtime_error(pa_strerror(err));
+ if(!input)throw AudioDeviceError(pa_strerror(err));
  Pulse output(pa_simple_new(nullptr,"Voracle",PA_STREAM_PLAYBACK,sink.empty()?nullptr:sink.c_str(),QCoreApplication::translate("Window","Converted audio").toUtf8().constData(),&spec,nullptr,&attr,&err),pa_simple_free);
- if(!output)throw std::runtime_error(pa_strerror(err));
+ if(!output)throw AudioDeviceError(pa_strerror(err));
 #endif
  using Noise=std::unique_ptr<DenoiseState,decltype(&rnnoise_destroy)>;
- Noise preNoise(pre?rnnoise_create(nullptr):nullptr,rnnoise_destroy),postNoise(post?rnnoise_create(nullptr):nullptr,rnnoise_destroy);
+ // Both RNNoise states always exist so toggling never allocates from the
+ // audio callback path beyond the rare enable-edge recreate below (fresh
+ // state instead of resurrecting a stale one).
+ Noise preNoise(rnnoise_create(nullptr),rnnoise_destroy),postNoise(rnnoise_create(nullptr),rnnoise_destroy);
  beatrice::Stream engine(models,speaker);
  std::unique_ptr<voracle::audio::EnvironmentRenderer> effect;
  if(!env.path.empty()){
@@ -90,6 +112,14 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
  auto noise=[](DenoiseState* state,std::array<float,480>& v,float strength){if(!state)return;auto original=v;for(float& s:v)s*=32768.f;rnnoise_process_frame(state,v.data(),v.data());for(size_t i=0;i<v.size();i++)v[i]=original[i]*(1-strength)+v[i]/32768.f*strength;};
  float prev=0,hp=0,lp=0;
  Agc inputAgc(.08f),outputAgc(.10f);
+ // Hot-setting smoothing state (audio thread only). Frame coefficients are
+ // for the 10 ms frame rate of this loop: gains settle in ~40 ms, mixes in
+ // ~20 ms, RNNoise strengths in ~50 ms.
+ FrameRamp inputGainRamp,outputGainRamp,preStrengthRamp,postStrengthRamp,enhanceMix,outputAgcMix;
+ bool prevPre=false,prevPost=false,prevBreath=false;
+ BreathGate breathGate(48000);
+ AudioResampler breathDown(1./3);
+ std::vector<float> breathVad;breathVad.reserve(512);
  std::array<float,5> previousEnvironment{};bool environmentConfigured=false;
  double compute=0,inEnergy=0,outEnergy=0;size_t frames=0;int quiet=0;bool asleep=false;
  while(!stop.load()){
@@ -102,7 +132,7 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
    qint64 got=0;
    while(got<raw.size()&&!stop){
     auto n=reader->read(raw.data()+got,raw.size()-got);
-    if(n<0||input.error()!=QAudio::NoError)throw std::runtime_error("Audio capture failed");
+    if(n<0||input.error()!=QAudio::NoError||input.state()==QAudio::StoppedState)throw AudioDeviceError("Audio capture failed");
     got+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);QThread::msleep(1);}
    }
    if(stop)break;
@@ -112,13 +142,26 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
   if(stop)break;captureQueue.pop(x.data(),480);
 
 #else
-  if(pa_simple_read(input.get(),x.data(),sizeof(x),&err)<0)throw std::runtime_error(pa_strerror(err));
+  if(pa_simple_read(input.get(),x.data(),sizeof(x),&err)<0)throw AudioDeviceError(pa_strerror(err));
 #endif
   auto t=std::chrono::steady_clock::now();
-  for(auto& v:x)v=std::clamp(v*inputGain,-1.f,1.f);noise(preNoise.get(),x,preStrength);
-  for(auto& v:x){
-   if(enhance){hp=.98958f*(hp+v-prev);prev=v;lp+=.23033f*(hp-lp);v=inputAgc.apply(hp+.35f*(hp-lp));}
-   inEnergy+=v*v;
+  const bool preOn=live.preEnabled.load(),postOn=live.postEnabled.load();
+  if(preOn&&!prevPre)preNoise.reset(rnnoise_create(nullptr));
+  if(postOn&&!prevPost)postNoise.reset(rnnoise_create(nullptr));
+  prevPre=preOn;prevPost=postOn;
+  const int shiftNow=std::clamp(voicePitch+live.addedPitch.load(),-12,12);
+  {
+   const auto [g0,g1]=inputGainRamp.frame(clampLive(live.inputGain.load(),0,2),.25f);
+   for(size_t i=0;i<x.size();++i){const float g=g0+(g1-g0)*float(i)/float(x.size());x[i]=std::clamp(x[i]*g,-1.f,1.f);}
+  }
+  if(preOn)noise(preNoise.get(),x,preStrengthRamp.frame(clampLive(live.preStrength.load(),0,1),.18f).second);
+  {
+   const auto [m0,m1]=enhanceMix.frame(live.enhance.load()?1.f:0.f,.65f);
+   for(size_t i=0;i<x.size();++i){
+    float v=x[i];hp=.98958f*(hp+v-prev);prev=v;lp+=.23033f*(hp-lp);
+    const float enh=inputAgc.apply(hp+.35f*(hp-lp));
+    v+=(enh-v)*(m0+(m1-m0)*float(i)/float(x.size()));x[i]=v;inEnergy+=v*v;
+   }
   }
   down.push(x.data(),x.size(),captured.appendBuffer());
   while(captured.size()>=160){
@@ -126,16 +169,32 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
    double energy=0;for(float v:frame)energy+=v*v;
    quiet=energy/160<1e-7?std::min(quiet+1,31):0;
    if(quiet>30){if(!asleep){engine.reset();up.reset();pending.clear();asleep=true;}}
-   else{asleep=false;auto y=engine.push(frame.data(),shift);if(!y.empty())up.push(y.data(),y.size(),pending.appendBuffer());}
+   else{asleep=false;auto y=engine.push(frame.data(),shiftNow);if(!y.empty())up.push(y.data(),y.size(),pending.appendBuffer());}
   }
   z.fill(0);if(pending.size()>=480){pending.pop(z.data(),480);}
-  noise(postNoise.get(),z,postStrength);for(auto& v:z)v=outputAgc.apply(v);
+  if(postOn)noise(postNoise.get(),z,postStrengthRamp.frame(clampLive(live.postStrength.load(),0,1),.18f).second);
+  {
+   const auto [m0,m1]=outputAgcMix.frame(live.outputAgc.load()?1.f:0.f,.65f);
+   for(size_t i=0;i<z.size();++i){const float raw=z[i];const float agced=outputAgc.apply(raw);z[i]=raw+(agced-raw)*(m0+(m1-m0)*float(i)/float(z.size()));}
+  }
+  {
+   const bool breathOn=live.breathEnabled.load();
+   if(breathOn&&!prevBreath){breathGate.reset();breathDown.reset();breathVad.clear();}
+   if(breathOn||breathGate.active()){
+    breathVad.clear();breathDown.push(z.data(),z.size(),breathVad);
+    breathGate.process(z.data(),z.size(),breathVad.data(),breathVad.size(),breathOn,clampLive(live.breathAttenuationDb.load(),0,40));
+   }
+   prevBreath=breathOn;
+  }
   if(effect){
    const std::array<float,5> settings{float(env.volume.load()),float(env.gain.load()),float(env.intensity.load()),float(env.hp.load()),float(env.lp.load())};
    if(!environmentConfigured||settings!=previousEnvironment){effect->adjust(settings[0],settings[1],settings[2],settings[3],settings[4]);previousEnvironment=settings;environmentConfigured=true;}
    effect->render(z.data(),z.size());
   }
-  for(auto& v:z){v=std::clamp(v*outputGain,-.98f,.98f);outEnergy+=v*v;}
+  {
+   const auto [g0,g1]=outputGainRamp.frame(clampLive(live.outputGain.load(),0,2),.25f);
+   for(size_t i=0;i<z.size();++i){const float g=g0+(g1-g0)*float(i)/float(z.size());z[i]=std::clamp(z[i]*g,-.98f,.98f);outEnergy+=z[i]*z[i];}
+  }
   compute+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++frames;
 #ifdef _WIN32
   playQueue.clear();playRate.push(z.data(),z.size(),playQueue);
@@ -144,10 +203,10 @@ inline void liveAudio(const std::string& models,int speaker,int shift,bool pre,b
    char* p=encoded.data()+i*outf.bytesPerFrame()+c*outf.bytesPerSample();float v=std::clamp(playQueue[i],-1.f,1.f);
    switch(outf.sampleFormat()){case QAudioFormat::Float: {float t=v;memcpy(p,&t,4);break;}case QAudioFormat::Int16:{int16_t t=int16_t(v*32767);memcpy(p,&t,2);break;}case QAudioFormat::Int32:{int32_t t=int32_t(double(v)*2147483647);memcpy(p,&t,4);break;}case QAudioFormat::UInt8:*p=char((v+1)*127.5f);break;default:throw std::runtime_error("Unsupported output format");}
   }
-  qint64 sent=0;while(sent<encoded.size()&&!stop){auto n=writer->write(encoded.constData()+sent,encoded.size()-sent);if(n<0||(output.error()!=QAudio::NoError&&output.error()!=QAudio::UnderrunError))throw std::runtime_error("Audio playback failed");sent+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);QThread::msleep(1);}}
+  qint64 sent=0;while(sent<encoded.size()&&!stop){auto n=writer->write(encoded.constData()+sent,encoded.size()-sent);if(n<0||(output.error()!=QAudio::NoError&&output.error()!=QAudio::UnderrunError)||output.state()==QAudio::StoppedState)throw AudioDeviceError("Audio playback failed");sent+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);QThread::msleep(1);}}
 
 #else
-  if(pa_simple_write(output.get(),z.data(),sizeof(z),&err)<0)throw std::runtime_error(pa_strerror(err));
+  if(pa_simple_write(output.get(),z.data(),sizeof(z),&err)<0)throw AudioDeviceError(pa_strerror(err));
 #endif
   if(frames%100==0){report(compute,10*std::log10(std::max(inEnergy/48000,1e-12)),10*std::log10(std::max(outEnergy/48000,1e-12)));compute=0;inEnergy=outEnergy=0;}
  }

@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>बारिश · गड्ढे</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>दिखाएं</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>बाहर निकलें</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>ऑडियो डिवाइस डिस्कनेक्ट हो गया। उसके लौटने की प्रतीक्षा कर रहे हैं...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>ऑडियो बाधित हुआ। %1 सेकंड में पुनः प्रयास कर रहे हैं...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>ऑडियो डिवाइस फिर से जुड़ गया।</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>ऑडियो रिकवरी विफल। फिर से «रूपांतरण शुरू करें» दबाएं।</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>माइक्रोफ़ोन उपलब्ध नहीं है</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>आउटपुट उपलब्ध नहीं है</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>आउटपुट AGC</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>साँस न्यूनीकरण</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>साँस कम करें</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>साँस क्षीणन</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>वास्तविक समय में लागू होता है।</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

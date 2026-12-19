@@ -27,6 +27,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -336,6 +337,16 @@ class MainActivity : Activity() {
             extra.addSlider(settings, getString(R.string.audio_buffer_next_start), "buffer", 40, 350, 350, " ms")
             extra.settingDescription(getString(R.string.audio_buffer_description))
         }
+        extra.section(getString(R.string.section_breath_gate))
+        extra.addView(Switch(this).apply {
+            text = getString(R.string.breath_gate); setTextColor(UiPalette.TEXT); textSize = 14f
+            isChecked = settings.getBoolean("breathGate", false)
+            contentDescription = getString(R.string.breath_gate)
+            setOnCheckedChangeListener { _, checked ->
+                settings.edit().putBoolean("breathGate", checked).apply()
+            }
+        })
+        extra.addSlider(settings, getString(R.string.breath_attenuation), "breathAttenuation", 0, 40, 16, " dB")
         val environmental = EnvironmentalEffects.choices(this)
         if (environmental.isNotEmpty()) {
             extra.section(getString(R.string.section_effects_experimental))

@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>Hujan · Genangan</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>Tampilkan</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>Keluar</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>Perangkat audio terputus. Menunggu perangkat kembali...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>Audio terputus. Mencoba lagi dalam %1 dtk...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>Perangkat audio tersambung kembali.</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>Pemulihan audio gagal. Tekan lagi «Mulai konversi».</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>Mikrofon tidak tersedia</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>Output tidak tersedia</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>AGC keluaran</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>PENGURANGAN NAPAS</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>Pengurangan napas</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>Atenuasi napas</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>Berlaku secara real-time.</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

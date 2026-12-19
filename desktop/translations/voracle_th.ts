@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>ฝน · แอ่งน้ำ</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>แสดง</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>ออก</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>อุปกรณ์เสียงถูกตัดการเชื่อมต่อ กำลังรอการกลับมา...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>เสียงถูกขัดจังหวะ กำลังลองใหม่ใน %1 วิ...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>อุปกรณ์เสียงเชื่อมต่อใหม่แล้ว</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>การกู้คืนเสียงล้มเหลว กด «เริ่มแปลง» อีกครั้ง</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>ไมโครโฟนไม่พร้อมใช้งาน</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>เอาต์พุตไม่พร้อมใช้งาน</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>AGC ขาออก</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>ลดเสียงหายใจ</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>ลดเสียงหายใจ</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>ลดทอนเสียงหายใจ</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>มีผลแบบเรียลไทม์</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

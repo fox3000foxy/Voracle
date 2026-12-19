@@ -259,6 +259,58 @@
             <source>Rain · Puddles</source>
             <translation>Дождь · Лужи</translation>
         </message>
+        <message>
+            <source>Show</source>
+            <translation>Показать</translation>
+        </message>
+        <message>
+            <source>Quit</source>
+            <translation>Выйти</translation>
+        </message>
+        <message>
+            <source>Audio device disconnected. Waiting for it to return...</source>
+            <translation>Аудиоустройство отключено. Ожидание его возвращения...</translation>
+        </message>
+        <message>
+            <source>Audio interrupted. Retrying in %1 s...</source>
+            <translation>Звук прерван. Повтор через %1 с...</translation>
+        </message>
+        <message>
+            <source>Audio device reconnected.</source>
+            <translation>Аудиоустройство снова подключено.</translation>
+        </message>
+        <message>
+            <source>Audio recovery failed. Press Start conversion to try again.</source>
+            <translation>Не удалось восстановить звук. Нажмите ещё раз «Запустить преобразование».</translation>
+        </message>
+        <message>
+            <source>Microphone unavailable</source>
+            <translation>Микрофон недоступен</translation>
+        </message>
+        <message>
+            <source>Output unavailable</source>
+            <translation>Вывод недоступен</translation>
+        </message>
+        <message>
+            <source>Output AGC</source>
+            <translation>Выходная AGC</translation>
+        </message>
+        <message>
+            <source>BREATH GATE</source>
+            <translation>ПОДАВЛЕНИЕ ДЫХАНИЯ</translation>
+        </message>
+        <message>
+            <source>Breath gate</source>
+            <translation>Подавление дыхания</translation>
+        </message>
+        <message>
+            <source>Breath attenuation</source>
+            <translation>Ослабление дыхания</translation>
+        </message>
+        <message>
+            <source>Applies in real time.</source>
+            <translation>Применяется в реальном времени.</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

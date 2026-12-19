@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">पैक बदला नहीं जा सकता: %1$s</string>
     <string name="err_cannot_install_pack">पैक स्थापित नहीं किया जा सकता: %1$s</string>
     <string name="err_missing_model">मॉडल अनुपलब्ध: %1$s</string>
+    <string name="section_breath_gate">साँस न्यूनीकरण</string>
+    <string name="breath_gate">साँस कम करें</string>
+    <string name="breath_attenuation">साँस क्षीणन</string>
 </resources>

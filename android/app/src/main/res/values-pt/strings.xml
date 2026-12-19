@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">Não é possível substituir o pacote: %1$s</string>
     <string name="err_cannot_install_pack">Não é possível instalar o pacote: %1$s</string>
     <string name="err_missing_model">Modelo ausente: %1$s</string>
+    <string name="section_breath_gate">REDUÇÃO DA RESPIRAÇÃO</string>
+    <string name="breath_gate">Redução da respiração</string>
+    <string name="breath_attenuation">Atenuação da respiração</string>
 </resources>

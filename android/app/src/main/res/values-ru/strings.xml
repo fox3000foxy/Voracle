@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">Не удалось заменить пакет: %1$s</string>
     <string name="err_cannot_install_pack">Не удалось установить пакет: %1$s</string>
     <string name="err_missing_model">Отсутствует модель: %1$s</string>
+    <string name="section_breath_gate">ПОДАВЛЕНИЕ ДЫХАНИЯ</string>
+    <string name="breath_gate">Подавление дыхания</string>
+    <string name="breath_attenuation">Ослабление дыхания</string>
 </resources>

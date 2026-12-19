@@ -172,4 +172,7 @@
     <string name="err_cannot_replace_pack">无法替换语音包：%1$s</string>
     <string name="err_cannot_install_pack">无法安装语音包：%1$s</string>
     <string name="err_missing_model">缺少模型：%1$s</string>
+    <string name="section_breath_gate">呼吸抑制</string>
+    <string name="breath_gate">呼吸抑制</string>
+    <string name="breath_attenuation">呼吸衰减</string>
 </resources>
