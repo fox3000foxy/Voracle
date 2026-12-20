@@ -236,7 +236,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   }
   qint64 sent=0;while(sent<encoded.size()&&!stop){auto n=writer->write(encoded.constData()+sent,encoded.size()-sent);if(n<0||(output.error()!=QAudio::NoError&&output.error()!=QAudio::UnderrunError)||output.state()==QAudio::StoppedState)throw AudioDeviceError("Audio playback failed");sent+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);if(!writer->waitForBytesWritten(2))QThread::msleep(1);}}
   // Output occupancy at this sample (Qt: size minus free bytes).
-  outputPeakMs=std::max(outputPeakMs,int(voracle::backlog::outputBacklogMs(qint64(writer->bytesFree()),qint64(output.bufferSize()),outputBytesPerSecond)));
+  outputPeakMs=std::max(outputPeakMs,int(voracle::backlog::outputBacklogMs(qint64(output.bytesFree()),qint64(output.bufferSize()),outputBytesPerSecond)));
   // Peak this frame before any drain below can hide it.
   capturePeakMs=std::max(capturePeakMs,int(voracle::backlog::captureBacklogMs(captureReadyBytes,captureBytesPerSecond)+qint64(captureQueue.size())*1000/48000));
   // Conservative capture resync (see audio-backlog.hpp): only on excessive
