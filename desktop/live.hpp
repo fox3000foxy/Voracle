@@ -3,10 +3,21 @@
 // Beatrice -> upsample -> post-noise/AGC -> optional environment renderer
 // -> playback. Runs on the AudioWorker thread (see main.cpp); the UI only
 // ferries settings through EnvironmentControls atomics and status reports.
+//
+// Background (window occluded) latency: the loop is paced by device reads
+// and playback writes, so it must never block long or accumulate stale
+// capture. Windows: ScopedAudioThreadPriority (win32-thread-priority.hpp)
+// opts this thread out of MMCSS/power throttling for the session. The
+// capture backlog is sampled every frame (Qt bytesAvailable plus the 48 kHz
+// queue) and the output occupancy + loop wall time are instrumented
+// separately from compute RTF (see audio-backlog.hpp); an excessive
+// backlog resyncs (drain + reset) instead of chasing stale audio.
 #include "audio-queue.hpp"
+#include "audio-backlog.hpp"
 #include "breath_gate.hpp"
 #include "live-settings.hpp"
 #include "stream.hpp"
+#include "win32-thread-priority.hpp"
 #include "environment_renderer.h"
 #ifdef _WIN32
 #include <QtMultimedia>
@@ -62,7 +73,12 @@ struct EnvironmentControls {
 // read from `live` every frame and smoothed by the ramps below. The device
 // pair, Beatrice session (speaker), bufferMs and the environment renderer
 // path are fixed for the lifetime of this call by design.
-inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveSettings& live,int bufferMs,const std::string& source,const std::string& sink,std::atomic<bool>& stop,EnvironmentControls& env,const std::function<void(double,double,double)>& report){
+inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveSettings& live,int bufferMs,const std::string& source,const std::string& sink,std::atomic<bool>& stop,EnvironmentControls& env,const std::function<void(double,double,double,double,long,long,long)>& report){
+ // Windows worker-thread scheduling help (scoped; no-op elsewhere): MMCSS
+ // registration on this thread, execution-speed + timer-resolution
+ // throttling opt-outs, all reverted/raised when the session ends. Called
+ // on the AudioWorker thread that runs this loop, never from the UI thread.
+ voracle::win32::ScopedAudioThreadPriority threadPriority;
 #ifdef _WIN32
  QAudioFormat fmt;fmt.setSampleRate(48000);fmt.setChannelCount(1);fmt.setSampleFormat(QAudioFormat::Float);
  auto inDevice=QMediaDevices::defaultAudioInput(),outDevice=QMediaDevices::defaultAudioOutput();
@@ -83,6 +99,10 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  std::vector<float> mono(raw.size()/inf.bytesPerFrame());
  QByteArray encoded;
  playQueue.reserve(2048);
+ // Backlog instrumentation (see audio-backlog.hpp): device bytes are read
+ // at this device's rate; the 48 kHz userspace queue is sampled per frame.
+ const qint64 captureBytesPerSecond=inf.bytesForDuration(1000000),outputBytesPerSecond=outf.bytesForDuration(1000000);
+ int captureReadyBytes=0;  // unread device bytes as of last sample (0 until first read)
 
  auto* reader=input.start();auto* writer=output.start();
  if(!reader||!writer||input.error()!=QAudio::NoError||output.error()!=QAudio::NoError)throw AudioDeviceError("Cannot start audio devices");
@@ -121,24 +141,35 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  AudioResampler breathDown(1./3);
  std::vector<float> breathVad;breathVad.reserve(512);
  std::array<float,5> previousEnvironment{};bool environmentConfigured=false;
- double compute=0,inEnergy=0,outEnergy=0;size_t frames=0;int quiet=0;bool asleep=false;
+ double compute=0,loopWall=0,inEnergy=0,outEnergy=0;size_t frames=0;int quiet=0;bool asleep=false;
+ int capturePeakMs=0,outputPeakMs=0;long captureResyncs=0;voracle::backlog::BacklogPolicy backlogPolicy;
  while(!stop.load()){
+  const auto loopStart=std::chrono::steady_clock::now();
 #ifdef _WIN32
- QCoreApplication::processEvents(QEventLoop::AllEvents,2);
-#endif
-#ifdef _WIN32
+  // Sample the actual unread device bytes this frame (bytesAvailable); the
+  // backlog policy at frame end uses it (see audio-backlog.hpp). Sampling
+  // here covers frames where the userspace queue was already topped up.
+  captureReadyBytes=int(reader->bytesAvailable());
   while(captureQueue.size()<480&&!stop){
    // Read one 10 ms device chunk, downmix to mono, resample to 48 kHz.
    qint64 got=0;
    while(got<raw.size()&&!stop){
     auto n=reader->read(raw.data()+got,raw.size()-got);
     if(n<0||input.error()!=QAudio::NoError||input.state()==QAudio::StoppedState)throw AudioDeviceError("Audio capture failed");
-    got+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);QThread::msleep(1);}
+    got+=n;
+    if(!n){  // Nothing readable yet: block on readiness, not 1 ms polling.
+     QCoreApplication::processEvents(QEventLoop::AllEvents,2);
+     if(!reader->waitForReadyRead(2))QThread::msleep(1);
+    }
    }
    if(stop)break;
    for(size_t i=0;i<mono.size();i++){mono[i]=0;for(int c=0;c<inf.channelCount();c++)mono[i]+=inf.normalizedSampleValue(raw.constData()+i*inf.bytesPerFrame()+c*inf.bytesPerSample());mono[i]/=inf.channelCount();}
    captureRate.push(mono.data(),mono.size(),captureQueue.appendBuffer());
   }
+  // Instrument the actual unread backlog left after the previous frame's
+  // top-up reads plus what accumulated during processing: bytesAvailable is
+  // the device truth, captureQueue is the 48 kHz userspace remainder.
+  captureReadyBytes=int(reader->bytesAvailable());
   if(stop)break;captureQueue.pop(x.data(),480);
 
 #else
@@ -203,11 +234,35 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    char* p=encoded.data()+i*outf.bytesPerFrame()+c*outf.bytesPerSample();float v=std::clamp(playQueue[i],-1.f,1.f);
    switch(outf.sampleFormat()){case QAudioFormat::Float: {float t=v;memcpy(p,&t,4);break;}case QAudioFormat::Int16:{int16_t t=int16_t(v*32767);memcpy(p,&t,2);break;}case QAudioFormat::Int32:{int32_t t=int32_t(double(v)*2147483647);memcpy(p,&t,4);break;}case QAudioFormat::UInt8:*p=char((v+1)*127.5f);break;default:throw std::runtime_error("Unsupported output format");}
   }
-  qint64 sent=0;while(sent<encoded.size()&&!stop){auto n=writer->write(encoded.constData()+sent,encoded.size()-sent);if(n<0||(output.error()!=QAudio::NoError&&output.error()!=QAudio::UnderrunError)||output.state()==QAudio::StoppedState)throw AudioDeviceError("Audio playback failed");sent+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);QThread::msleep(1);}}
+  qint64 sent=0;while(sent<encoded.size()&&!stop){auto n=writer->write(encoded.constData()+sent,encoded.size()-sent);if(n<0||(output.error()!=QAudio::NoError&&output.error()!=QAudio::UnderrunError)||output.state()==QAudio::StoppedState)throw AudioDeviceError("Audio playback failed");sent+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);if(!writer->waitForBytesWritten(2))QThread::msleep(1);}}
+  // Output occupancy at this sample (Qt: size minus free bytes).
+  outputPeakMs=std::max(outputPeakMs,int(voracle::backlog::outputBacklogMs(qint64(writer->bytesFree()),qint64(output.bufferSize()),outputBytesPerSecond)));
+  // Peak this frame before any drain below can hide it.
+  capturePeakMs=std::max(capturePeakMs,int(voracle::backlog::captureBacklogMs(captureReadyBytes,captureBytesPerSecond)+qint64(captureQueue.size())*1000/48000));
+  // Conservative capture resync (see audio-backlog.hpp): only on excessive
+  // backlog. Drain the device, drop queued audio, reset engine/resamplers
+  // so the next frame starts live instead of replaying stale speech.
+  if(backlogPolicy.excessive(captureReadyBytes,captureBytesPerSecond,qint64(captureQueue.size()))){
+   ++captureResyncs;
+   captureReadyBytes=int(reader->bytesAvailable());  // re-sample before draining
+   if(captureReadyBytes>0)reader->skip(captureReadyBytes);  // documented QIODevice discard
+   captureQueue.clear();captured.clear();pending.clear();
+   captureRate.reset();down.reset();up.reset();engine.reset();
+   breathGate.reset();breathDown.reset();breathVad.clear();
+   quiet=0;asleep=false;
+   captureReadyBytes=int(reader->bytesAvailable());
+  }
+  // The shared report line below emits compute/loopWall/backlog peaks.
 
 #else
   if(pa_simple_write(output.get(),z.data(),sizeof(z),&err)<0)throw AudioDeviceError(pa_strerror(err));
 #endif
-  if(frames%100==0){report(compute,10*std::log10(std::max(inEnergy/48000,1e-12)),10*std::log10(std::max(outEnergy/48000,1e-12)));compute=0;inEnergy=outEnergy=0;}
+  loopWall+=std::chrono::duration<double>(std::chrono::steady_clock::now()-loopStart).count();
+  // Report line (see main.cpp message): RTF stays compute-only (compute/
+  // 1 s over 100 frames). Loop wall time is always reported; the Windows
+  // Qt path additionally passes capture/output backlog peaks and the
+  // resync count (see the Windows block above; zero on Linux, where
+  // pa_simple reads block and bytesAvailable does not exist).
+  if(frames%100==0){report(compute,10*std::log10(std::max(inEnergy/48000,1e-12)),10*std::log10(std::max(outEnergy/48000,1e-12)),loopWall,capturePeakMs,outputPeakMs,captureResyncs);compute=loopWall=0;capturePeakMs=outputPeakMs=0;inEnergy=outEnergy=0;}
  }
 }

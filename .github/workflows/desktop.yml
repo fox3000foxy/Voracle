@@ -49,6 +49,7 @@ jobs:
           cp LICENSE NOTICE package/
           cp android/app/src/main/assets/beatrice-native/*.weights package/models/
           build/locale-test
+          build/audio-backlog-test
           build/breath-gate-test
           python3 tools/voice-pack-fixtures.py "$RUNNER_TEMP/voice-pack-fixtures"
           build/voice-packs-test "$RUNNER_TEMP/voice-pack-fixtures" "$RUNNER_TEMP/voice-packs-work"
@@ -111,6 +112,8 @@ jobs:
           Copy-Item android/app/src/main/assets/beatrice-native/*.weights package/models/
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/locale-test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/audio-backlog-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/breath-gate-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

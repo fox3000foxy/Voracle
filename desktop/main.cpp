@@ -66,9 +66,12 @@ class AudioWorker : public QThread {
    controller.attemptStarted();
    try{
     bool streamUp=false;
-    liveAudio(models.toStdString(),speaker,basePitch,live,buffer,source.toStdString(),sink.toStdString(),stopping,environment,[this,&controller,&streamUp,&emitState](double r,double a,double b){
+    liveAudio(models.toStdString(),speaker,basePitch,live,buffer,source.toStdString(),sink.toStdString(),stopping,environment,[this,&controller,&streamUp,&emitState](double r,double a,double b,double loop,long cap,long out,long resyncs){
      if(!streamUp){streamUp=true;controller.started();emitState();}
-     emit message(tr("RTF %1 | In %2 | Out %3").arg(r,0,'f',2).arg(a,0,'f',1).arg(b,0,'f',1));
+     // loop = wall-clock seconds for the last 100 frames (incl. device
+     // waits); cap/out = peak capture/output backlog ms; resyncs kept
+     // cumulative so background stalls stay visible after they pass.
+     emit message(tr("RTF %1 | Loop %2s | Cap %3ms | Out %4ms | Resync %5 | In %6 | Out %7").arg(r,0,'f',2).arg(loop,0,'f',2).arg(cap).arg(out).arg(resyncs).arg(a,0,'f',1).arg(b,0,'f',1));
     });
     break;  // clean exit only happens on explicit stop
    }catch(const AudioDeviceError &e){
