@@ -37,7 +37,8 @@ inline std::int64_t captureBacklogMs(std::int64_t readyBytes, std::int64_t bytes
     return (bytesPerSecond > 0 && readyBytes > 0) ? readyBytes * 1000 / bytesPerSecond : 0;
 }
 
-// Output occupancy in ms: buffer size minus free bytes (QAudioSink in Qt 6).
+// Output occupancy in ms: buffer size minus free bytes (WASAPI render
+// padding on Windows; bytesFree on the old Qt path).
 inline std::int64_t outputBacklogMs(std::int64_t bytesFree, std::int64_t bufferBytes,
                                     std::int64_t bytesPerSecond) {
     if (bytesPerSecond <= 0 || bufferBytes <= 0) return 0;

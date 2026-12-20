@@ -112,6 +112,10 @@
             <translation>正在加载模型…</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>正在打开音频设备...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>低通上限</translation>
         </message>

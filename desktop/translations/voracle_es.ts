@@ -112,6 +112,10 @@
             <translation>Cargando modelos...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>Abriendo dispositivos de audio...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>Límite pasa-bajos</translation>
         </message>

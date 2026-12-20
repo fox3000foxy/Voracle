@@ -112,6 +112,10 @@
             <translation>Memuat model...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>Membuka perangkat audio...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>Batas lolos rendah</translation>
         </message>

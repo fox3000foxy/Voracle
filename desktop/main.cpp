@@ -6,11 +6,13 @@
 #include "locale.hpp"
 #include "tray.hpp"
 #include "voice-packs.hpp"
+#include "startup-timing.hpp"
 #ifdef VORACLE_AUDIO
 #include "live.hpp"
+#include "device-enumeration.hpp"
 #include <QThread>
 #ifdef _WIN32
-#include <QtMultimedia>
+#include <QDebug>
 #endif
 class AudioWorker : public QThread {
  Q_OBJECT
@@ -25,6 +27,8 @@ class AudioWorker : public QThread {
  signals: void message(QString);
  // (recovery::State, next delay in ms, consecutive failures)
  signals: void captureStateChanged(int,int,int);
+ // Session stage from liveAudio: 0 = opening audio devices, 1 = loading models.
+ signals: void stageChanged(int);
  protected:
  void run() override {
   using namespace voracle::recovery;
@@ -37,9 +41,11 @@ class AudioWorker : public QThread {
   auto devicePresent=[&](const QString &id,bool isInput){
    if(id.isEmpty())return true;
 #ifdef _WIN32
-   for(const auto &d:(isInput?QMediaDevices::audioInputs():QMediaDevices::audioOutputs()))
-    if(QString::fromUtf8(d.id())==id||d.description()==id)return true;
-   return false;
+   // Native MMDevice presence (windows-mmdevice.hpp): same ids/labels Qt
+   // reports, without loading Qt's multimedia backend just to re-check.
+   // Runs on this worker thread; the check happens only at (re)start, not
+   // per frame, and a miss parks in WaitingDevice below.
+   return voracle::devices::nativeDevicePresent(id,isInput);
 #else
    QProcess proc;proc.start(QStringLiteral("pactl"),{QStringLiteral("list"),QStringLiteral("short"),isInput?QStringLiteral("sources"):QStringLiteral("sinks")});
    if(!proc.waitForFinished(1000))return false;
@@ -72,7 +78,7 @@ class AudioWorker : public QThread {
      // waits); cap/out = peak capture/output backlog ms; resyncs kept
      // cumulative so background stalls stay visible after they pass.
      emit message(tr("RTF %1 | Loop %2s | Cap %3ms | Out %4ms | Resync %5 | In %6 | Out %7").arg(r,0,'f',2).arg(loop,0,'f',2).arg(cap).arg(out).arg(resyncs).arg(a,0,'f',1).arg(b,0,'f',1));
-    });
+    },[this](int stage){emit stageChanged(stage);});
     break;  // clean exit only happens on explicit stop
    }catch(const AudioDeviceError &e){
     if(stopping.load())break;
@@ -106,6 +112,85 @@ class AudioWorker : public QThread {
  QWaitCondition waitCondition_;
  std::atomic<int> deviceEvents_{0};
 };
+// Runs device enumeration off the GUI thread (see device-enumeration.hpp).
+// The GUI-side RefreshController coalesces requests, so at most one
+// enumeration is ever outstanding. An executor QObject is moved onto a
+// dedicated QThread running exec(): enumerationFinished is queued back to
+// the window, all widget work stays on the GUI thread. Queued invocation
+// must target the executor (whose affinity is the worker thread); invoking
+// on the QThread object itself would dispatch to the GUI thread that
+// created it.
+//
+// Windows: enumeration and hotplug are native MMDevice (see
+// windows-mmdevice.hpp). The executor owns this thread's MTA COM apartment,
+// the IMMDeviceEnumerator and the IMMNotificationClient; callbacks arrive
+// on RPC threads and are delivered to the window queued, with a QPointer
+// guard, so no callback can touch the window after destruction. Teardown
+// (deleteLater after thread finish) unregisters the callback before
+// CoUninitialize (QTBUG-120198): the client is disabled, unregistered and
+// released while the apartment is still up, then the apartment is closed.
+class DeviceEnumerationExecutor : public QObject {
+ Q_OBJECT
+ public:
+ std::atomic<bool> stopping_{false};
+ std::atomic<quint64> queuedGeneration_{0};
+ DeviceEnumerationExecutor(){qRegisterMetaType<voracle::devices::Enumeration>("voracle::devices::Enumeration");}
+ ~DeviceEnumerationExecutor() override {
+#ifdef _WIN32
+  shutdownNative();
+#endif
+ }
+ // Runs on the worker thread (queued before the first enumeration).
+ void init(QObject *hotplugContext,std::function<void()> onChanged){
+#ifdef _WIN32
+  com_.initialize();
+  if(!com_.usable()){
+   qWarning()<<"Voracle: device worker CoInitializeEx failed:"<<voracle::devices::win::formatHResult(com_.result());
+   return;
+  }
+  const HRESULT hr=voracle::devices::win::createEnumerator(enumerator_);
+  if(FAILED(hr)){
+   qWarning()<<"Voracle: device worker MMDeviceEnumerator failed:"<<voracle::devices::win::formatHResult(hr);
+   return;
+  }
+  // The constructor leaves the refcount at 1; ComPtr adopts that reference
+  // and COM adds its own while registered.
+  notification_client_.reset(new voracle::devices::win::MMDeviceNotificationClient(hotplugContext,onChanged));
+  const HRESULT regHr=enumerator_->RegisterEndpointNotificationCallback(notification_client_.get());
+  if(FAILED(regHr)){
+   qWarning()<<"Voracle: RegisterEndpointNotificationCallback failed:"<<voracle::devices::win::formatHResult(regHr);
+   notification_client_.reset();
+   enumerator_.reset();
+  }
+#else
+  (void)hotplugContext;(void)onChanged;
+#endif
+ }
+ void doEnumerate(){
+  if(stopping_.load())return;
+  const quint64 generation=queuedGeneration_.load();
+  auto result=voracle::devices::enumerateDevices(&stopping_);
+  if(stopping_.load())return;
+  emit enumerationFinished(generation,result);
+ }
+ signals: void enumerationFinished(quint64 generation,voracle::devices::Enumeration result);
+ private:
+#ifdef _WIN32
+ void shutdownNative() noexcept {
+  // Runs in the destructor on the worker thread (deleteLater after finish).
+  // Order matters: stop callbacks, unregister, release, then uninitialize.
+  if(notification_client_)notification_client_->setEnabled(false);
+  if(enumerator_&&notification_client_)
+   enumerator_->UnregisterEndpointNotificationCallback(notification_client_.get());
+  notification_client_.reset();
+  enumerator_.reset();
+  com_.shutdown();
+ }
+ voracle::devices::win::ScopedComInitializer com_;
+ voracle::devices::win::ComPtr<IMMDeviceEnumerator> enumerator_;
+ voracle::devices::win::ComPtr<voracle::devices::win::MMDeviceNotificationClient> notification_client_;
+#endif
+};
 #endif
 
 class Toggle : public QCheckBox {
@@ -137,11 +222,15 @@ class Window : public QWidget {
 #ifdef VORACLE_AUDIO
     AudioWorker *worker=nullptr;
     QComboBox *input=new QComboBox,*output=new QComboBox;
-#ifdef _WIN32
-    QMediaDevices *mediaDevices=nullptr;
-#else
+    QPushButton *startButton=nullptr;
+#ifndef _WIN32
     QTimer *deviceTimer=nullptr;
 #endif
+    QThread *deviceThread=nullptr;
+    DeviceEnumerationExecutor *deviceExecutor=nullptr;
+    voracle::devices::RefreshController deviceRefresh_;
+    QList<voracle::devices::Entry> inputEntries_,outputEntries_;
+    bool devicesLoaded_=false;  // first enumeration applied; Start gating is live
 #endif
     QSystemTrayIcon *tray=nullptr;
     bool trayAvailable=false;
@@ -211,74 +300,101 @@ class Window : public QWidget {
         e.volume=prefs.value(k+"ambience",100).toInt();e.gain=prefs.value(k+"voice",0).toInt();
         e.intensity=prefs.value(k+"intensity",100).toInt();e.hp=prefs.value(k+"hp",20).toInt();e.lp=prefs.value(k+"lp",12000).toInt();
     }
-    static bool comboSelectionPresent(QComboBox *combo){
-        const int i=combo->currentIndex();
-        if(i<0)return false;
-        auto *model=qobject_cast<QStandardItemModel*>(combo->model());
-        auto *item=model?model->item(i):nullptr;
-        return !item||item->isEnabled();
+    // Start is enabled only when the capture worker is not running (then it
+    // acts as Stop) and both combos hold a present, enabled selection from a
+    // completed enumeration. Validity is computed live so picking a valid
+    // device after an unavailable one re-enables Start immediately.
+    void updateStartEnabled(){
+        if(!startButton)return;
+        if(worker){startButton->setEnabled(true);return;}
+        startButton->setEnabled(devicesLoaded_&&voracle::devices::selectionPresent(inputEntries_,input->currentIndex())&&voracle::devices::selectionPresent(outputEntries_,output->currentIndex()));
     }
-    // Rebuilds the device lists preserving the current selection by id.
-    // A previously selected device that is currently absent stays as a
-    // disabled "unavailable" entry with its id: it is never silently
-    // replaced by another device, and recovery keys off the id.
-    void refreshDevices(){
-        if(!input||!output)return;
-        const QVariant inData=input->currentData(),outData=output->currentData();
-        const bool haveIn=input->currentIndex()>=0,haveOut=output->currentIndex()>=0;
-        const QSignalBlocker blockIn(input),blockOut(output);
-        input->clear();output->clear();
-#ifdef _WIN32
-        for(const auto &d:QMediaDevices::audioInputs())input->addItem(d.description(),d.id());
-        for(const auto &d:QMediaDevices::audioOutputs())output->addItem(d.description(),d.id());
-        auto restore=[](QComboBox *combo,const QVariant &data,bool have,const QByteArray &def,const QString &missing){
-            int index=have?combo->findData(data):-1;
-            if(index<0&&have&&!data.toByteArray().isEmpty()){
-                index=combo->count();combo->addItem(missing,data);
-                if(auto *model=qobject_cast<QStandardItemModel*>(combo->model()))
-                    if(auto *item=model->item(index))item->setEnabled(false);
-            }
-            if(index<0)index=combo->findData(QVariant(def));
-            if(index<0&&combo->count()>0)index=0;
-            combo->setCurrentIndex(qMax(0,index));
-        };
-        restore(input,inData,haveIn,QMediaDevices::defaultAudioInput().id(),tr("Microphone unavailable"));
-        restore(output,outData,haveOut,QMediaDevices::defaultAudioOutput().id(),tr("Output unavailable"));
-#else
-        input->addItem(tr("Default"),QString());output->addItem(tr("Default"),QString());
-        // Enumerate PulseAudio sources/sinks via pactl (names double as ids).
-        auto enumerate=[&](QComboBox *combo,const char *kind){
-            QProcess proc;proc.start("pactl",{"list","short",kind});
-            if(!proc.waitForFinished(1000))return;
-            for(const auto &line:QString::fromUtf8(proc.readAllStandardOutput()).split('\n')){
-                const auto fields=line.split('\t');
-                if(fields.size()>1)combo->addItem(fields[1],fields[1]);
-            }
-        };
-        enumerate(input,"sources");enumerate(output,"sinks");
-        auto restore=[](QComboBox *combo,const QVariant &data,bool have,const QString &missing){
-            int index=have?combo->findData(data):-1;
-            if(index<0&&have&&!data.toByteArray().isEmpty()){
-                index=combo->count();combo->addItem(missing,data);
-                if(auto *model=qobject_cast<QStandardItemModel*>(combo->model()))
-                    if(auto *item=model->item(index))item->setEnabled(false);
-            }
-            if(index<0)index=combo->findData(QVariant(QString()));
-            if(index<0&&combo->count()>0)index=0;
-            combo->setCurrentIndex(qMax(0,index));
-        };
-        restore(input,inData,haveIn,tr("Microphone unavailable"));
-        restore(output,outData,haveOut,tr("Output unavailable"));
+    // Applies an enumeration result on the GUI thread (see
+    // device-enumeration.hpp): rebuilds both combos preserving the selection
+    // by id, refreshes Start/combo enablement, and wakes a parked recovery
+    // wait when the selected device is present again. A previously selected
+    // but absent device stays as a disabled "unavailable" entry with its id;
+    // it is never silently replaced by another device, and the combos stay
+    // editable so the user can pick a different device.
+    void applyDevices(const voracle::devices::Enumeration &result){
+        using namespace voracle::devices;
+        QList<Entry> inputs=result.inputs,outputs=result.outputs;
+#ifndef _WIN32
+        inputs.prepend({QByteArray(),tr("Default"),true});
+        outputs.prepend({QByteArray(),tr("Default"),true});
 #endif
-    }
-    void onDevicesChanged(){
-        refreshDevices();
+        auto fill=[](QComboBox *combo,const QList<Entry> &entries,const QByteArray &previousId,bool havePrevious,const QByteArray &defaultId,const QString &missing){
+            const Restore restore=restoreSelection(entries,previousId,havePrevious,defaultId);
+            const QSignalBlocker block(combo);
+            combo->clear();
+            for(const auto &e:entries)combo->addItem(e.label,e.id);
+            if(restore.appendUnavailable){
+                combo->addItem(missing,previousId);
+                if(auto *model=qobject_cast<QStandardItemModel*>(combo->model()))
+                    if(auto *item=model->item(combo->count()-1))item->setEnabled(false);
+            }
+            if(combo->count()>0)combo->setCurrentIndex(qBound(0,restore.index,combo->count()-1));
+        };
+        fill(input,inputs,input->currentData().toByteArray(),input->currentIndex()>=0,result.defaultInput,tr("Microphone unavailable"));
+        fill(output,outputs,output->currentData().toByteArray(),output->currentIndex()>=0,result.defaultOutput,tr("Output unavailable"));
+        inputEntries_=inputs;outputEntries_=outputs;
+        const bool wasLoading=!devicesLoaded_;
+        devicesLoaded_=true;
+        const bool locked=captureState==static_cast<int>(voracle::recovery::State::Running);
+        input->setEnabled(!locked);output->setEnabled(!locked);
+        if(wasLoading){
+            voracle::startup::timer().mark("devices-ready");
+            if(!worker)status->setText(selectionPresent(inputEntries_,input->currentIndex())&&selectionPresent(outputEntries_,output->currentIndex())?tr("CPU ready"):tr("No audio devices found"));
+        }
+        updateStartEnabled();
         // While parked waiting for the selected microphone, a present
-        // selection wakes the worker's backoff wait for an immediate
-        // retry. The worker re-checks presence itself before opening
-        // any stream, so shortcuts here cannot start a wrong device.
-        if(worker&&captureState==static_cast<int>(voracle::recovery::State::WaitingDevice)&&comboSelectionPresent(input))
+        // selection wakes the worker's backoff wait for an immediate retry.
+        // The worker re-checks presence itself before opening any stream, so
+        // shortcuts here cannot start a wrong device.
+        if(worker&&captureState==static_cast<int>(voracle::recovery::State::WaitingDevice)&&selectionPresent(inputEntries_,input->currentIndex()))
             worker->notifyDeviceAvailable();
+    }
+    void startEnumeration(){
+        if(!deviceThread){
+            deviceThread=new QThread;
+            deviceExecutor=new DeviceEnumerationExecutor;
+            deviceExecutor->moveToThread(deviceThread);
+            connect(deviceThread,&QThread::finished,deviceExecutor,&QObject::deleteLater);
+            connect(deviceExecutor,&DeviceEnumerationExecutor::enumerationFinished,this,&Window::onEnumerationFinished);
+            deviceThread->start();
+            auto *executor=deviceExecutor;
+            QObject *context=this;
+            std::function<void()> changed=[this]{requestDeviceRefresh();};
+            QMetaObject::invokeMethod(executor,[executor,context,changed]{executor->init(context,changed);},Qt::QueuedConnection);
+        }
+        deviceExecutor->queuedGeneration_.store(deviceRefresh_.generation());
+        QMetaObject::invokeMethod(deviceExecutor,&DeviceEnumerationExecutor::doEnumerate,Qt::QueuedConnection);
+    }
+    // Cancels any pending enumeration (checked between/inside backend
+    // calls on the worker thread) and asks its event loop to exit. Never
+    // blocks: callers that must wait use a bounded QThread::wait.
+    void stopDeviceEnumeration(){
+        if(!deviceExecutor)return;
+        deviceExecutor->stopping_.store(true);
+        QMetaObject::invokeMethod(deviceExecutor,[]{QThread::currentThread()->quit();},Qt::QueuedConnection);
+    }
+    // Coalescing entry point for every refresh trigger (initial load,
+    // hotplug signal, Linux polling timer): at most one enumeration runs at
+    // a time and requests arriving during a run collapse into one follow-up.
+    void requestDeviceRefresh(){
+        if(deviceRefresh_.request())startEnumeration();
+    }
+    void onDevicesChanged(){requestDeviceRefresh();}
+    void onEnumerationFinished(quint64 generation,voracle::devices::Enumeration result){
+        bool restart=false;
+        if(!deviceRefresh_.finish(generation,restart))return;  // stale or shutting down
+        applyDevices(result);
+        if(voracle::startup::enabled()){
+            char stage[64];
+            std::snprintf(stage,sizeof(stage),"devices-applied worker=%lldms",(long long)result.durationMs);
+            voracle::startup::timer().mark(stage);
+        }
+        if(restart)startEnumeration();
     }
     void environmentPanel(QVBoxLayout* a){
         section(a,tr("POST-TREATMENT EFFECTS"));
@@ -358,10 +474,12 @@ class Window : public QWidget {
             quitting=true;
             if(tray)tray->hide();
 #ifdef VORACLE_AUDIO
+            deviceRefresh_.invalidate();
+            stopDeviceEnumeration();
             if(worker)worker->stop();
 #endif
         });
-        if(!trayAvailable)return;  // closeEvent then closes normally
+        if(!trayAvailable){voracle::startup::timer().mark("tray-skipped");return;}  // closeEvent then closes normally
         auto *menu=new QMenu(this);
         auto *showAction=menu->addAction(tr("Show"));
         connect(showAction,&QAction::triggered,this,[this]{showWindow();});
@@ -375,6 +493,7 @@ class Window : public QWidget {
             if(reason==QSystemTrayIcon::Trigger||reason==QSystemTrayIcon::DoubleClick)showWindow();
         });
         tray->show();
+        voracle::startup::timer().mark("tray-shown");
     }
 protected:
     // Close hides to the tray while capture continues; without a tray
@@ -387,6 +506,8 @@ protected:
         quitting=true;
         if(tray)tray->hide();
 #ifdef VORACLE_AUDIO
+        deviceRefresh_.invalidate();
+        stopDeviceEnumeration();
         if(worker)worker->stop();
 #endif
         event->accept();
@@ -404,10 +525,32 @@ public:
     ~Window(){
         if(tray)tray->hide();
 #ifdef VORACLE_AUDIO
-        if(worker){worker->stop();worker->wait();}
+        // Drop late enumeration results first, then stop the workers. Both
+        // workers observe stop and exit; the waits are bounded so a stuck
+        // backend call at teardown cannot hang shutdown forever.
+        deviceRefresh_.invalidate();
+        stopDeviceEnumeration();
+        if(worker){
+            worker->stop();
+            if(!worker->wait(2000)){
+                // Stream teardown is stuck (device/driver). Detach the
+                // object instead of blocking the UI: it deletes itself
+                // once the thread finally finishes.
+                connect(worker,&QThread::finished,worker,&QObject::deleteLater);
+            }else{
+                worker->deleteLater();
+            }
+            worker=nullptr;
+        }
+        if(deviceThread){
+            if(deviceThread->wait(2000))deviceThread->deleteLater();
+            else connect(deviceThread,&QThread::finished,deviceThread,&QObject::deleteLater);
+            deviceThread=nullptr;deviceExecutor=nullptr;  // executor self-deletes on thread finish
+        }
 #endif
     }
     Window(){
+        voracle::startup::timer().mark("window-ctor-enter");
         setWindowTitle("Voracle");setMinimumWidth(350);resize(390,qMin(620,QGuiApplication::primaryScreen()->availableGeometry().height()-48));
         auto *root=new QVBoxLayout(this);root->setContentsMargins(0,0,0,0);root->addWidget(pages);
         QVBoxLayout *footer=nullptr;auto *l=page(&footer);auto *header=new QHBoxLayout;header->addWidget(label("Voracle","heading"));header->addStretch();
@@ -419,6 +562,7 @@ public:
         auto builtinCatalog=QJsonDocument::fromJson(catalogFile.readAll()).object();
         if(builtinCatalog.value("voices").toArray().isEmpty()) throw std::runtime_error("Empty voice catalog");
         catalog=voracle::packs::loadCatalog(builtinCatalog,packsRoot);
+        voracle::startup::timer().mark("catalog-loaded");
         QMap<QString,QString> packNames;
         QMap<QString,QString> packIconPaths;
         for(const auto &pack:catalog.packs){packNames.insert(pack.packId,pack.name);if(!pack.iconPath.isEmpty())packIconPaths.insert(pack.packId,pack.iconPath);}
@@ -466,30 +610,35 @@ public:
         l->addWidget(enhance);range(l,tr("Additional pitch"),"beatricePitch",-12,12,0,tr(" semitones"));
 #ifdef VORACLE_AUDIO
         section(l,tr("DEVICES"));
-        refreshDevices();
-#ifdef _WIN32
-        mediaDevices=new QMediaDevices(this);
-        connect(mediaDevices,&QMediaDevices::audioInputsChanged,this,[this]{onDevicesChanged();});
-        connect(mediaDevices,&QMediaDevices::audioOutputsChanged,this,[this]{onDevicesChanged();});
-#else
-        // PulseAudio's simple API has no hotplug signal: refresh the
-        // (cheap) pactl listing a few times per minute while capture is
-        // intended, so a reconnected microphone is picked up promptly.
+        // Initial loading state: enumeration runs on the device worker,
+        // Start stays disabled until a valid device pair is applied (see
+        // applyDevices/updateStartEnabled). Kick it off here, before the
+        // rest of the UI is built, so it overlaps the remaining layout work.
+        status->setText(tr("Detecting audio devices..."));
+        input->setEnabled(false);output->setEnabled(false);
+        voracle::startup::timer().mark("devices-requested");
+        requestDeviceRefresh();
+#ifndef _WIN32
+        // PulseAudio's simple API has no hotplug signal: poll the pactl
+        // listing (off-thread and coalesced) while capture is intended, so
+        // a reconnected microphone is picked up promptly.
         deviceTimer=new QTimer(this);deviceTimer->setInterval(3000);
         connect(deviceTimer,&QTimer::timeout,this,[this]{onDevicesChanged();});
 #endif
         l->addWidget(label(tr("Microphone"),"muted"));l->addWidget(input);
         l->addWidget(label(tr("Output / virtual cable"),"muted"));l->addWidget(output);
-        status->setText(tr("CPU ready"));
 #endif
         section(l,tr("CONTROLS"));range(l,tr("Input volume"),"inputGain",0,200,100,"%");range(l,tr("Output volume"),"volume",0,200,80,"%");
         section(l,tr("NOISE REDUCTION"));auto *row=new QHBoxLayout;
         for(int i=0;i<2;++i){auto *w=new QFrame;w->setObjectName("panel");auto *v=new QVBoxLayout(w);noise(v,i?tr("Output"):tr("Input"),i?"rnnoisePost":"rnnoise",i,i?70:100);row->addWidget(w);}
         l->addLayout(row);auto *start=new QPushButton(tr("Start conversion"));start->setObjectName("primary");start->setEnabled(false);footer->addWidget(start);l->addStretch();
 #ifdef VORACLE_AUDIO
-        start->setEnabled(true);
+        startButton=start;
         connect(start,&QPushButton::clicked,this,[=,this]{
             if(worker){worker->stop();start->setEnabled(false);return;}
+            // Re-validate at click time: Start is gated on the applied
+            // enumeration, but a refresh may have landed since.
+            if(!devicesLoaded_||!voracle::devices::selectionPresent(inputEntries_,input->currentIndex())||!voracle::devices::selectionPresent(outputEntries_,output->currentIndex())){requestDeviceRefresh();updateStartEnabled();return;}
             auto selectedVoice=voice->currentData().toJsonObject();
             QString models=selectedVoice.value("modelsDir").toString();
             if(models.isEmpty()){
@@ -516,6 +665,9 @@ public:
             }
             updateEnvironment();
             connect(worker,&AudioWorker::message,status,&QLabel::setText);
+            // Session stage: distinguish a slow device open (activation /
+            // stream start) from slow model construction (see live.hpp).
+            connect(worker,&AudioWorker::stageChanged,this,[this](int stage){status->setText(stage==1?tr("Loading models..."):tr("Opening audio devices..."));});
             connect(worker,&AudioWorker::captureStateChanged,this,[this](int state,int delayMs,int){
                 using State=voracle::recovery::State;
                 const auto previous=static_cast<State>(captureState);
@@ -531,14 +683,14 @@ public:
                 else if(current==State::Failed)status->setText(tr("Audio recovery failed. Press Start conversion to try again."));
             });
             connect(worker,&QThread::finished,this,[=,this]{
-                worker->deleteLater();worker=nullptr;start->setEnabled(true);start->setText(tr("Start conversion"));input->setEnabled(true);output->setEnabled(true);
+                worker->deleteLater();worker=nullptr;start->setText(tr("Start conversion"));input->setEnabled(true);output->setEnabled(true);updateStartEnabled();
 #ifndef _WIN32
                 if(deviceTimer)deviceTimer->stop();
 #endif
                 if(captureState==static_cast<int>(voracle::recovery::State::WaitingRetry)||captureState==static_cast<int>(voracle::recovery::State::WaitingDevice))status->setText(tr("CPU ready"));
                 captureState=static_cast<int>(voracle::recovery::State::Stopped);
             });
-            start->setText(tr("Stop"));input->setEnabled(false);output->setEnabled(false);status->setText(tr("Loading models..."));captureState=static_cast<int>(voracle::recovery::State::Running);worker->start();
+            start->setText(tr("Stop"));input->setEnabled(false);output->setEnabled(false);status->setText(tr("Opening audio devices..."));captureState=static_cast<int>(voracle::recovery::State::Running);worker->start();
 #ifndef _WIN32
             deviceTimer->start();
 #endif
@@ -549,6 +701,10 @@ public:
         // selection applies at the next manual start, never silently.
         connect(input,&QComboBox::activated,this,[this,start](int){if(worker){worker->stop();start->setEnabled(false);}});
         connect(output,&QComboBox::activated,this,[this,start](int){if(worker){worker->stop();start->setEnabled(false);}});
+        // Keep Start's validity in sync with the selection (e.g. picking a
+        // valid device after the selected one became unavailable).
+        connect(input,&QComboBox::currentIndexChanged,this,[this](int){updateStartEnabled();});
+        connect(output,&QComboBox::currentIndexChanged,this,[this](int){updateStartEnabled();});
 #endif
         auto *a=page();auto *back=new QPushButton(tr("Back"));a->addWidget(back);a->addWidget(label(tr("Advanced settings"),"heading"));
         auto toggleRow=[this](QVBoxLayout *l,const QString &name,const QString &key,bool def){
@@ -570,10 +726,15 @@ public:
         a->addStretch();
         connect(settings,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(1);});connect(back,&QPushButton::clicked,this,[this]{pages->setCurrentIndex(0);});
         setupTray();
+        voracle::startup::timer().mark("window-built");
     }
 };
 int main(int argc,char **argv){
+    auto &startupTimer=voracle::startup::timer();
+    startupTimer.begin();
+    startupTimer.mark("main-enter");
     QApplication app(argc,argv);
+    startupTimer.mark("qt-app");
     // Automatic UI language from the system locale (regional variants fall
     // back to the base language, unsupported locales to English; see
     // locale.hpp). Catalogs are embedded, so no external files are needed
@@ -603,7 +764,10 @@ QSlider::groove:horizontal{height:5px;background:#46525b;border-radius:2px;}
 QSlider::sub-page:horizontal{background:#00c9b0;border-radius:2px;}
 QSlider::handle:horizontal{background:#00c9b0;width:14px;margin:-5px 0;border-radius:7px;}
 )");
+    startupTimer.mark("qt-setup");
     Window w;w.show();
+    startupTimer.mark("window-shown");
+    QTimer::singleShot(0,&app,[&startupTimer]{startupTimer.mark("first-loop-turn");});
     if(app.arguments().contains("--smoke"))QTimer::singleShot(100,&app,&QApplication::quit);
     return app.exec();
 }

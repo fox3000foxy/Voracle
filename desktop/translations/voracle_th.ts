@@ -112,6 +112,10 @@
             <translation>กำลังโหลดโมเดล...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>กำลังเปิดอุปกรณ์เสียง...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>ขีดจำกัดกรองความถี่ต่ำ</translation>
         </message>

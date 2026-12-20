@@ -112,6 +112,10 @@
             <translation>モデルを読み込み中です…</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>オーディオデバイスを開いています…</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>ローパス上限</translation>
         </message>

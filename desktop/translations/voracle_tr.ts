@@ -112,6 +112,10 @@
             <translation>Modeller yükleniyor...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>Ses aygıtları açılıyor...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>Alçak geçiren sınır</translation>
         </message>

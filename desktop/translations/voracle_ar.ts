@@ -112,6 +112,10 @@
             <translation>جارٍ تحميل النماذج...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>فتح أجهزة الصوت...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>حد التمرير المنخفض</translation>
         </message>

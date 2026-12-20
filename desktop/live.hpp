@@ -7,21 +7,25 @@
 // Background (window occluded) latency: the loop is paced by device reads
 // and playback writes, so it must never block long or accumulate stale
 // capture. Windows: ScopedAudioThreadPriority (win32-thread-priority.hpp)
-// opts this thread out of MMCSS/power throttling for the session. The
-// capture backlog is sampled every frame (Qt bytesAvailable plus the 48 kHz
-// queue) and the output occupancy + loop wall time are instrumented
-// separately from compute RTF (see audio-backlog.hpp); an excessive
-// backlog resyncs (drain + reset) instead of chasing stale audio.
+// opts this thread out of MMCSS/power throttling for the session, and
+// capture/render are native WASAPI shared-mode streams (windows-wasapi.hpp:
+// endpoint mix format, packet release, silent/discontinuity handling).
+// The capture backlog is sampled every frame (queued WASAPI packets plus
+// the 48 kHz queue) and the output occupancy + loop wall time are
+// instrumented separately from compute RTF (see audio-backlog.hpp); an
+// excessive backlog resyncs (drain + reset) instead of chasing stale
+// audio. The `stage` callback reports opening-audio (0) vs loading-models
+// (1) so the UI status can tell a slow device open from slow model loads.
 #include "audio-queue.hpp"
 #include "audio-backlog.hpp"
 #include "breath_gate.hpp"
 #include "live-settings.hpp"
 #include "stream.hpp"
+#include "startup-timing.hpp"
 #include "win32-thread-priority.hpp"
 #include "environment_renderer.h"
 #ifdef _WIN32
-#include <QtMultimedia>
-#include <QThread>
+#include "windows-wasapi.hpp"
 #else
 #include <pulse/simple.h>
 #include <pulse/error.h>
@@ -30,12 +34,15 @@
 #include <QCoreApplication>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <cmath>
 #include <functional>
 #include <chrono>
 #include <algorithm>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 // A capture/playback device or stream failure (disconnect, busy device,
 // backend error): retryable by the AudioWorker recovery loop. Anything
@@ -73,39 +80,52 @@ struct EnvironmentControls {
 // read from `live` every frame and smoothed by the ramps below. The device
 // pair, Beatrice session (speaker), bufferMs and the environment renderer
 // path are fixed for the lifetime of this call by design.
-inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveSettings& live,int bufferMs,const std::string& source,const std::string& sink,std::atomic<bool>& stop,EnvironmentControls& env,const std::function<void(double,double,double,double,long,long,long)>& report){
+inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveSettings& live,int bufferMs,const std::string& source,const std::string& sink,std::atomic<bool>& stop,EnvironmentControls& env,const std::function<void(double,double,double,double,long,long,long)>& report,const std::function<void(int)>& stage=[](int){}){
  // Windows worker-thread scheduling help (scoped; no-op elsewhere): MMCSS
  // registration on this thread, execution-speed + timer-resolution
  // throttling opt-outs, all reverted/raised when the session ends. Called
  // on the AudioWorker thread that runs this loop, never from the UI thread.
  voracle::win32::ScopedAudioThreadPriority threadPriority;
 #ifdef _WIN32
- QAudioFormat fmt;fmt.setSampleRate(48000);fmt.setChannelCount(1);fmt.setSampleFormat(QAudioFormat::Float);
- auto inDevice=QMediaDevices::defaultAudioInput(),outDevice=QMediaDevices::defaultAudioOutput();
- // `source`/`sink` carry the selected device id (description accepted for
- // compatibility). A named device that is no longer present is an error,
- // never a silent fallback to the system default microphone.
- bool inFound=source.empty(),outFound=sink.empty();
- for(const auto& d:QMediaDevices::audioInputs())if(d.id()==QByteArray::fromStdString(source)||d.description().toStdString()==source){inDevice=d;inFound=true;}
- for(const auto& d:QMediaDevices::audioOutputs())if(d.id()==QByteArray::fromStdString(sink)||d.description().toStdString()==sink){outDevice=d;outFound=true;}
- if(!inFound||!outFound)throw AudioDeviceError("Audio device unavailable");
- auto inf=inDevice.isFormatSupported(fmt)?fmt:inDevice.preferredFormat();
- auto outf=outDevice.isFormatSupported(fmt)?fmt:outDevice.preferredFormat();
- QAudioSource input(inDevice,inf);QAudioSink output(outDevice,outf);
- input.setBufferSize(inf.bytesForDuration(bufferMs*1000));output.setBufferSize(outf.bytesForDuration(bufferMs*1000));
- AudioResampler captureRate(48000./inf.sampleRate()),playRate(outf.sampleRate()/48000.);
+ // Native WASAPI shared-mode streams (windows-wasapi.hpp) -- no Qt
+ // Multimedia anywhere on this path. Endpoint activation takes the
+ // *selected* endpoint id (UTF-8 MMDevice id from native enumeration;
+ // friendly names still accepted for selections stored by older builds);
+ // an empty selection is the system default (eMultimedia). A named device
+ // that is no longer present throws WasapiError below and is surfaced as
+ // AudioDeviceError -- never a silent fallback to a different device.
+ // Opt-in stage timing (VORACLE_STARTUP_TIMING) marks each open stage so a
+ // stall after resolution (model construction, first frames) is visible.
+ stage(0);  // opening audio devices (UI status, before models load)
+ voracle::startup::timer().mark("wasapi-open-begin");
+ voracle::wasapi::CaptureStream capture;
+ voracle::wasapi::RenderStream render;
+ // `stage(0)` (opening audio) precedes the opens; both opens throw
+ // WasapiError on failure, converted at the bottom of this block.
+ try {
+  capture.open(source,&stop);
+  voracle::startup::timer().mark("wasapi-capture-opened");
+  const std::uint32_t requestedFrames = std::uint32_t(std::max(bufferMs,10)) * capture.format().sampleRate / 1000;
+  render.open(sink,&stop,requestedFrames);
+ } catch(const voracle::wasapi::WasapiError& e) {
+  throw AudioDeviceError(e.what());
+ }
+ voracle::startup::timer().mark("wasapi-render-opened");
+ const auto& inf=capture.format();
+ const auto& outf=render.format();
+ // A render edge case WASAPI permits but the loop cannot pace: zero rates
+ // are already rejected by the format decoder; guard the divisions anyway.
+ if(inf.sampleRate==0||outf.sampleRate==0)throw AudioDeviceError("Audio device unavailable");
+ AudioResampler captureRate(48000./double(inf.sampleRate)),playRate(double(outf.sampleRate)/48000.);
  AudioQueue captureQueue(2048);std::vector<float> playQueue;
- QByteArray raw(inf.bytesForFrames(inf.sampleRate()/100),0);
- std::vector<float> mono(raw.size()/inf.bytesPerFrame());
- QByteArray encoded;
  playQueue.reserve(2048);
- // Backlog instrumentation (see audio-backlog.hpp): device bytes are read
- // at this device's rate; the 48 kHz userspace queue is sampled per frame.
- const qint64 captureBytesPerSecond=inf.bytesForDuration(1000000),outputBytesPerSecond=outf.bytesForDuration(1000000);
- int captureReadyBytes=0;  // unread device bytes as of last sample (0 until first read)
-
- auto* reader=input.start();auto* writer=output.start();
- if(!reader||!writer||input.error()!=QAudio::NoError||output.error()!=QAudio::NoError)throw AudioDeviceError("Cannot start audio devices");
+ // Backlog instrumentation (see audio-backlog.hpp): device bytes are the
+ // queued WASAPI frames at each endpoint's mix rate; the 48 kHz userspace
+ // queue is sampled per frame.
+ const std::int64_t captureBytesPerSecond=inf.bytesPerSecond(),outputBytesPerSecond=outf.bytesPerSecond();
+ std::int64_t captureReadyBytes=0;  // unread device bytes as of last sample (0 until first read)
+ std::vector<float> packetMono;
+ voracle::wasapi::CaptureStream::Packet packet;
 #else
  pa_sample_spec spec{PA_SAMPLE_FLOAT32NE,48000,1};
  int err=0;
@@ -121,7 +141,13 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  // audio callback path beyond the rare enable-edge recreate below (fresh
  // state instead of resurrecting a stale one).
  Noise preNoise(rnnoise_create(nullptr),rnnoise_destroy),postNoise(rnnoise_create(nullptr),rnnoise_destroy);
+ // Models load after the audio endpoints are open (see stage(1) below):
+ // the UI can now distinguish "Opening audio devices..." from the actual
+ // model construction, which is the remaining potentially slow step.
+ stage(1);  // loading models
+ voracle::startup::timer().mark("models-load-begin");
  beatrice::Stream engine(models,speaker);
+ voracle::startup::timer().mark("models-loaded");
  std::unique_ptr<voracle::audio::EnvironmentRenderer> effect;
  if(!env.path.empty()){
   effect=std::make_unique<voracle::audio::EnvironmentRenderer>(env.voice,env.ambience,env.lowpass,48000);
@@ -146,31 +172,42 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  while(!stop.load()){
   const auto loopStart=std::chrono::steady_clock::now();
 #ifdef _WIN32
-  // Sample the actual unread device bytes this frame (bytesAvailable); the
-  // backlog policy at frame end uses it (see audio-backlog.hpp). Sampling
-  // here covers frames where the userspace queue was already topped up.
-  captureReadyBytes=int(reader->bytesAvailable());
+  // Sample the actual unread device bytes this frame (queued WASAPI
+  // frames); the backlog policy at frame end uses it (see
+  // audio-backlog.hpp). Sampling here covers frames where the userspace
+  // queue was already topped up.
+  captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;
   while(captureQueue.size()<480&&!stop){
-   // Read one 10 ms device chunk, downmix to mono, resample to 48 kHz.
-   qint64 got=0;
-   while(got<raw.size()&&!stop){
-    auto n=reader->read(raw.data()+got,raw.size()-got);
-    if(n<0||input.error()!=QAudio::NoError||input.state()==QAudio::StoppedState)throw AudioDeviceError("Audio capture failed");
-    got+=n;
-    if(!n){  // Nothing readable yet: block on readiness, not 1 ms polling.
-     QCoreApplication::processEvents(QEventLoop::AllEvents,2);
-     if(!reader->waitForReadyRead(2))QThread::msleep(1);
-    }
+   // Consume whole WASAPI packets (released on every path inside
+   // readPacket), downmixed to mono and resampled to 48 kHz. Silent
+   // packets arrive as zeros; a discontinuity folds into the resync
+   // policy below (drain + reset once, like an excessive backlog).
+   std::string packetError;
+   if(!capture.readPacket(packetMono,packet,packetError)){
+    if(stop)break;
+    throw AudioDeviceError(packetError.empty()?"Audio capture failed":packetError);
    }
-   if(stop)break;
-   for(size_t i=0;i<mono.size();i++){mono[i]=0;for(int c=0;c<inf.channelCount();c++)mono[i]+=inf.normalizedSampleValue(raw.constData()+i*inf.bytesPerFrame()+c*inf.bytesPerSample());mono[i]/=inf.channelCount();}
-   captureRate.push(mono.data(),mono.size(),captureQueue.appendBuffer());
+   if(!packetMono.empty())captureRate.push(packetMono.data(),packetMono.size(),captureQueue.appendBuffer());
+   if(packet.discontinuity){
+    capture.drain();
+    captureQueue.clear();captured.clear();pending.clear();
+    captureRate.reset();down.reset();up.reset();engine.reset();
+    breathGate.reset();breathDown.reset();breathVad.clear();
+    quiet=0;asleep=false;
+    ++captureResyncs;
+    captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;
+    break;
+   }
+   // A packet that yields no 48 kHz samples (tiny/silent) still counts as
+   // progress; the loop re-checks the queue size and stop flag.
   }
-  // Instrument the actual unread backlog left after the previous frame's
-  // top-up reads plus what accumulated during processing: bytesAvailable is
-  // the device truth, captureQueue is the 48 kHz userspace remainder.
-  captureReadyBytes=int(reader->bytesAvailable());
-  if(stop)break;captureQueue.pop(x.data(),480);
+  // Instrument the actual unread backlog left after top-up reads plus what
+  // accumulated during processing: queued device frames are the truth,
+  // captureQueue is the 48 kHz userspace remainder.
+  captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;
+  if(stop)break;
+  if(captureQueue.size()<480)continue;
+  captureQueue.pop(x.data(),480);
 
 #else
   if(pa_simple_read(input.get(),x.data(),sizeof(x),&err)<0)throw AudioDeviceError(pa_strerror(err));
@@ -229,14 +266,28 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   compute+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++frames;
 #ifdef _WIN32
   playQueue.clear();playRate.push(z.data(),z.size(),playQueue);
-  encoded.resize(outf.bytesForFrames(int(playQueue.size())));
-  for(size_t i=0;i<playQueue.size();i++)for(int c=0;c<outf.channelCount();c++){
-   char* p=encoded.data()+i*outf.bytesPerFrame()+c*outf.bytesPerSample();float v=std::clamp(playQueue[i],-1.f,1.f);
-   switch(outf.sampleFormat()){case QAudioFormat::Float: {float t=v;memcpy(p,&t,4);break;}case QAudioFormat::Int16:{int16_t t=int16_t(v*32767);memcpy(p,&t,2);break;}case QAudioFormat::Int32:{int32_t t=int32_t(double(v)*2147483647);memcpy(p,&t,4);break;}case QAudioFormat::UInt8:*p=char((v+1)*127.5f);break;default:throw std::runtime_error("Unsupported output format");}
+  // Write the whole resampled frame across WASAPI render buffers: each
+  // call is bounded by (buffer - padding) inside writeFrames, and the
+  // remainder waits in interruptible 1 ms slices (no busy loop). The
+  // mono->mix-format encoding happens inside writeFrames (see
+  // windows-wasapi-format.hpp).
+  {
+   std::size_t sent=0;
+   while(sent<playQueue.size()&&!stop){
+    std::string writeError;
+    const long written=render.writeFrames(playQueue.data()+sent,playQueue.size()-sent,writeError);
+    if(written<0)throw AudioDeviceError(writeError.empty()?"Audio playback failed":writeError);
+    sent+=std::size_t(written);
+    if(written==0){
+     if(!voracle::wasapi::sleepInterruptible(&stop,1))break;
+    }
+   }
   }
-  qint64 sent=0;while(sent<encoded.size()&&!stop){auto n=writer->write(encoded.constData()+sent,encoded.size()-sent);if(n<0||(output.error()!=QAudio::NoError&&output.error()!=QAudio::UnderrunError)||output.state()==QAudio::StoppedState)throw AudioDeviceError("Audio playback failed");sent+=n;if(!n){QCoreApplication::processEvents(QEventLoop::AllEvents,2);if(!writer->waitForBytesWritten(2))QThread::msleep(1);}}
-  // Output occupancy at this sample (Qt: size minus free bytes).
-  outputPeakMs=std::max(outputPeakMs,int(voracle::backlog::outputBacklogMs(qint64(output.bytesFree()),qint64(output.bufferSize()),outputBytesPerSecond)));
+  // Output occupancy at this sample (device padding vs buffer size).
+  {
+   const std::int64_t freeBytes=(render.bufferBytes()-std::int64_t(render.queuedFrames())*outf.blockAlign);
+   outputPeakMs=std::max(outputPeakMs,int(voracle::backlog::outputBacklogMs(freeBytes,render.bufferBytes(),outputBytesPerSecond)));
+  }
   // Peak this frame before any drain below can hide it.
   capturePeakMs=std::max(capturePeakMs,int(voracle::backlog::captureBacklogMs(captureReadyBytes,captureBytesPerSecond)+qint64(captureQueue.size())*1000/48000));
   // Conservative capture resync (see audio-backlog.hpp): only on excessive
@@ -244,13 +295,13 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   // so the next frame starts live instead of replaying stale speech.
   if(backlogPolicy.excessive(captureReadyBytes,captureBytesPerSecond,qint64(captureQueue.size()))){
    ++captureResyncs;
-   captureReadyBytes=int(reader->bytesAvailable());  // re-sample before draining
-   if(captureReadyBytes>0)reader->skip(captureReadyBytes);  // documented QIODevice discard
+   captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;  // re-sample before draining
+   capture.drain();  // release every queued packet (backlog resync)
    captureQueue.clear();captured.clear();pending.clear();
    captureRate.reset();down.reset();up.reset();engine.reset();
    breathGate.reset();breathDown.reset();breathVad.clear();
    quiet=0;asleep=false;
-   captureReadyBytes=int(reader->bytesAvailable());
+   captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;
   }
   // The shared report line below emits compute/loopWall/backlog peaks.
 
@@ -260,9 +311,9 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   loopWall+=std::chrono::duration<double>(std::chrono::steady_clock::now()-loopStart).count();
   // Report line (see main.cpp message): RTF stays compute-only (compute/
   // 1 s over 100 frames). Loop wall time is always reported; the Windows
-  // Qt path additionally passes capture/output backlog peaks and the
+  // WASAPI path additionally passes capture/output backlog peaks and the
   // resync count (see the Windows block above; zero on Linux, where
-  // pa_simple reads block and bytesAvailable does not exist).
+  // pa_simple reads block and queued frames do not exist).
   if(frames%100==0){report(compute,10*std::log10(std::max(inEnergy/48000,1e-12)),10*std::log10(std::max(outEnergy/48000,1e-12)),loopWall,capturePeakMs,outputPeakMs,captureResyncs);compute=loopWall=0;capturePeakMs=outputPeakMs=0;inEnergy=outEnergy=0;}
  }
 }

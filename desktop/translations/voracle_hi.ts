@@ -112,6 +112,10 @@
             <translation>मॉडल लोड हो रहे हैं...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>ऑडियो डिवाइस खोले जा रहे हैं...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>लो-पास सीमा</translation>
         </message>

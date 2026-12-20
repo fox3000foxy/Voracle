@@ -2,7 +2,7 @@ name: Desktop build
 on:
   push:
     paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
-    tags: ['v2.4.7-ci-*', 'v2.4.7']
+    tags: ['v2.4.8-ci-*', 'v2.4.8']
   pull_request:
     paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
   workflow_dispatch:
@@ -50,6 +50,9 @@ jobs:
           cp android/app/src/main/assets/beatrice-native/*.weights package/models/
           build/locale-test
           build/audio-backlog-test
+          build/windows-wasapi-test
+          build/startup-timing-test
+          build/device-refresh-test
           build/breath-gate-test
           python3 tools/voice-pack-fixtures.py "$RUNNER_TEMP/voice-pack-fixtures"
           build/voice-packs-test "$RUNNER_TEMP/voice-pack-fixtures" "$RUNNER_TEMP/voice-packs-work"
@@ -114,6 +117,12 @@ jobs:
           & build/Release/locale-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/audio-backlog-test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/windows-wasapi-test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/startup-timing-test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/device-refresh-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/breath-gate-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

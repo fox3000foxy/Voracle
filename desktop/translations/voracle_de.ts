@@ -112,6 +112,10 @@
             <translation>Modelle werden geladen...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>Audiogeräte werden geöffnet...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>Tiefpassgrenze</translation>
         </message>

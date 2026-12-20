@@ -112,6 +112,10 @@
             <translation>모델 로딩 중...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>오디오 장치를 여는 중...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>로우패스 제한</translation>
         </message>

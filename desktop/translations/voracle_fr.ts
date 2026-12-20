@@ -112,6 +112,10 @@
             <translation>Chargement des modèles...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>Ouverture des périphériques audio...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>Limite passe-bas</translation>
         </message>

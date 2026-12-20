@@ -112,6 +112,10 @@
             <translation>Загрузка моделей...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>Открытие аудиоустройств...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>Предел фильтра нижних частот</translation>
         </message>

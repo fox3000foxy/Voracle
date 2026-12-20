@@ -112,6 +112,10 @@
             <translation>Đang tải mô hình...</translation>
         </message>
         <message>
+            <source>Opening audio devices...</source>
+            <translation>Đang mở thiết bị âm thanh...</translation>
+        </message>
+        <message>
             <source>Low-pass limit</source>
             <translation>Giới hạn thông thấp</translation>
         </message>
