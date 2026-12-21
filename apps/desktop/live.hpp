@@ -103,7 +103,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  // A render edge case WASAPI permits but the loop cannot pace: zero rates
  // are already rejected by the format decoder; guard the divisions anyway.
  if(inf.sampleRate==0||outf.sampleRate==0)throw AudioDeviceError("Audio device unavailable");
- AudioResampler captureRate(48000./double(inf.sampleRate)),playRate(double(outf.sampleRate)/48000.);
+ AudioResampler captureRate=AudioResampler::deviceRate(48000./double(inf.sampleRate)),playRate=AudioResampler::deviceRate(double(outf.sampleRate)/48000.);
  AudioQueue captureQueue(2048);std::vector<float> playQueue;
  playQueue.reserve(2048);
  // Backlog instrumentation (see audio-backlog.hpp): device bytes are the

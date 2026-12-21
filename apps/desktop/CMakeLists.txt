@@ -138,6 +138,13 @@ add_executable(audio-pipeline-test ${VORACLE_TESTS_DIR}/audio-pipeline-test.cpp)
 add_executable(r8brain-resampler-test ${VORACLE_TESTS_DIR}/r8brain-resampler-test.cpp)
 target_include_directories(r8brain-resampler-test PRIVATE ${VORACLE_CORE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/r8brain)
 target_link_libraries(r8brain-resampler-test PRIVATE voracle_rnnoise_core)
+if(NOT WIN32)
+ # dual-engine AudioResampler references libsamplerate symbols even on
+ # the r8brain path (deviceRate factory); link it explicitly.
+ find_package(PkgConfig REQUIRED)
+ pkg_check_modules(SAMPLERATE_TEST REQUIRED IMPORTED_TARGET samplerate)
+ target_link_libraries(r8brain-resampler-test PRIVATE PkgConfig::SAMPLERATE_TEST)
+endif()
 if(VORACLE_R8BRAIN)
  target_compile_definitions(r8brain-resampler-test PRIVATE VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
 endif()

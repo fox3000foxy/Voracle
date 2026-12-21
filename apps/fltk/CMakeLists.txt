@@ -215,7 +215,7 @@ target_include_directories(voracle_fltk_ui PRIVATE ${CMAKE_BINARY_DIR}/catalogs)
 target_include_directories(voracle_fltk_ui PRIVATE
   ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs
   ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop
-  ${VORACLE_WINDOWS_DIR})
+  ${VORACLE_WINDOWS_DIR})  # apps/desktop carries voice-catalog-embedded.h
 target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_AUDIO)
 if(VORACLE_R8BRAIN)
  target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
