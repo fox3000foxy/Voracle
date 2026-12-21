@@ -1624,6 +1624,26 @@ Final Windows exe from CI (SHA-256
 deployed into the isolated Cassandra test directory (user's
 running instance untouched) and captured in the interactive
 session: full window rendered, CPU ready, Skye selected, imported
-pack row visible. Still open, unchanged: version bump/tag/release
-(not yet authorized), physical-device listening/hotplug
-validation, settings migration importer, accessibility tree.
+pack row visible.
+
+## Addendum 25 — Voracle 2.6.0 published (2026-12-21)
+
+Annotated tag `v2.6.0` on `f79e2ff` pushed; the tag-triggered
+Desktop run (50915163619) passed 6/6 on the tagged tree. The six
+archives were downloaded, inventoried (exe, Windows DLLs, 18 model
+files, environmental assets, LICENSE/NOTICE in every archive) and
+published as GitHub Release v2.6.0 "Voracle 2.6.0" with
+`docs/release-notes-2.6.0.md` as the body and a generated
+`SHA256SUMS` (remote copy verified byte-identical). No Android APK
+(Android unchanged from 2.5.0) and no re-upload of the unchanged
+Official Flamingo pack.
+
+Archive SHA-256 (as published):
+Linux x64 AVX2 `c5cd1ec7…`, Linux x64 SSE2 `0226c27f…`, Linux ARM64
+`bba9c623…`, Windows x64 AVX2 `65ce0ff3…`, Windows x64 SSE2
+`a880b17e…`, Windows ARM64 `d31dfe75…` (full values in SHA256SUMS).
+
+Still open, unchanged: merging `refactor/2.6.0` into `main`
+(`origin/main` still at 2.5.0 — separate maintainer decision),
+physical-device listening/hotplug validation, settings migration
+importer, accessibility tree.

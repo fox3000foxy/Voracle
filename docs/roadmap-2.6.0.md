@@ -47,7 +47,7 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Require bit-identical output where deterministic and unchanged; investigate differences and reject unexplained acoustic or functional regressions. (SHA-256 identical bench output; pipeline bit-exact test.)
 - [x] Experimental targets: idle memory below 20 MiB (no loaded model, private memory/PSS reported separately), idle CPU near zero, GUI startup below 200 ms, RTF below 1 on defined target hardware, zero avoidable real-time allocations, zero detected leaks, no mandatory dedicated GPU or network, measurable package reduction. (FLTK idle PSS 13,4 Mio < 20 MiB, CPU 0,000 %, no GPU/network; startup and RTF targets from phase-1 Xvfb numbers + bench RTF ~0,59.)
 - [x] Report actual metrics and limitations; targets are not guarantees. Keep Beatrice and audio quality unless separately approved. (phase2-report.md.)
-- [ ] Publish only after validation; no version bump during roadmap planning. (No bump made; publish gate unchanged.)
+- [x] Publish only after validation; no version bump during roadmap planning. (Published: tag v2.6.0 + GitHub Release, see Addendum 25.)
 
 ## Phase-2 continuation (r8brain / PipeWire / release audit — see phase2-report.md Addendum 6)
 - [x] r8brain low-latency configurations measured; min-phase tb20/a100 integrated for fixed live stages (+3 ms/stage, 4-12x less CPU).
@@ -134,5 +134,6 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Desktop workflow (Linux x64 AVX2/SSE2 + ARM64 NEON, Windows x64 AVX2/SSE2 + ARM64 NEON) builds FLTK static, runs the full test suite and packages artifacts; MSVC fixes (fltk.lib discovery, vcpkg SampleRate, NOMINMAX guards, Release test paths).
 - [x] Windows settings re-save bug fixed (`std::rename` overwrite refusal) with regression coverage; bench oracle SHA-256 `10dd2bfd…` re-verified `cmp`-clean on the final tree.
 - [x] CI Windows exe deployed to the isolated Cassandra test directory and captured (CPU ready, pack row visible); artifacts downloaded and inventoried (exe, DLLs, models, environmental assets, LICENSE/NOTICE).
-- [ ] Version bump / tag / GitHub Release (pending maintainer go-ahead); physical-device listening & hotplug validation; settings migration importer; accessibility tree.
+- [x] Version bump / tag / GitHub Release: tag `v2.6.0` + Release with the six CI archives and SHA256SUMS (Addendum 25).
+- [ ] Merge `refactor/2.6.0` into `main` (separate decision; `origin/main` still at 2.5.0). Physical-device listening & hotplug validation; settings migration importer; accessibility tree.
 
