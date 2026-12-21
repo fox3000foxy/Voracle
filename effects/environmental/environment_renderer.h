@@ -34,5 +34,11 @@ class EnvironmentRenderer {
   float previous_{0.f};
   float following_{0.f};
   bool primed_{false};
+  float smooth_{0.f};  // 25 ms smoothing coefficient for this sample rate
+  // Persistent 48->24 interpolation source buffer: pulls are destructive
+  // ring reads, so unconsumed samples carry over between chunks.
+  static constexpr std::size_t kSourceBuf=258;
+  float source_[kSourceBuf]{};
+  std::size_t source_len_{0}, source_pos_{0};
 };
 }

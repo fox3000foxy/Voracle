@@ -406,9 +406,12 @@ public:
         packet.frames = packetFrames;
         packet.silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
         packet.discontinuity = (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0;
-        outMono.assign(packetFrames, 0.f);
         if (!packet.silent && data && packetFrames > 0) {
+            // decodeMono writes every element; no need to zero-fill first.
+            outMono.resize(packetFrames);
             decodeMono(endpoint_.format, data, packetFrames, outMono.data());
+        } else {
+            outMono.assign(packetFrames, 0.f);
         }
         // Packet is always released, silent or not (contract).
         const HRESULT relHr = capture_->ReleaseBuffer(packetFrames);

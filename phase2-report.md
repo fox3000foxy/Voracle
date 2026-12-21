@@ -1453,3 +1453,47 @@ Windows/Cassandra exe starts and renders normally
 Audible validation of the two truncated loops remains a listen-test
 item (they replaced 6 min of continuous recording with a seamless
 120 s loop that the preset already played looped).
+
+## Addendum 21 — Bit-exact optimization lot 1 (2026-12-21)
+
+From the full-source audit, the zero-numerics-risk items, all
+verified with the deterministic bench oracle (SHA-256
+`10dd2bfd...` unchanged before/after on the 3 s probe):
+
+- live.hpp: dropped a dead `queuedFrames()` sample overwritten
+  before any read (1 COM query/frame).
+- windows-wasapi.hpp: no zero-fill before decodeMono (silent
+  packets still zero-filled).
+- windows-wasapi-format.hpp: exact power-of-two scale via ldexp
+  (bit-identical to the multiply loop), memcpy fast paths for
+  2/4-byte LE containers, per-format geometry hoisted out of
+  decodeMono, encoded sample computed once per frame (was per
+  channel) in encodeMono. windows-wasapi-test passes.
+- environment_renderer: smoothing coefficient computed once in the
+  ctor; 48->24 interpolation is single-pass over the phase math
+  with a persistent source buffer (pull() is destructive — sequence
+  and phase arithmetic identical). test_environment_renderer and
+  test_ambience_stream pass with identical RMS/peak (0.050043).
+- CMake: Release is now the default build type when unspecified
+  (UI/Opus targets could otherwise silently compile at -O0);
+  Linux install strips the exe in Release; main.cpp/tray.cpp compile
+  once (exe target only, ui library no longer recompiles them).
+
+Measured and deliberately NOT taken:
+
+- libsamplerate bypass at ratio 1.0: probe shows ratio-1.0 output is
+  NOT a passthrough (no shift makes it identical; the sinc filter
+  genuinely filters, 20 samples held). Bypassing would change the
+  audio path (capture/playback at device rate), so it stays.
+- Gain-ramp accumulator (float(i)/float(n) per sample): measured
+  ~0.03% of a core; accumulator form breaks the bit-exact
+  audio-pipeline-test ((g1-g0)/n step accumulates differently).
+  Not worth it.
+- VORACLE_OPT (AVX2) on the exe translation unit for r8brain:
+  measured +11-17% on r8brain fixed stages (0.87->0.77, 1.60->1.34
+  ms/s), i.e. ~0.3 ms/s of audio at the cost of raising the whole
+  exe's ISA floor and last-bit changes. Not taken.
+
+Windows exe SHA-256
+`FA9A09552A360254C1F7F15983DA34C409AC07365C5A317AC79B54F242FE0713`
+(Cassandra start verified). No audio-math change in this lot.

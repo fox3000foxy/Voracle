@@ -15,6 +15,13 @@ cmake_minimum_required(VERSION 3.20)
 # go through this file (Gradle/NDK CMake); it includes the same module.
 project(Voracle LANGUAGES C CXX)
 
+# Default to Release when the user did not pick a build type: without
+# one, CMAKE_CXX_FLAGS is empty and the UI/Opus targets silently build
+# unoptimized (-O0). Explicit choices (Debug, RelWithDebInfo, ...) win.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+ set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 option(VORACLE_BUILD_DESKTOP "Build the Qt desktop application" ON)
 # The FLTK frontend and headless CLI are opt-in so the default
 # Qt build is unchanged. They define the same voracle_*_core targets as

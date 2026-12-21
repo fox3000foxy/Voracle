@@ -256,23 +256,24 @@ find_package(PkgConfig REQUIRED)
 if(UNIX AND NOT APPLE)
  pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
 endif()
-add_library(voracle_fltk_ui STATIC main.cpp tray.cpp ${VORACLE_ENV_TUS})
-target_include_directories(voracle_fltk_ui PRIVATE ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_BINARY_DIR}/env-assets)
-# main.cpp carries the binary entry point (int main) for voracle-fltk.
-target_include_directories(voracle_fltk_ui PRIVATE
+add_library(voracle_fltk_ui STATIC ${VORACLE_ENV_TUS})
+# Interface (PUBLIC) includes/definitions: the executable compiles
+# main.cpp/tray.cpp itself (once) and needs the same FLTK/core/assets
+# view as this library; the headless test gets it too (harmless).
+target_include_directories(voracle_fltk_ui PUBLIC
   ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_BINARY_DIR}/env-assets
   ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop
   ${VORACLE_WINDOWS_DIR})  # apps/desktop carries voice-catalog-embedded.h
-target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_AUDIO)
+target_compile_definitions(voracle_fltk_ui PUBLIC VORACLE_AUDIO)
 if(VORACLE_R8BRAIN)
- target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
- target_include_directories(voracle_fltk_ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/r8brain)
+ target_compile_definitions(voracle_fltk_ui PUBLIC VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
+ target_include_directories(voracle_fltk_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/r8brain)
 endif()
 if(WIN32)
  # FLTK Windows build compiles the shared WASAPI/MMDevice headers without
  # Qt (platform/windows/qt-compat.hpp stand-ins). The Qt desktop build
  # never defines this.
- target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_FLTK_NO_QT=1)
+ target_compile_definitions(voracle_fltk_ui PUBLIC VORACLE_FLTK_NO_QT=1)
 endif()
 target_link_libraries(voracle_fltk_ui PUBLIC
   ${FLTK_LIBRARY} ${FLTK_IMAGES_LIBRARY}
@@ -289,18 +290,18 @@ if(WIN32)
  # INITGUID definition (no libpropsys symbol), so define it here with the
  # SDK value. MSVC defines it via propsys.lib and never reaches this.
  if(MINGW)
-  target_compile_definitions(voracle_fltk_ui PRIVATE INITGUID)
+  target_compile_definitions(voracle_fltk_ui PUBLIC INITGUID)
  endif()
 else()
  if(VORACLE_LINUX_PIPEWIRE)
   target_link_libraries(voracle_fltk_ui PUBLIC PkgConfig::PIPEWIRE PkgConfig::SPA PkgConfig::SAMPLERATE)
-  target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_LINUX_PIPEWIRE=1)
+  target_compile_definitions(voracle_fltk_ui PUBLIC VORACLE_LINUX_PIPEWIRE=1)
   if(VORACLE_LINUX_ALSA)
    message(FATAL_ERROR "VORACLE_LINUX_ALSA and VORACLE_LINUX_PIPEWIRE are mutually exclusive")
   endif()
  elseif(VORACLE_LINUX_ALSA)
   target_link_libraries(voracle_fltk_ui PUBLIC PkgConfig::ALSA PkgConfig::SAMPLERATE)
-  target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_LINUX_ALSA=1)
+  target_compile_definitions(voracle_fltk_ui PUBLIC VORACLE_LINUX_ALSA=1)
  else()
   target_link_libraries(voracle_fltk_ui PUBLIC PkgConfig::PULSE PkgConfig::SAMPLERATE)
  endif()
@@ -311,34 +312,17 @@ if(UNIX AND NOT APPLE)
 endif()
 add_dependencies(voracle_fltk_ui voracle_catalogs voracle_env_assets)
 
+# main.cpp (entry point) and tray.cpp compile exactly once, into the
+# executable; the ui library supplies everything else. The headless
+# test binary links the library only (its own test_main provides main).
 add_executable(voracle-fltk main.cpp tray.cpp)
-target_include_directories(voracle-fltk PRIVATE ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_BINARY_DIR}/env-assets ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop ${VORACLE_WINDOWS_DIR})
-target_compile_definitions(voracle-fltk PRIVATE VORACLE_AUDIO)
-if(VORACLE_R8BRAIN)
- target_compile_definitions(voracle-fltk PRIVATE VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
- target_include_directories(voracle-fltk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/r8brain)
-endif()
-if(VORACLE_LINUX_ALSA AND NOT WIN32 AND NOT VORACLE_LINUX_PIPEWIRE)
- target_compile_definitions(voracle-fltk PRIVATE VORACLE_LINUX_ALSA=1)
-endif()
-if(VORACLE_LINUX_PIPEWIRE AND NOT WIN32)
- target_compile_definitions(voracle-fltk PRIVATE VORACLE_LINUX_PIPEWIRE=1)
-endif()
-if(WIN32)
- target_compile_definitions(voracle-fltk PRIVATE VORACLE_FLTK_NO_QT=1)
- if(MINGW)
-  target_compile_definitions(voracle-fltk PRIVATE INITGUID)
- endif()
-endif()
+# (Backend/Win32 compile definitions are PUBLIC on the ui library, so
+# this executable's main.cpp/tray.cpp see the same view.)
 target_link_libraries(voracle-fltk PRIVATE voracle_fltk_ui)
 if(UNIX AND NOT APPLE)
  target_link_libraries(voracle-fltk PRIVATE PkgConfig::DBUS)
 endif()
 add_dependencies(voracle-fltk voracle_catalogs voracle_env_assets)
-target_link_libraries(voracle-fltk PRIVATE voracle_fltk_ui)
-if(UNIX AND NOT APPLE)
- target_link_libraries(voracle-fltk PRIVATE PkgConfig::DBUS)
-endif()
 if(WIN32)
  set_target_properties(voracle-fltk PROPERTIES WIN32_EXECUTABLE TRUE)
  # App icon/version resource, same file the Qt desktop embeds.
@@ -371,6 +355,13 @@ endif()
 
 # Desktop integration (Linux): executable, .desktop entry and icon.
 if(UNIX AND NOT APPLE)
+ # Strip the installed exe in Release builds, like the Windows rule
+ # below (Debug keeps symbols). Saves the .symtab (~1-3 MB).
+ option(VORACLE_LINUX_STRIP_EXE "Strip voracle-fltk at install time (Release only)" ON)
+ if(VORACLE_LINUX_STRIP_EXE AND CMAKE_BUILD_TYPE STREQUAL "Release")
+  install(CODE "
+   execute_process(COMMAND strip \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/voracle-fltk\" ERROR_QUIET)" COMPONENT Runtime)
+ endif()
  install(TARGETS voracle-fltk RUNTIME DESTINATION bin)
  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/linux/voracle.desktop
          DESTINATION share/applications)

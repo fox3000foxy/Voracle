@@ -24,6 +24,7 @@
 // (containerBits - validBits), and divided by 2^(validBits-1).
 #include <cstdint>
 #include <cstring>
+#include <cmath>
 
 namespace voracle::wasapi {
 
@@ -155,8 +156,16 @@ namespace detail {
 
 inline std::int32_t readLeSigned(const std::uint8_t *p, std::uint16_t bytes) {
     std::uint32_t v = 0;
-    for (std::uint16_t i = 0; i < bytes; ++i)
-        v |= std::uint32_t(p[i]) << (8 * i);
+    // All supported targets are little-endian; the 2/4-byte paths are
+    // plain loads, the generic loop covers 1/3-byte containers.
+    if (bytes == 2) {
+        std::memcpy(&v, p, 2);
+    } else if (bytes == 4) {
+        std::memcpy(&v, p, 4);
+    } else {
+        for (std::uint16_t i = 0; i < bytes; ++i)
+            v |= std::uint32_t(p[i]) << (8 * i);
+    }
     const unsigned shift = 32u - unsigned(bytes) * 8u;
     // Sign-extend with an arithmetic (signed) shift: casting to int32_t
     // first is essential -- a logical shift on the unsigned value would
@@ -165,6 +174,15 @@ inline std::int32_t readLeSigned(const std::uint8_t *p, std::uint16_t bytes) {
 }
 
 inline void writeLeUnsigned(std::uint8_t *p, std::uint16_t bytes, std::uint32_t v) {
+    if (bytes == 2) {
+        const std::uint16_t u = std::uint16_t(v);
+        std::memcpy(p, &u, 2);
+        return;
+    }
+    if (bytes == 4) {
+        std::memcpy(p, &v, 4);
+        return;
+    }
     for (std::uint16_t i = 0; i < bytes; ++i)
         p[i] = std::uint8_t((v >> (8 * i)) & 0xFFu);
 }
@@ -175,9 +193,8 @@ inline float signedToFloat(std::int32_t raw, std::uint16_t containerBits, std::u
     double v = static_cast<double>(raw);
     const unsigned drop = unsigned(containerBits - validBits);
     if (drop) v = double(std::int64_t(raw) >> drop);
-    double scale = 1.0;
-    for (unsigned i = 1; i < unsigned(validBits); ++i) scale *= 2.0;
-    const double f = v / scale;
+    // Exact power of two: ldexp reproduces the old multiply loop bit for bit.
+    const double f = v / std::ldexp(1.0, int(validBits) - 1);
     if (f > 1.0) return 1.f;
     if (f < -1.0) return -1.f;
     return float(f);
@@ -189,8 +206,7 @@ inline std::int32_t floatToSigned(float value, std::uint16_t containerBits,
     if (q > 1.0) q = 1.0;
     if (q < -1.0) q = -1.0;
     if (!(q == q)) q = 0.0;  // NaN guard
-    double scale = 1.0;
-    for (unsigned i = 1; i < unsigned(validBits); ++i) scale *= 2.0;
+    const double scale = std::ldexp(1.0, int(validBits) - 1);  // exact, as before
     // Use (2^(validBits-1) - 1) headroom so +1.0 never overflows the container,
     // matching the Qt encoder's 32767-style scaling for 16-bit.
     const double full = scale - 1.0;
@@ -205,9 +221,11 @@ inline std::int32_t floatToSigned(float value, std::uint16_t containerBits,
 
 }  // namespace detail
 
-// One sample at `p` (containerBytes each) -> float in [-1, 1]. NaN float
-// samples become 0; out-of-range floats are clamped.
-inline float decodeSample(const DecodedFormat &fmt, const std::uint8_t *p) {
+namespace detail {
+
+// One sample with the container geometry resolved once by the caller.
+inline float decodeSampleHoisted(const DecodedFormat &fmt, std::uint16_t bytesPerSample,
+                                 std::uint16_t containerBits, const std::uint8_t *p) {
     switch (fmt.kind) {
     case SampleKind::Float32: {
         float v = 0.f;
@@ -225,14 +243,22 @@ inline float decodeSample(const DecodedFormat &fmt, const std::uint8_t *p) {
     case SampleKind::Int16:
     case SampleKind::Int24:
     case SampleKind::Int32: {
-        const std::uint16_t containerBits = fmt.bytesPerSample() * 8;
-        const std::int32_t raw = detail::readLeSigned(p, fmt.bytesPerSample());
-        return detail::signedToFloat(raw, containerBits, fmt.validBitsPerSample);
+        const std::int32_t raw = readLeSigned(p, bytesPerSample);
+        return signedToFloat(raw, containerBits, fmt.validBitsPerSample);
     }
     case SampleKind::Unsupported:
         return 0.f;
     }
     return 0.f;
+}
+
+}  // namespace detail
+
+// One sample at `p` (containerBytes each) -> float in [-1, 1]. NaN float
+// samples become 0; out-of-range floats are clamped.
+inline float decodeSample(const DecodedFormat &fmt, const std::uint8_t *p) {
+    const std::uint16_t bps = fmt.bytesPerSample();
+    return detail::decodeSampleHoisted(fmt, bps, std::uint16_t(bps * 8), p);
 }
 
 // Decode `frameCount` interleaved frames to mono floats (channel average).
@@ -241,12 +267,14 @@ inline void decodeMono(const DecodedFormat &fmt, const std::uint8_t *frames,
                        std::size_t frameCount, float *outMono) {
     if (!fmt.supported() || !frames || !outMono) return;
     const std::uint16_t stride = fmt.blockAlign;
+    const std::uint16_t bps = fmt.bytesPerSample();
+    const std::uint16_t cbits = std::uint16_t(bps * 8);
     const float inv = 1.f / float(fmt.channels);
     for (std::size_t i = 0; i < frameCount; ++i) {
         const std::uint8_t *frame = frames + i * stride;
         float sum = 0.f;
         for (std::uint16_t c = 0; c < fmt.channels; ++c)
-            sum += decodeSample(fmt, frame + c * fmt.bytesPerSample());
+            sum += detail::decodeSampleHoisted(fmt, bps, cbits, frame + c * bps);
         outMono[i] = sum * inv;
     }
 }
@@ -265,28 +293,34 @@ inline void encodeMono(const DecodedFormat &fmt, const float *inMono, std::size_
         if (v > 1.f) v = 1.f;
         if (v < -1.f) v = -1.f;
         std::uint8_t *frame = outFrames + i * stride;
+        // The encoded sample is channel-independent (mono replicated):
+        // compute it once per frame instead of once per channel.
+        std::int32_t encodedInt = 0;
+        std::uint8_t encodedByte = 0;
+        if (fmt.kind == SampleKind::Int16 || fmt.kind == SampleKind::Int24 ||
+            fmt.kind == SampleKind::Int32) {
+            encodedInt = detail::floatToSigned(v, containerBits, fmt.validBitsPerSample);
+        } else if (fmt.kind == SampleKind::UInt8) {
+            // -1 -> 0, 0 -> 128 (silence), +1 -> 255.
+            long b = long((double(v) + 1.0) * 127.5 + (v >= 0 ? 0.5 : -0.5));
+            if (b < 0) b = 0;
+            if (b > 255) b = 255;
+            encodedByte = std::uint8_t(b);
+        }
         for (std::uint16_t c = 0; c < fmt.channels; ++c) {
             std::uint8_t *p = frame + c * containerBytes;
             switch (fmt.kind) {
             case SampleKind::Float32:
                 std::memcpy(p, &v, sizeof(v));
                 break;
-            case SampleKind::UInt8: {
-                // -1 -> 0, 0 -> 128 (silence), +1 -> 255.
-                long b = long((double(v) + 1.0) * 127.5 + (v >= 0 ? 0.5 : -0.5));
-                if (b < 0) b = 0;
-                if (b > 255) b = 255;
-                p[0] = std::uint8_t(b);
+            case SampleKind::UInt8:
+                p[0] = encodedByte;
                 break;
-            }
             case SampleKind::Int16:
             case SampleKind::Int24:
-            case SampleKind::Int32: {
-                const std::int32_t s = detail::floatToSigned(v, containerBits,
-                                                             fmt.validBitsPerSample);
-                detail::writeLeUnsigned(p, containerBytes, std::uint32_t(s));
+            case SampleKind::Int32:
+                detail::writeLeUnsigned(p, containerBytes, std::uint32_t(encodedInt));
                 break;
-            }
             case SampleKind::Unsupported:
                 break;
             }

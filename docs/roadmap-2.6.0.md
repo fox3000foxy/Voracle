@@ -124,3 +124,6 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 ## Phase-2 continuation 13 (ambience asset reduction — see phase2-report.md Addendum 20)
 - [x] Environmental Opus re-encoded to the 24 kHz working rate (32 kbps mono, two 6-min takes as 120 s seamless loops): 12.18 MB -> 3.65 MB, Windows exe 24 -> 15.7 MB; profile hashes regenerated.
 
+## Phase-2 continuation 14 (bit-exact optimization lot 1 — see phase2-report.md Addendum 21)
+- [x] Dead backlog sample, WASAPI zero-fill/format hoists, renderer single-pass phase math, Release default + Linux strip + single compilation of main/tray. Bench SHA unchanged; ratio-1.0 SRC bypass and ramp accumulator measured and rejected (audio change / breaks bit-exact test).
+

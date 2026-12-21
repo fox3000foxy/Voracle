@@ -199,11 +199,8 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  while(!stop.load()){
   const auto loopStart=std::chrono::steady_clock::now();
 #ifdef _WIN32
-  // Sample the actual unread device bytes this frame (queued WASAPI
-  // frames); the backlog policy at frame end uses it (see
-  // audio-backlog.hpp). Sampling here covers frames where the userspace
-  // queue was already topped up.
-  captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;
+  // Top up the userspace queue; the device backlog is sampled once
+  // after the reads below, before the frame-end policy reads it.
   while(captureQueue.size()<480&&!stop){
    // Consume whole WASAPI packets (released on every path inside
    // readPacket), downmixed to mono and resampled to 48 kHz. Silent

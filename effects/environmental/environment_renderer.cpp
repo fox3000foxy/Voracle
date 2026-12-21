@@ -6,6 +6,7 @@ EnvironmentRenderer::EnvironmentRenderer(float voice_gain_db,float ambience_gain
  :stream_(AmbienceStream::kDefaultCapacity){
   sample_rate_=(sample_rate_hz==48000)?48000:24000;
   read_step_=24000.0/static_cast<double>(sample_rate_);
+  smooth_=1.f-std::exp(-1.f/(0.025f*sample_rate_));
   base_voice_=std::pow(10.f,voice_gain_db/20.f);
   base_ambient_=std::pow(10.f,ambience_gain_db/20.f);
   base_lp_=lowpass_hz;
@@ -33,32 +34,34 @@ void EnvironmentRenderer::render(float* voice,std::size_t frames) noexcept {
     const std::size_t n=std::min(frames-offset,kChunk);
     if(sample_rate_==24000)stream_.pull(ambient,n);
     else {
-      // Count exactly the source samples consumed by this output chunk.
-      std::size_t needed=primed_?0:2;
-      double phase=read_phase_;
-      for(std::size_t i=0;i<n;++i){
-        while(phase>=1.0){++needed;phase-=1.0;}
-        phase+=read_step_;
-      }
-      float source[kChunk+2];
-      if(needed)stream_.pull(source,needed);
-      std::size_t cursor=0;
+      // Single pass over the phase math: refill the source buffer only
+      // when exhausted; leftovers carry over (pull() is destructive).
+      // Identical sample sequence and phase arithmetic to the old
+      // count-then-pull version.
+      auto next_source=[this]() -> float {
+        if(source_pos_>=source_len_){
+          stream_.pull(source_,kSourceBuf);
+          source_len_=kSourceBuf;
+          source_pos_=0;
+        }
+        return source_[source_pos_++];
+      };
       if(!primed_){
-        previous_=source[cursor++];
-        following_=source[cursor++];
+        previous_=next_source();
+        following_=next_source();
         primed_=true;
       }
       for(std::size_t i=0;i<n;++i){
         while(read_phase_>=1.0){
           previous_=following_;
-          following_=source[cursor++];
+          following_=next_source();
           read_phase_-=1.0;
         }
         ambient[i]=previous_+static_cast<float>(read_phase_)*(following_-previous_);
         read_phase_+=read_step_;
       }
     }
-    const float smooth=1.f-std::exp(-1.f/(0.025f*sample_rate_));
+    const float smooth=smooth_;
     for(std::size_t i=0;i<n;++i){
       vg_+=smooth*(target_vg_-vg_); ag_+=smooth*(target_ag_-ag_);
       wet_+=smooth*(target_wet_-wet_); pole_+=smooth*(target_pole_-pole_);
