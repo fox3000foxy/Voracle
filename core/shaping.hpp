@@ -24,7 +24,7 @@ struct GlyphRun {
     int cluster = 0;           // byte offset into the source UTF-8 string
     float advanceX = 0, advanceY = 0;
     float offsetX = 0, offsetY = 0;
-    int level = 0;             // bidi level of the run (0 = LTR base)
+    int level = 0;             // run direction: 0 = LTR run, 1 = RTL run (strong-char based)
 };
 
 struct ShapedText {
@@ -42,7 +42,11 @@ ShapedText shapeText(const std::string &utf8, float ptSize, bool baseRtl);
 
 // Rasterize one shaped glyph to an Fl_RGB_Image-compatible buffer
 // (RGBA8, tight rows). Returns false when the glyph is missing/blank.
-bool rasterizeGlyph(unsigned glyphId, float ptSize, std::vector<unsigned char> &rgba,
+// The glyph MUST come from the font selected for `sourceText` (the same
+// text that was shaped): rasterizing against a Latin face makes every
+// complex-script glyph a .notdef box. Pass the source string.
+bool rasterizeGlyph(unsigned glyphId, float ptSize, const std::string &sourceText,
+                    std::vector<unsigned char> &rgba,
                     int &w, int &h, int &bearingX, int &bearingY);
 
 // Whether HarfBuzz shaping is available in this build (always true on

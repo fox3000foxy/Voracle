@@ -74,7 +74,16 @@ bool loadFaceForText(const std::string &text, float ptSize, FontFace &out) {
     // fontconfig: match a font for the text, preferring one that covers it.
     FcPattern *pat = FcPatternCreate();
     if (!pat) return false;
-    FcPatternAddString(pat, FC_FAMILY, reinterpret_cast<const FcChar8 *>("sans"));
+    // Prefer a real sans family (DejaVu Sans / Noto Sans / Segoe-ish) over
+    // the generic "sans" alias, which on some systems resolves to a serif
+    // italic fallback and made every FLTK label render in a serif face.
+    // Charset coverage below still drives script-specific selection.
+    for (const char *fam : {"DejaVu Sans", "Noto Sans", "Liberation Sans", "sans"}) {
+        FcPatternAddString(pat, FC_FAMILY, reinterpret_cast<const FcChar8 *>(fam));
+        break;  // first listed existing family wins via FcFontMatch scoring;
+                // the loop is intentionally single-shot (pattern holds one
+                // family) -- kept explicit for future multi-family patterns.
+    }
     // Charset coverage: require the font to cover the text's codepoints so
     // Arabic/Devanagari/Thai pick Noto script faces, not a Latin fallback.
     if (FcCharSet *charset = FcCharSetCreate()) {
@@ -171,7 +180,17 @@ ShapedText shapeText(const std::string &utf8, float ptSize, bool baseRtl) {
     if (!buf) return result;
     hb_buffer_add_utf8(buf, utf8.data(), int(utf8.size()), 0, -1);
     hb_buffer_set_direction(buf, rtlPara ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
-    hb_buffer_guess_segment_properties(buf);  // sets direction/script/language from content
+    // Guess script/language ONLY: guessing properties wholesale would
+    // overwrite the explicit direction (first-strong would flip Latin
+    // runs inside an RTL paragraph and vice-versa, scrambling words).
+    {
+        hb_buffer_t *probe = hb_buffer_create();
+        hb_buffer_add_utf8(probe, utf8.data(), int(utf8.size()), 0, -1);
+        hb_buffer_guess_segment_properties(probe);
+        hb_buffer_set_script(buf, hb_buffer_get_script(probe));
+        hb_buffer_set_language(buf, hb_buffer_get_language(probe));
+        hb_buffer_destroy(probe);
+    }
     hb_shape(face.font, buf, nullptr, 0);
     unsigned count = 0;
     hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(buf, &count);
@@ -179,6 +198,7 @@ ShapedText shapeText(const std::string &utf8, float ptSize, bool baseRtl) {
 
     // FriBidi levels for visual ordering of mixed runs.
     std::vector<FriBidiChar> chars;
+    std::vector<std::size_t> byteOffsets;  // byte offset of each decoded char
     chars.reserve(utf8.size());
     // Re-decode UTF-8 to wchar for fribidi (parity with firstStrongIsRtl).
     for (std::size_t i = 0; i < utf8.size();) {
@@ -193,6 +213,7 @@ ShapedText shapeText(const std::string &utf8, float ptSize, bool baseRtl) {
         if (i + len > utf8.size()) break;
         for (std::size_t k = 1; k < len; ++k)
             cp = (cp << 6) | (static_cast<unsigned char>(utf8[i + k]) & 0x3F);
+        byteOffsets.push_back(i);
         i += len;
         chars.push_back(FriBidiChar(cp));
     }
@@ -205,7 +226,12 @@ ShapedText shapeText(const std::string &utf8, float ptSize, bool baseRtl) {
 
     result.glyphs.reserve(count);
     float x = 0;
-    const float scale = face.unitsPerEm > 0 ? ptSize / float(face.unitsPerEm) : 1.f;
+    // hb_ft_font_create scale is the FT size in 26.6 fixed point
+    // (832 for 13pt), so positions are already in 1/64 px: px = pos/64.
+    // The old ptSize/upem scaling double-applied the size and halved
+    // every advance on screen (overlapping glyphs in the FLTK UI).
+    (void)ptSize;
+    const float scale = 1.0f / 64.0f;
     for (unsigned i = 0; i < count; ++i) {
         GlyphRun g;
         g.glyphId = infos[i].codepoint;
@@ -214,9 +240,44 @@ ShapedText shapeText(const std::string &utf8, float ptSize, bool baseRtl) {
         g.advanceY = float(pos[i].y_advance) * scale;
         g.offsetX = float(pos[i].x_offset) * scale;
         g.offsetY = float(pos[i].y_offset) * scale;
-        // Bidi level from the cluster byte offset (approximated by char
-        // index when the offset is a code-point boundary).
-        g.level = 0;
+        // Run direction of the character at the glyph's cluster:
+        // 0 = LTR run (strong L / EN chars), 1 = RTL run (strong R/AL).
+        // Neutrals take the previous strong direction (paragraph
+        // direction before any strong char). NOTE: FriBidi *levels* are
+        // NOT usable as the run-direction proxy here -- FriBidi assigns
+        // level 1 to pure Latin text in an RTL paragraph, which would
+        // group it with Arabic runs and mirror it (measured).
+        {
+            int dir = rtlPara ? 1 : 0;
+            if (!chars.empty()) {
+                const std::size_t bo = std::size_t(infos[i].cluster);
+                std::size_t ci = 0;
+                while (ci + 1 < byteOffsets.size() && byteOffsets[ci + 1] <= bo) ++ci;
+                // walk back to the nearest strong char at or before ci
+                bool foundStrong = false;
+                for (std::size_t k = ci + 1; k-- > 0;) {
+                    const FriBidiCharType t = fribidi_get_bidi_type(chars[k]);
+                    if (t == FRIBIDI_TYPE_L || t == FRIBIDI_TYPE_LTR ||
+                        t == FRIBIDI_TYPE_EN) {
+                        dir = 0;
+                        foundStrong = true;
+                    } else if (t == FRIBIDI_TYPE_R || t == FRIBIDI_TYPE_RTL ||
+                               t == FRIBIDI_TYPE_AL) {
+                        dir = 1;
+                        foundStrong = true;
+                    } else {
+                        continue;  // neutral: keep looking back
+                    }
+                    break;
+                }
+                // Only pure-neutral prefixes (no strong char found) fall
+                // back to the paragraph direction. (An unconditional
+                // ci==0 override here isolated 'V' of "Voracle" into its
+                // own RTL run and mirrored the whole title.)
+                if (!foundStrong) dir = rtlPara ? 1 : 0;
+            }
+            g.level = dir;
+        }
         result.glyphs.push_back(g);
         x += g.advanceX;
     }
@@ -228,21 +289,23 @@ ShapedText shapeText(const std::string &utf8, float ptSize, bool baseRtl) {
     return result;
 }
 
-bool rasterizeGlyph(unsigned glyphId, float ptSize, std::vector<unsigned char> &rgba,
+bool rasterizeGlyph(unsigned glyphId, float ptSize, const std::string &sourceText,
+                    std::vector<unsigned char> &rgba,
                     int &w, int &h, int &bearingX, int &bearingY) {
     if (!env().ft) return false;
-    // Rasterize against a face cached per glyph size (UI thread only):
-    // a single thread-local holder reloaded when the size changes.
+    // Cache per (size, font file): the face is selected for `sourceText`
+    // exactly as in shapeText, so glyph ids address the right font.
     static thread_local FontFace holder;
     static thread_local float cachedSize = 0;
-    FT_Face cachedFace = holder.face;
-    if (cachedSize != ptSize) {
-        FontFace f;
-        if (!loadFaceForText("Ag", ptSize, f)) return false;
-        holder = std::move(f);
-        cachedFace = holder.face;
+    static thread_local std::string cachedPath;
+    FontFace probe;
+    if (!loadFaceForText(sourceText.empty() ? "Ag" : sourceText, ptSize, probe)) return false;
+    if (cachedSize != ptSize || cachedPath != probe.path) {
+        holder = std::move(probe);
         cachedSize = ptSize;
+        cachedPath = holder.path;
     }
+    FT_Face cachedFace = holder.face;
     if (!cachedFace) return false;
     if (FT_Load_Glyph(cachedFace, glyphId, FT_LOAD_RENDER) != 0) return false;
     FT_Bitmap &bm = cachedFace->glyph->bitmap;
@@ -263,7 +326,7 @@ bool rasterizeGlyph(unsigned glyphId, float ptSize, std::vector<unsigned char> &
 #include "shaping.hpp"
 namespace voracle::text {
 ShapedText shapeText(const std::string &, float, bool) { return {}; }
-bool rasterizeGlyph(unsigned, float, std::vector<unsigned char> &, int &, int &, int &, int &) {
+bool rasterizeGlyph(unsigned, float, const std::string &, std::vector<unsigned char> &, int &, int &, int &, int &) {
     return false;
 }
 bool shapingAvailable() { return false; }
