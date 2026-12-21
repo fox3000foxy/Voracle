@@ -126,6 +126,34 @@ if(NOT WIN32)
  find_package(PkgConfig REQUIRED)
  pkg_check_modules(SAMPLERATE_TEST REQUIRED IMPORTED_TARGET samplerate)
  target_link_libraries(r8brain-resampler-test PRIVATE PkgConfig::SAMPLERATE_TEST)
+else()
+ # audio-queue.hpp always includes samplerate.h (the deviceRate path is
+ # compiled even under VORACLE_R8BRAIN_FIXED), so the test needs the
+ # libsamplerate headers/libs on Windows too: explicit sources for the
+ # isolated cross build, SampleRate CONFIG (vcpkg) for native MSVC CI.
+ set(VORACLE_SAMPLERATE_SRC_DIR "" CACHE PATH "libsamplerate sources (src/*.c) for the isolated Windows build")
+ if(VORACLE_SAMPLERATE_SRC_DIR)
+  if(NOT TARGET SampleRate::samplerate)
+   add_library(voracle_samplerate_win_test STATIC
+     ${VORACLE_SAMPLERATE_SRC_DIR}/src/samplerate.c
+     ${VORACLE_SAMPLERATE_SRC_DIR}/src/src_linear.c
+     ${VORACLE_SAMPLERATE_SRC_DIR}/src/src_zoh.c
+     ${VORACLE_SAMPLERATE_SRC_DIR}/src/src_sinc.c)
+   target_include_directories(voracle_samplerate_win_test PUBLIC ${VORACLE_SAMPLERATE_SRC_DIR}/include)
+   # Same definitions as apps/fltk's isolated samplerate build: without
+   # the ENABLE_SINC_* macros src_set_converter rejects every sinc
+   # converter at runtime.
+   target_compile_definitions(voracle_samplerate_win_test PRIVATE PACKAGE="libvoracle-samplerate" VERSION="0.2.2" HAVE_STDBOOL_H=1 ENABLE_SINC_BEST_CONVERTER=1 ENABLE_SINC_MEDIUM_CONVERTER=1 ENABLE_SINC_FAST_CONVERTER=1)
+   set_target_properties(voracle_samplerate_win_test PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+   add_library(SampleRate::samplerate ALIAS voracle_samplerate_win_test)
+  endif()
+ else()
+  find_package(SampleRate CONFIG QUIET)
+  if(NOT TARGET SampleRate::samplerate)
+   message(FATAL_ERROR "r8brain-resampler-test needs libsamplerate on Windows: set -DVORACLE_SAMPLERATE_SRC_DIR=<src> or provide the SampleRate CONFIG package via vcpkg")
+  endif()
+ endif()
+ target_link_libraries(r8brain-resampler-test PRIVATE SampleRate::samplerate)
 endif()
 if(VORACLE_R8BRAIN)
  target_compile_definitions(r8brain-resampler-test PRIVATE VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
