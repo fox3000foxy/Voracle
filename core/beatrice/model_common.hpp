@@ -31,11 +31,10 @@ struct Linear {
     int i, o;
     V w, b;
     Linear(std::istream &f, int i, int o) : i(i), o(o), w(read(f, i * o)), b(read(f, o)) {}
-    void runInto(const V &x, V &y) {
+    void runInto(const float *v, V &y) {
         y.resize(o);
         for (int j = 0; j < o; j++) {
             const float *a = w.data() + j * i;
-            const float *v = x.data();
             float s = 0;
             int k = 0;
 #if defined(__AVX2__) || defined(_M_AVX2)
@@ -74,6 +73,7 @@ struct Linear {
             y[j] = s + b[j];
         }
     }
+    void runInto(const V &x, V &y) { runInto(x.data(), y); }
     V run(const V &x) {
         V y;
         runInto(x, y);

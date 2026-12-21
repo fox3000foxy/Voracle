@@ -60,6 +60,8 @@ BreathGate::BreathGate(int sampleRate) : rate_(sampleRate) {
 void BreathGate::reset() {
     std::fill(ring_.begin(), ring_.end(), 0.f);
     inIndex_ = 0;
+    ringWritePos_ = 0;
+    ringReadPos_ = 0;
     curFrame_ = -1;
     bypassMix_ = 1.f;
     lastEnabled_ = false;
@@ -69,6 +71,7 @@ void BreathGate::reset() {
 void BreathGate::resetVoicing() {
     for (auto& slot : voiced_) slot = VoiceSlot{};
     voiceFed_ = 0;
+    voiceHistPos_ = 0;
     voiceSinceAnalyze_ = 0;
     pitchRingPos_ = 0;
     pitchRingCount_ = 0;
@@ -143,10 +146,19 @@ float BreathGate::goertzelPower(const float* x, float freqHz) const {
 void BreathGate::analyzeVoicing(int64_t frame) {
     // Trailing 50 ms window from the history ring, mean-removed.
     double mean = 0.0;
-    for (int i = 0; i < kVoiceWindow; ++i) {
-        const int64_t pos = voiceFed_ - kVoiceWindow + i;
-        voiceBuf_[i] = voiceHist_[static_cast<size_t>(pos % kVoiceHistCapacity)];
-        mean += voiceBuf_[i];
+    {
+        // Two contiguous spans (capacity is a power of two; the window
+        // is shorter than the ring, so at most one wrap).
+        size_t start = static_cast<size_t>((voiceFed_ - kVoiceWindow) % kVoiceHistCapacity);
+        const size_t first = std::min<size_t>(kVoiceWindow, kVoiceHistCapacity - start);
+        for (size_t i = 0; i < first; ++i) {
+            voiceBuf_[i] = voiceHist_[start + i];
+            mean += voiceBuf_[i];
+        }
+        for (size_t i = first; i < static_cast<size_t>(kVoiceWindow); ++i) {
+            voiceBuf_[i] = voiceHist_[i - first];
+            mean += voiceBuf_[i];
+        }
     }
     mean /= kVoiceWindow;
     double prefix[kVoiceWindow + 1];
@@ -159,10 +171,15 @@ void BreathGate::analyzeVoicing(int64_t frame) {
     }
     const float rms = static_cast<float>(std::sqrt(energy / kVoiceWindow));
 
-    // Normalized autocorrelation over the speech pitch range.
-    float r[kVoiceLagMax - kVoiceLagMin + 1];
+    // Normalized autocorrelation over the speech pitch range. Skipped
+    // entirely when the energy floor already fails: candidate is false
+    // either way, and -2 keeps rMax semantics (no pitch-track update).
+    float r[kVoiceLagMax - kVoiceLagMin + 1] = {};
     float rMax = -2.f;
     int lagMax = kVoiceLagMin;
+    if (rms < kVoiceEnergyMinRms) {
+        // Nothing can be voiced below the energy floor.
+    } else {
     for (int lag = kVoiceLagMin; lag <= kVoiceLagMax; ++lag) {
         double num = 0.0;
         const int overlap = kVoiceWindow - lag;
@@ -172,6 +189,7 @@ void BreathGate::analyzeVoicing(int64_t frame) {
         const float v = den > 0.0 ? static_cast<float>(num / den) : 0.f;
         r[lag - kVoiceLagMin] = v;
         if (v > rMax) { rMax = v; lagMax = lag; }
+    }
     }
     // Selected lag: smallest lag reaching 90% of the peak (the true period
     // rather than a multiple of it), refined by parabolic interpolation.
@@ -280,8 +298,8 @@ void BreathGate::feedVad(const float* samples, size_t n) {
     while (done < n) {
         const size_t take = std::min(n - done, static_cast<size_t>(kVadFrameSamples));
         for (size_t i = 0; i < take; ++i) {
-            voiceHist_[static_cast<size_t>(voiceFed_ % kVoiceHistCapacity)] =
-                samples[done + i];
+            voiceHist_[voiceHistPos_] = samples[done + i];
+            if (++voiceHistPos_ == kVoiceHistCapacity) voiceHistPos_ = 0;
             ++voiceFed_;
         }
         float prob = 0.f;
@@ -333,12 +351,13 @@ void BreathGate::process(float* audio, size_t n, const float* vad16, size_t nVad
 
     for (size_t i = 0; i < n; ++i) {
         const float in = audio[i];
-        ring_[static_cast<size_t>(inIndex_ % static_cast<int64_t>(ringCap_))] = in;
+        ring_[ringWritePos_] = in;
+        if (++ringWritePos_ == ringCap_) ringWritePos_ = 0;
         const int64_t tOut = inIndex_ - delaySamples_;
         float out = in;
         if (tOut >= 0) {
-            const float delayed =
-                ring_[static_cast<size_t>(tOut % static_cast<int64_t>(ringCap_))];
+            const float delayed = ring_[ringReadPos_];
+            if (++ringReadPos_ == ringCap_) ringReadPos_ = 0;
             const int64_t frame = rate_ > 0 ? tOut * 100 / rate_ : 0;
             if (frame != curFrame_) {
                 updateMask(frame);

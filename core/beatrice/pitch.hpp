@@ -50,7 +50,7 @@ struct PitchEngine {
     std::vector<PB> blocks;
     N fin;
     Linear head;
-    V cs, sn, pr, pi;
+    V cs, sn, pr, pi, energyCos = V(560);
     V x = V(192), y = V(192), a = V(192), b = V(256), tmpA, tmpB;
     static std::vector<PB> load(std::istream &f) {
         std::vector<PB> b;
@@ -68,6 +68,8 @@ struct PitchEngine {
                 cs[k * 560 + j] = cos(p);
                 sn[k * 560 + j] = -sin(p);
             }
+        for (int j = 0; j < 560; ++j)
+            energyCos[j] = cosf(3.14159265359f * (j - 279.5f) / 560);
     }
     bool run(const float *w, V &logits) {
         std::fill(x.begin(), x.end(), 0.f);

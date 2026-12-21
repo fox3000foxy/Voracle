@@ -44,7 +44,7 @@ class Causal {
                 }
         else
             --skip;
-        pos = (pos + 1) % n;
+        if (++pos == n) pos = 0;
         return ready;
     }
 };

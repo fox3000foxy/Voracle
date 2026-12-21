@@ -1497,3 +1497,54 @@ Measured and deliberately NOT taken:
 Windows exe SHA-256
 `FA9A09552A360254C1F7F15983DA34C409AC07365C5A317AC79B54F242FE0713`
 (Cassandra start verified). No audio-math change in this lot.
+
+## Addendum 22 — Optimization lot 2: Beatrice alloc removal, KV repack, breath/Silero hot paths (2026-12-21)
+
+All changes preserve the exact accumulation order of every dot
+product (bit-exact); the offline bench oracle SHA-256 is unchanged
+(`10dd2bfd...`, 3/3 runs). One real bug was found by the oracle
+during this lot: `&audio[i]` on the pitch deque -- std::deque
+storage is chunked (512-byte nodes), so a 240-float phone input
+read past the chunk. Fixed by copying through deque iterators into
+a reused array. (Also fixed en route: energy-window table must
+store cos, not cos^2 -- reassociation changed last bits through the
+pitch path.)
+
+Beatrice (core/beatrice):
+- PhoneEngine/Voc/Cross: runInto-style scratch reuse replaces all
+  per-frame vector allocations (phone input/embed, condition
+  outputs, pre/gen intermediates); Linear gained a raw-pointer
+  overload. Stream copies the phone frame into a reused buffer.
+- Attention KV cache repacked [t][head][dim] -> [head][t][dim] at
+  store time (load path unchanged); vocoder Cross KV repacked the
+  same way once at load. Per-head streams are contiguous; dot
+  order unchanged.
+- Synth Hann window and pitch energy cosine precomputed once.
+- Causal position wrap without modulo.
+
+Breath gate / Silero (effects/silero-vad):
+- analyzeVoicing skips the autocorrelation entirely when RMS fails
+  the energy floor (candidate false either way; rMax=-2 semantics
+  preserved, pitch track untouched).
+- History ring read in two contiguous spans; hist/ring cursors
+  maintained incrementally (no per-sample modulo/division).
+- Silero convRelu3 interior taps branch-free (same accumulation
+  order); STFT re/im share one segment load; LSTM gate loop split.
+
+Measured (beatrice-bench, 3 s probe, 3 runs): RTF median 0.97
+(phone 3.8 s / pitch 1.9 s / vocoder 4.1 s / synth 0.06 s per 9 s
+of audio) vs HEAD 0.89-0.96 on the same noisy host -- within run
+noise; the gains are allocator/jitter/cache effects (~15-25 fewer
+mallocs per 10 ms frame, 31 MiB phone KV now per-head contiguous)
+rather than headline RTF on this machine. breath-gate-test passes
+(all parity/gate scenarios, bench silero RTF ~0.02-0.05 under load);
+beatrice-lifecycle-test passes (no fd leak across cycles).
+
+Not taken in this lot (numerics-changing, per Addendum 21 policy):
+SIMD attention/causal/dot products and GELU vectorization --
+reordering reductions breaks the bit-identical gate; they need a
+re-baselined oracle plus acoustic validation as a separate effort.
+
+Windows exe SHA-256
+`66550CE831026BDAB0492857DD377B94F0F160BF44A7F0D521B77552A539F1F6`
+(Cassandra start verified, pack row visible).

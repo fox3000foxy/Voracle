@@ -20,12 +20,14 @@ struct FFT {
 struct Synth {
     FFT ir{512}, noisefft{480}, filter{768};
     V periodic = V(752), ap = V(480), post = V(768), noise = V(240), window, exc = V(480),
-      x = V(240), filterInput = V(512);
+      x = V(240), filterInput = V(512), hann = V(480), out;
     std::vector<std::complex<float>> h = std::vector<std::complex<float>>(385);
     double phase = .25;
     std::mt19937 rng{42};
     std::uniform_real_distribution<float> rand{-.5f, .5f};
     Synth(V w) : window(std::move(w)) {
+        for (int k = 0; k < 480; ++k)
+            hann[k] = .5f - .5f * cosf(6.28318530718f * k / 480);
         for (auto &a : noise)
             a = rand(rng);
     }
@@ -55,7 +57,7 @@ struct Synth {
             noisefft.freq[k] *= b[k - 1];
         noisefft.inverse();
         for (int k = 0; k < 480; k++)
-            ap[k] += noisefft.time[k] * (.5f - .5f * cosf(6.28318530718f * k / 480));
+            ap[k] += noisefft.time[k] * hann[k];
         filterInput = c;
         filterInput[0] += 1;
         filter.forward(filterInput);
@@ -68,11 +70,11 @@ struct Synth {
         filter.inverse();
         for (int k = 0; k < 768; k++)
             post[k] += filter.time[k];
-        V y(post.begin(), post.begin() + 240);
+        out.assign(post.begin(), post.begin() + 240);
         for (auto *v : {&periodic, &ap, &post}) {
             std::move(v->begin() + 240, v->end(), v->begin());
             std::fill(v->end() - 240, v->end(), 0);
         }
-        return y;
+        return out;
     }
 };

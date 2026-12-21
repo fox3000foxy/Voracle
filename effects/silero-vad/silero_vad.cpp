@@ -22,9 +22,18 @@ void convRelu3(const float* in, int cin, int len, const float* w, const float* b
             for (int i = 0; i < cin; ++i) {
                 const float* wrow = w + (o * cin + i) * 3;
                 const float* irow = in + i * len;
-                for (int k = 0; k < 3; ++k) {
-                    const int idx = base + k;
-                    if (idx >= 0 && idx < len) acc += wrow[k] * irow[idx];
+                // Interior taps have all three neighbours in range; only
+                // the first output can touch idx<0 and the last idx>=len.
+                // Same accumulation order as the bounds-checked version.
+                if (base >= 0 && base + 2 < len) {
+                    acc += wrow[0] * irow[base];
+                    acc += wrow[1] * irow[base + 1];
+                    acc += wrow[2] * irow[base + 2];
+                } else {
+                    for (int k = 0; k < 3; ++k) {
+                        const int idx = base + k;
+                        if (idx >= 0 && idx < len) acc += wrow[k] * irow[idx];
+                    }
                 }
             }
             out[o * outLen + t] = acc > 0.f ? acc : 0.f;
@@ -86,8 +95,9 @@ float SileroVad::step(const float* input576) {
             const float* browRe = basis + f * 256;
             const float* browIm = basis + (129 + f) * 256;
             for (int k = 0; k < 256; ++k) {
-                re += browRe[k] * seg[k];
-                im += browIm[k] * seg[k];
+                const float x = seg[k];
+                re += browRe[k] * x;
+                im += browIm[k] * x;
             }
             mag_[f * 4 + t] = std::sqrt(re * re + im * im);
         }
@@ -111,7 +121,10 @@ float SileroVad::step(const float* input576) {
         float acc = bih[i] + bhh[i];
         const float* rih = wih + i * 128;
         const float* rhh = whh + i * 128;
-        for (int j = 0; j < 128; ++j) acc += rih[j] * encOut[j] + rhh[j] * h_[j];
+        for (int j = 0; j < 128; ++j) {
+            acc += rih[j] * encOut[j];
+            acc += rhh[j] * h_[j];
+        }
         gates[i] = acc;
     }
     for (int j = 0; j < 128; ++j) {

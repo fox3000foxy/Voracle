@@ -33,16 +33,22 @@ class Attention {
         auto &l = lanes[phase];
         phase = (phase + 1) % 4;
         int width = heads * dim;
-        std::copy_n(k, width, l.k.data() + l.next * width);
-        std::copy_n(v, width, l.v.data() + l.next * width);
+        const int slot = l.next;
+        for (int h = 0; h < heads; ++h) {
+            std::copy_n(k + h * dim, dim, l.k.data() + h * capacity * dim + slot * dim);
+            std::copy_n(v + h * dim, dim, l.v.data() + h * capacity * dim + slot * dim);
+        }
         l.next = (l.next + 1) % capacity;
         l.count = std::min(l.count + 1, capacity);
         for (int h = 0; h < heads; ++h) {
+            const float *qh = q + h * dim;
+            const float *kh = l.k.data() + h * capacity * dim;
             float maxscore = -INFINITY;
             for (int t = 0; t < l.count; ++t) {
+                const float *kt = kh + t * dim;
                 float s = 0;
                 for (int j = 0; j < dim; ++j)
-                    s += q[h * dim + j] * l.k[t * width + h * dim + j];
+                    s += qh[j] * kt[j];
                 scores[t] = s / std::sqrt(float(dim));
                 maxscore = std::max(maxscore, scores[t]);
             }
@@ -51,12 +57,14 @@ class Attention {
                 scores[t] = std::exp(scores[t] - maxscore);
                 sum += scores[t];
             }
-            std::fill_n(y + h * dim, dim, 0.f);
+            float *yh = y + h * dim;
+            std::fill_n(yh, dim, 0.f);
+            const float *vh = l.v.data() + h * capacity * dim;
             for (int t = 0; t < l.count; ++t) {
                 float a = scores[t] / sum;
-                const float *v = l.v.data() + t * width + h * dim;
+                const float *vt = vh + t * dim;
                 for (int j = 0; j < dim; ++j)
-                    y[h * dim + j] += a * v[j];
+                    yh[j] += a * vt[j];
             }
         }
     }

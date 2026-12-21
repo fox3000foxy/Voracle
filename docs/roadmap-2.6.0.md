@@ -127,3 +127,6 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 ## Phase-2 continuation 14 (bit-exact optimization lot 1 — see phase2-report.md Addendum 21)
 - [x] Dead backlog sample, WASAPI zero-fill/format hoists, renderer single-pass phase math, Release default + Linux strip + single compilation of main/tray. Bench SHA unchanged; ratio-1.0 SRC bypass and ramp accumulator measured and rejected (audio change / breaks bit-exact test).
 
+## Phase-2 continuation 15 (optimization lot 2 — see phase2-report.md Addendum 22)
+- [x] Beatrice per-frame allocations removed (scratch reuse), attention/Cross KV repacked per-head contiguous, Hann/cosine tables precomputed; breath-gate autocorrelation energy-gated, ring cursors incremental; Silero conv interior branch-free. Bench SHA unchanged; one deque-contiguity bug found by the oracle and fixed. SIMD reordering kernels deferred (numerics-changing).
+

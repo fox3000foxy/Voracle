@@ -31,18 +31,34 @@ struct Cross {
     VN n;
     Linear q, o;
     V kv, a = V(128), y = V(128), s = V(384), normalized = V(256);
-    Cross(std::istream &f) : n(f, false), q(f, 256, 128), o(f, 128, 256), kv(read(f, 384 * 256)) {}
-    V run(const V &x) {
+    Cross(std::istream &f) : n(f, false), q(f, 256, 128), o(f, 128, 256), kv(read(f, 384 * 256)) {
+        // Repack static KV from [t][head*32] to [head][t][32] once at load:
+        // each head then streams one contiguous block per frame. The
+        // per-dot accumulation order is unchanged.
+        V packed(384 * 256);
+        for (int t = 0; t < 384; ++t)
+            for (int part = 0; part < 2; ++part)
+                for (int h = 0; h < 4; ++h)
+                    std::copy_n(kv.data() + t * 256 + part * 128 + h * 32, 32,
+                                packed.data() + (part * 4 + h) * 384 * 32 + t * 32);
+        kv.swap(packed);
+    }
+    V outScratch;
+    void runInto(const V &x, V &out) {
         normalized = x;
         n.inplace(normalized);
         q.runInto(normalized, a);
         std::fill(y.begin(), y.end(), 0.f);
         for (int h = 0; h < 4; h++) {
+            const float *kh = kv.data() + h * 384 * 32;
+            const float *vh = kv.data() + (4 + h) * 384 * 32;
+            const float *qh = a.data() + h * 32;
             float mx = -INFINITY;
             for (int t = 0; t < 384; t++) {
+                const float *kt = kh + t * 32;
                 float z = 0;
                 for (int j = 0; j < 32; j++)
-                    z += a[h * 32 + j] * kv[t * 256 + h * 32 + j];
+                    z += qh[j] * kt[j];
                 s[t] = z / std::sqrt(32.f);
                 mx = std::max(mx, s[t]);
             }
@@ -51,15 +67,19 @@ struct Cross {
                 z = expf(z - mx);
                 sum += z;
             }
+            float *dst = y.data() + h * 32;
             for (int t = 0; t < 384; t++) {
                 const float weight = s[t] / sum;
-                const float *values = kv.data() + t * 256 + 128 + h * 32;
-                float *dst = y.data() + h * 32;
+                const float *values = vh + t * 32;
                 for (int j = 0; j < 32; j++)
                     dst[j] += weight * values[j];
             }
         }
-        return o.run(y);
+        o.runInto(y, out);
+    }
+    V run(const V &x) {
+        runInto(x, outScratch);
+        return outScratch;
     }
 };
 #include <memory>
@@ -69,15 +89,15 @@ struct VB {
     VN norm;
     Linear p1, p2;
     V gamma, sc;
-    V a, y, b;
+    V a, y, b, crossOut;
     VB(std::istream &f, bool c, bool ws)
         : cross(c ? new Cross(f) : nullptr), dw(vc(f, 33, 256, 0)), norm(f, ws), p1(f, 256, 512),
           p2(f, 512, 256), gamma(read(f, 256)), sc(read(f, 2)) {}
     void run(V &x) {
         if (cross) {
-            auto a = cross->run(x);
+            cross->runInto(x, crossOut);
             for (int i = 0; i < 256; i++)
-                x[i] += a[i];
+                x[i] += crossOut[i];
         }
         a = x;
         y.resize(256);
@@ -125,6 +145,7 @@ struct Voc {
     Stack post;
     Linear ph;
     V window, scale;
+    V condX, condY, preZ, genY;
     Voc(std::istream &f)
         : phone(f, 128, 256), pfeat(f, 4, 256), pitch(read(f, 448 * 256)), speaker(read(f, 256)),
           pre(f, 4, true), ir(f, 2, false), ih(f, 256, 512), ap(f, 1, false), ah(f, 256, 240),
@@ -136,28 +157,26 @@ struct Voc {
         s = 1 / std::sqrt(s / 128 + 1.1920929e-7f);
         for (auto &a : p)
             a *= s;
-        auto x = phone.run(p), y = pfeat.run(features);
+        phone.runInto(p, condX);
+        pfeat.runInto(features, condY);
         for (int i = 0; i < 256; i++)
-            x[i] = silu(x[i] + y[i] + pitch[bin * 256 + i] + speaker[i]);
-        return x;
+            condX[i] = silu(condX[i] + condY[i] + pitch[bin * 256 + i] + speaker[i]);
+        return condX;
     }
     bool run(const V &x, V &a, V &b, V &c) {
-        V z;
-        if (!pre.run(x, z))
+        if (!pre.run(x, preZ))
             return false;
-        auto gen = [&](Stack &s, Linear &l, float scale) {
-            V y;
-            s.run(z, y);
-            for (auto &v : y)
+        auto gen = [&](Stack &s, Linear &l, float scale, V &out) {
+            s.run(preZ, genY);
+            for (auto &v : genY)
                 v = silu(v);
-            y = l.run(y);
-            for (auto &v : y)
+            l.runInto(genY, out);
+            for (auto &v : out)
                 v *= scale;
-            return y;
         };
-        a = gen(ir, ih, scale[0]);
-        b = gen(ap, ah, scale[1]);
-        c = gen(post, ph, scale[2]);
+        gen(ir, ih, scale[0], a);
+        gen(ap, ah, scale[1], b);
+        gen(post, ph, scale[2], c);
         return true;
     }
 };

@@ -24,7 +24,8 @@ struct Stream::Impl {
     std::deque<PF> pitches;
     std::deque<float> energies;
     size_t base = 0, pi = 0, ei = 0, ci = 0, ab = 0;
-    V pa, pb, pc;
+    V pa, pb, pc, phoneVec;
+    std::array<float, 240> phoneInput{};
     float last = 0;
     size_t trim = 120;
     static std::ifstream open(const std::filesystem::path &p) {
@@ -152,7 +153,7 @@ struct Stream::Impl {
             std::copy_n(audio.begin() + i, 560, w.begin());
             float e = 0;
             for (int j = 0; j < 560; j++) {
-                float c = cosf(3.14159265359f * (j - 279.5f) / 560);
+                const float c = pitch.energyCos[j];
                 e += w[j] * w[j] * c * c;
             }
             energies.push_back(.5f * log10f(std::max(e, 1e-3f)));
@@ -213,7 +214,11 @@ struct Stream::Impl {
         try {
             while (pi * 160 + 400 <= ab + audio.size()) {
                 auto i = pi++ * 160 + 160 - ab;
-                phones.push_back(phone.run(V(audio.begin() + i, audio.begin() + i + 240)));
+                // deque storage is chunked: copy via iterators, never
+                // assume 240 contiguous floats at &audio[i].
+                std::copy_n(audio.begin() + i, 240, phoneInput.begin());
+                phone.runInto(phoneInput.data(), phoneVec);
+                phones.push_back(phoneVec);
             }
         } catch (...) {
             phoneError = std::current_exception();

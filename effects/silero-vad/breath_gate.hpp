@@ -88,6 +88,8 @@ private:
     int64_t vad16Pos_ = 0;      // absolute 16 kHz timeline position
     int64_t rebasePos16_ = 0;   // vad16Pos_ at the last VAD reset
     int64_t inIndex_ = 0;       // total audio samples processed (all modes)
+    size_t ringWritePos_ = 0;   // == inIndex_ % ringCap_, kept incrementally
+    size_t ringReadPos_ = 0;    // == (inIndex_ - delaySamples_) % ringCap_ once primed
     int64_t curFrame_ = -1;     // frame whose target gain is active
     bool open_ = true;
     int hangoverLeft_ = 0;
@@ -104,6 +106,7 @@ private:
     struct VoiceSlot { int64_t frame = -1; bool voiced = false; };
     VoiceSlot voiced_[128];
     float voiceHist_[kVoiceHistCapacity] = {};
+    size_t voiceHistPos_ = 0;  // == voiceFed_ % capacity, kept incrementally
     int64_t voiceFed_ = 0;      // vad16 samples fed since the last reset
     int64_t voiceSinceAnalyze_ = 0;  // vad16 samples since last voicing analysis
     float voiceWin_[kVoiceWindow] = {};   // Hann window for Goertzel sums
