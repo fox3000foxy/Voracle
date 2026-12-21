@@ -1181,3 +1181,52 @@ runtime effect):
 (SHA-256 `DA27A40BB99060A6AA8591B7BCCB1FA6BD25F57EF6A56489F1C626B07721D664`).
 Cassandra captures of both pages (`fltk-win-clean-*.png`) show the
 layout fix live: full scroll range, noise panels reachable.
+
+## Addendum 13 — Dropdown icons, microphone path, gear focus (2026-12-21)
+
+Targeted fixes only (no global layout, scrolling, audio or unrelated
+widget changes):
+
+- **Voice icons at native size → Qt icon size.** Icons are now scaled
+  once at load into the 16px box (`S(16)`), preserving aspect ratio
+  (fit-inside; never upscaled beyond the source), bilinear filtering
+  enabled globally (`Fl_Image::RGB_scaling`). The decoded source is
+  released after `copy()`, so the cache holds exactly one resized,
+  owning image per source; popup and closed field share that image.
+  The 128x128 built-in app icon and pack icons up to 512px now render
+  at 16x16 like Qt (`QComboBox` default icon size; measured Qt ink
+  16x16 at x=11 in popup, x=22 in the closed field).
+- **Popup metrics.** Row pitch 27px device (26 logical + linespacing
+  10): icon at inset 11, text at inset 45-46, via transparent 1px-tall
+  spacer images chained in the `Fl_Multi_Label` (FLTK measures labels
+  from image sizes). Popup background = window color; current row =
+  panel color (widget color is the list background; the closed field
+  fills panel in `draw()`). All 15 built-in voices verified, plus a
+  synthetic pack (512x512 voice icon, 200x100 pack icon, 20x20 voice
+  icon) on Linux and Windows: correct scaled rendering, aspect kept.
+- **Closed-field icon** follows the *selected* item (previously always
+  the first item's icon).
+- **Microphone.** The previous arc used FLTK angles 0..180, which a
+  probe shows draws the *upper* half — the cradle was inverted. Now
+  the verbatim Qt path at 1.6 * dpiScale with the 0..180 endpoint
+  correction (lower half), RoundCap-equivalent line width. Measured
+  ink 39x36 @ (+19,+11) vs Qt 41x34 @ (+17,+11); the capsule now
+  renders closed with the cradle below it.
+- **Gear focus.** `draw_focus()` added a square dotted frame Qt never
+  draws. Focus is now the accent border only (Fusion QPushButton
+  behavior, measured on the Qt build: gear ring turns accent, glyph
+  color unchanged); keyboard reachability unchanged.
+
+Regression tests: `--layout-check` passes (it also caught a pack-row
+Delete button positioned against the full window width — fixed to
+the reserved-scrollbar viewport); `--smoke` passes; controller /
+core-foundation / audio-recovery ctests pass.
+
+Evidence: `docs/parity-screenshots/fltk-dropdown-builtin.png`
+(15 built-ins), `fltk-dropdown-pack.png` (18 rows incl. pack icons,
+Cassandra), `fltk-dropdown-closed.png`.
+
+Corrected exe for manual acceptance:
+`C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-icons2\voracle-fltk.exe`
+(SHA-256 `3F44F11321B42E7E0C5DDE300F0853E3F1812D28219B895AC5E9FE862071C534`).
+No push, no version bump; layout, scrolling and audio untouched.

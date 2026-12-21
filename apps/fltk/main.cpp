@@ -347,6 +347,44 @@ public:
     }
 };
 
+// Fit an icon into a square box preserving aspect ratio (Qt combo
+// icons are drawn at the 16px icon size, scaled down only).
+inline std::pair<int,int> fitIconBox(int srcW, int srcH, int box) {
+    if (srcW <= 0 || srcH <= 0 || box <= 0) return {0, 0};
+    if (srcW <= box && srcH <= box) return {srcW, srcH};
+    if (srcW >= srcH) return {box, std::max(1, box * srcH / srcW)};
+    return {std::max(1, box * srcW / srcH), box};
+}
+
+// Icon carried by a menu item's Fl_Multi_Label chain: the first image
+// taller than the 1px spacer images used for popup padding, or nullptr.
+inline const Fl_Image *menuItemImage(const Fl_Menu_Item *item) {
+    if (!item || item->labeltype() != FL_MULTI_LABEL) return nullptr;
+    const Fl_Multi_Label *ml =
+        reinterpret_cast<const Fl_Multi_Label *>(item->label());
+    while (ml) {
+        if (ml->typea == FL_IMAGE_LABEL) {
+            const auto *img = reinterpret_cast<const Fl_Image *>(ml->labela);
+            if (img && img->h() > 1) return img;
+        }
+        ml = ml->typeb == FL_MULTI_LABEL
+                 ? reinterpret_cast<const Fl_Multi_Label *>(ml->labelb)
+                 : nullptr;
+    }
+    return nullptr;
+}
+
+// Text carried by a menu item's Fl_Multi_Label chain (deepest labelb).
+inline const char *menuItemText(const Fl_Menu_Item *item) {
+    if (!item) return "";
+    if (item->labeltype() != FL_MULTI_LABEL) return item->label() ? item->label() : "";
+    const Fl_Multi_Label *ml =
+        reinterpret_cast<const Fl_Multi_Label *>(item->label());
+    while (ml && ml->typeb == FL_MULTI_LABEL)
+        ml = reinterpret_cast<const Fl_Multi_Label *>(ml->labelb);
+    return ml && ml->labelb ? ml->labelb : "";
+}
+
 // Choice whose closed field is shaped (same reason as ShapedButton).
 // Optionally draws a 16 px leading icon (voice selector: pack voice icons
 // and the generic app icon for built-ins, exactly like the Qt combo).
@@ -356,7 +394,10 @@ public:
     void iconImage(const Fl_Image *img) { icon_ = img; }
     const Fl_Image *iconImage() const { return icon_; }
     void draw() override {
-        fillRoundRect(x(), y(), w(), h(), 12, color());
+        // Closed field uses the panel color; the widget color itself is
+        // the popup background (see ownedChoice), matching Qt where the
+        // popup list sits on the window color and the current row on panel.
+        fillRoundRect(x(), y(), w(), h(), 12, palette::panel());
         Fl_Color borderCol = palette::border();
         if (Fl::focus() == this) borderCol = palette::accent();
         strokeRoundRect(x(), y(), w(), h(), 12, borderCol);
@@ -367,24 +408,23 @@ public:
         // FLTK 1.4 menu icons live in a Fl_Multi_Label (image_label()
         // alone would replace the text). Extract image+text for the
         // closed field; the popup renders native multi-labels.
-        Fl_Image *img = nullptr;
-        if (item && item->labeltype() == FL_MULTI_LABEL) {
-            const auto *ml = reinterpret_cast<const Fl_Multi_Label *>(item->label());
-            img = reinterpret_cast<Fl_Image *>(const_cast<char *>(ml->labela));
-            txt = ml->labelb ? ml->labelb : "";
-        }
+        Fl_Image *img = const_cast<Fl_Image *>(menuItemImage(item));
+        txt = menuItemText(item);
         if (!img) img = const_cast<Fl_Image *>(icon_);
         int textX = x(), textW = w();
         if (img && img->data() && img->w() > 0) {
-            const int ih = std::max(1, h() - 8);
-            const int iw = std::max(1, img->w() * ih / std::max(1, img->h()));
+            // Icons are pre-scaled to the 16px box at load time; draw at
+            // native size (Qt closed/combo icon at (10, centered)).
+            const int iw = img->w(), ih = img->h();
             const int iy = y() + (h() - ih) / 2;
+            const int pad = int(10 * g_dpiScale + 0.5f);
+            const int gap = int(6 * g_dpiScale + 0.5f);
             if (g_rtlLayout) {
-                img->draw(x() + w() - 6 - iw, iy, iw, ih);
-                textW = w() - 6 - iw - 4;
+                img->draw(x() + w() - pad - iw, iy);
+                textW = w() - pad - iw - gap;
             } else {
-                img->draw(x() + 6, iy, iw, ih);
-                textX = x() + 6 + iw + 4;
+                img->draw(x() + pad, iy);
+                textX = x() + pad + iw + gap;
                 textW = w() - (textX - x());
             }
         }
@@ -431,11 +471,16 @@ inline Fl_Check_Button *ownedCheck(int x, int y, int w, int h, const std::string
 inline Fl_Choice *ownedChoice(int x, int y, int w, int h) {
     auto *c = new StyledChoice(x, y, w, h);
     c->box(FL_ROUNDED_BOX);
-    c->color(palette::panel());
+    // The widget color is the popup list background in FLTK; Qt paints
+    // the list on the window color with the current row on panel, so
+    // color = bg and selection = panel (closed field fills panel in
+    // StyledChoice::draw, independent of the widget color).
+    c->color(palette::bg());
     c->textcolor(palette::text());
     c->labelcolor(palette::text());
     c->labelsize(13);
-    c->selection_color(palette::accent());
+    c->textsize(13);
+    c->selection_color(palette::panel());
     return c;
 }
 // Menu items created by add() carry labelcolor 0 (black), unreadable on
@@ -543,10 +588,11 @@ public:
     }
 };
 
-// Settings gear button: Qt uses a plain QPushButton with the text
-// glyph "⚙" (U+2699) at the 13px base font in a 32x32 box -- no custom
-// painting. Reproduce exactly: same radius-12 panel button as every
-// other Qt button, glyph drawn by the shaped-text path.
+// Settings gear: a plain QPushButton with the text glyph "⚙" (U+2699)
+// in a 32x32 box. Keyboard focus in Qt/Fusion is the accent border
+// only (no inner frame; the glyph keeps its normal color) -- draw_focus
+// would add a square dotted box that Qt never shows, so it is skipped
+// here; keyboard reachability is unchanged (the border recolors).
 class GearButton : public ShapedButton {
 public:
     GearButton(int x, int y, int w, int h) : ShapedButton(x, y, w, h) {
@@ -555,32 +601,44 @@ public:
         labelcolor(palette::text());
         labelfont(FL_HELVETICA);
         labelsize(13);
-        copy_label("\xE2\x9A\x99");  // U+2699 GEAR, as in Qt source
+        copy_label("\xE2\x9A\x99");  // U+2699 GEAR, as in the Qt source
+    }
+    void draw() override {
+        const bool focused = Fl::focus() == this;
+        fillRoundRect(x(), y(), w(), h(), 12, color());
+        strokeRoundRect(x(), y(), w(), h(), 12,
+                        focused ? palette::accent() : palette::border());
+        drawShapedText(label(), x(), y(), w(), h(),
+                       FL_ALIGN_CENTER | FL_ALIGN_INSIDE,
+                       g_rtlLayout, labelcolor(), labelsize(), true);
     }
 };
 
-// Microphone glyph ported 1:1 from the Qt Mic widget. Qt fixes the
-// widget at 40x40 logical and paints with scale(1.6): device ink ends
-// up 41x34 px -- capsule rounded rect at device
-// (14.4,3.2) size (9.6,20.8) r4.8, cradle arc bbox (8,6.4) 22.4x22.4
-// lower half, stem x19.2 y28.8..35.2, base y35.2 x12.8..25.6, pen
-// 2.4px RoundCap accent. The FLTK widget is sized 64 device px so the
-// coordinates below are used verbatim.
+// Microphone glyph: verbatim port of the Qt Mic paintEvent. The Qt
+// widget is 40x40 logical with a 1.6 painter scale and a 1.5px
+// RoundCap accent pen:
+//   roundedRect(9,2,6,13,r=3), arc(5,4,14,14, lower half),
+//   line(12,18)-(12,22), line(8,22)-(16,22).
+// Device scale is therefore 1.6 * dpiScale; the widget box stays the
+// 40px logical size S(40) and the path is painted in scaled device
+// coordinates (Qt clips at the widget edge the same way).
 class MicGlyph : public Fl_Box {
 public:
     MicGlyph(int x, int y, int w, int h) : Fl_Box(x, y, w, h, "") { box(FL_NO_BOX); }
     void draw() override {
-        // Logical (pre-scale) coords from the Qt source; device = *1.6.
-        auto X = [&](float v) { return int(x() + v * 1.6f + 0.5f); };
-        auto Y = [&](float v) { return int(y() + v * 1.6f + 0.5f); };
-        auto Wd = [&](float v) { return std::max(1, int(v * 1.6f + 0.5f)); };
-        const int lw = 2;  // pen 1.5 * 1.6 = 2.4 -> 2px device
-        // capsule: roundedRect(9,2,6,13,r=3) * 1.6
+        const float sc = 1.6f * g_dpiScale;
+        auto X = [&](float v) { return int(x() + v * sc + 0.5f); };
+        auto Y = [&](float v) { return int(y() + v * sc + 0.5f); };
+        auto Wd = [&](float v) { return std::max(1, int(v * sc + 0.5f)); };
+        const int lw = std::max(1, int(1.5f * sc + 0.5f));
+        // capsule: roundedRect(9,2,6,13,r=3)
         strokeRoundRect(X(9), Y(2), Wd(6), Wd(13), Wd(3), palette::accent(), lw);
         fl_color(palette::accent());
         fl_line_style(FL_SOLID, lw);
-        // cradle: arc(5,4,14,14, lower half) * 1.6 (FLTK 0..180 = E,S,W)
-        fl_arc(X(5), Y(4), Wd(14), Wd(14), 0, 180);
+        // cradle: arc(5,4,14,14) lower half. FLTK fl_arc angles run
+        // counter-clockwise from east (90 = north), so 180..360 is the
+        // lower half (probe-verified).
+        fl_arc(X(5), Y(4), Wd(14), Wd(14), 180, 360);
         fl_line(X(12), Y(18), X(12), Y(22));
         fl_line(X(8), Y(22), X(16), Y(22));
         fl_line_style(FL_SOLID, 0);
@@ -725,10 +783,27 @@ struct App {
         // to decode or out of range falls back to the generic app icon.
         if (!img || !img->data() || img->w() <= 0 || img->w() > 512 ||
             img->h() <= 0 || img->h() > 512) {
-            delete img;
+            if (img) img->release();
             img = nullptr;
             if (!path.empty()) {
                 img = loadPackIcon(std::string());
+            }
+        }
+        if (img) {
+            // Scale once, here, into the 16px icon box preserving aspect
+            // (Qt draws combo icons at its icon size). copy() returns a
+            // new owning image; the decoded source is released, so the
+            // cache holds exactly one resized image per source path.
+            const int box = S(16);
+            const auto fit = fitIconBox(img->data_w(), img->data_h(), box);
+            if (fit.first > 0 && (fit.first != img->data_w() || fit.second != img->data_h())) {
+                Fl_Image *scaled = img->copy(fit.first, fit.second);
+                img->release();
+                img = scaled;
+            } else if (fit.first > 0) {
+                Fl_Image *owning = img->copy(img->data_w(), img->data_h());
+                img->release();
+                img = owning;
             }
         }
         iconCache_[key] = img;
@@ -748,6 +823,12 @@ struct App {
     std::map<std::string, std::string> packNames;
     std::map<std::string, std::string> packIconPaths;
     Fl_Image *voiceChoiceIcon_ = nullptr;  // fallback for the closed field
+    // Popup padding images (transparent, 1px tall): left inset before
+    // the icon and the gap between icon and text (Qt popup metrics).
+    Fl_Image *iconSpacerL_ = nullptr;
+    Fl_Image *iconSpacerG_ = nullptr;
+    unsigned char *iconSpacerLData_ = nullptr;
+    unsigned char *iconSpacerGData_ = nullptr;
     std::vector<char *> voiceLabelStorage_;        // owned menu item texts
     std::vector<Fl_Multi_Label *> voiceMultiLabels_;  // icon+text labels
 
@@ -879,6 +960,11 @@ struct App {
     }
 
     void applyTheme() {
+        // Icon downscaling (voice combo) uses bilinear filtering.
+        Fl_Image::RGB_scaling(FL_RGB_SCALING_BILINEAR);
+        // Popup row pitch = measured content height (16px icon / 13px
+        // text) + linespacing; Qt popup rows are 26px logical.
+        Fl::menu_linespacing(S(10));
         // Qt Fusion stylesheet palette (apps/desktop/main.cpp):
         // bg #0d1119, panel #161b22, border #26363e, accent #00c9b0.
         auto rgb = [](int r, int g, int b) { return fl_rgb_color(r, g, b); };
@@ -1859,19 +1945,44 @@ int main(int argc, char **argv) {
                                            ? std::string()
                                            : app.packIconPaths[v.packId]);
             if (Fl_Image *img = app.loadPackIcon(iconPath)) {
+                // Qt popup rows: icon at inset 11, text at inset 45
+                // (16px icon + 18px gap). FLTK measures multi-labels
+                // from image sizes, so transparent 1px-tall spacer
+                // images provide the left inset and the icon/text gap.
+                if (!app.iconSpacerL_) {
+                    const int lw = std::max(1, app.S(7));
+                    const int gw = std::max(1, app.S(18));
+                    app.iconSpacerLData_ = new unsigned char[std::size_t(lw) * 4]();
+                    app.iconSpacerGData_ = new unsigned char[std::size_t(gw) * 4]();
+                    app.iconSpacerL_ = new Fl_RGB_Image(app.iconSpacerLData_, lw, 1, 4);
+                    app.iconSpacerG_ = new Fl_RGB_Image(app.iconSpacerGData_, gw, 1, 4);
+                }
+                auto *gap = new Fl_Multi_Label();
+                gap->typea = FL_IMAGE_LABEL;
+                gap->labela = reinterpret_cast<const char *>(app.iconSpacerG_);
+                gap->typeb = FL_NORMAL_LABEL;
+                gap->labelb = owned;
+                auto *mid = new Fl_Multi_Label();
+                mid->typea = FL_IMAGE_LABEL;
+                mid->labela = reinterpret_cast<const char *>(img);
+                mid->typeb = FL_MULTI_LABEL;
+                mid->labelb = reinterpret_cast<const char *>(gap);
                 auto *ml = new Fl_Multi_Label();
                 ml->typea = FL_IMAGE_LABEL;
-                ml->labela = reinterpret_cast<const char *>(img);
-                ml->typeb = FL_NORMAL_LABEL;
-                ml->labelb = owned;
+                ml->labela = reinterpret_cast<const char *>(app.iconSpacerL_);
+                ml->typeb = FL_MULTI_LABEL;
+                ml->labelb = reinterpret_cast<const char *>(mid);
+                app.voiceMultiLabels_.push_back(gap);
+                app.voiceMultiLabels_.push_back(mid);
                 app.voiceMultiLabels_.push_back(ml);
                 item->multi_label(ml);
-                if (i == 0) app.voiceChoiceIcon_ = img;
             }
         }
         if (!app.catalogData.voices.empty()) {
             const int sel = selectedIndex < 0 ? defaultIndex : selectedIndex;
             app.voiceChoice->value(sel);
+            app.voiceChoiceIcon_ = const_cast<Fl_Image *>(
+                menuItemImage(app.voiceChoice->menu() + sel));
             if (auto *sc = dynamic_cast<StyledChoice *>(app.voiceChoice))
                 sc->iconImage(app.voiceChoiceIcon_);
         }
@@ -1882,6 +1993,9 @@ int main(int argc, char **argv) {
                 auto *self = static_cast<App *>(d);
                 auto *choice = static_cast<Fl_Choice *>(w);
                 const int v = choice->value();
+                if (v >= 0 && choice->menu())
+                    self->voiceChoiceIcon_ = const_cast<Fl_Image *>(
+                        menuItemImage(choice->menu() + v));
                 if (auto *sc = dynamic_cast<StyledChoice *>(choice))
                     sc->iconImage(self->voiceChoiceIcon_);
                 if (v >= 0 && v < int(self->catalogData.voices.size())) {
@@ -1920,7 +2034,7 @@ int main(int argc, char **argv) {
                                      app.trFmt("%1 · v%2", {pack.name, pack.version}).c_str(), app.rtl);
         row->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         mainInner->add(row);
-        auto *removeBtn = ownedButton(W - margin - app.S(72), y, app.S(72), app.S(24), app.tr("Delete"));
+        auto *removeBtn = ownedButton(viewW - margin - app.S(72), y, app.S(72), app.S(24), app.tr("Delete"));
         app.accessible(removeBtn, app.trFmt("Delete pack %1", {pack.name}));
         removeBtn->user_data(reinterpret_cast<void *>(packIdx + 1));  // +1: 0 means unset
         removeBtn->callback(

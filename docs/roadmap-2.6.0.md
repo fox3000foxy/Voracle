@@ -93,3 +93,9 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Separate functional fix committed first: enum worker wakeup on shutdown (join hang).
 - [x] Tests re-run after cleanup (controller, core-foundation, audio-recovery, single-instance; FLTK smoke + layout-check). No runtime behavior change from the cleanup itself.
 
+## Phase-2 continuation 7 (dropdown icons / mic / gear focus — see phase2-report.md Addendum 13)
+- [x] Voice icons scaled to the 16px Qt box at load (aspect preserved, bilinear, single owning copy); closed-field icon follows selection.
+- [x] Popup metrics matched (pitch 27, icon inset 11, text 45-46, bg/panel selection colors); verified with all 15 built-ins + synthetic packs of varied sizes on Linux and Windows.
+- [x] Microphone cradle arc corrected to the verbatim QPainter path (lower half).
+- [x] Gear focus = accent border only (no generic focus frame); keyboard access preserved.
+
