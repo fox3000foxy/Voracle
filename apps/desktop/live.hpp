@@ -25,8 +25,17 @@
 #include "startup-timing.hpp"
 #include "win32-thread-priority.hpp"
 #include "environment_renderer.h"
+// A capture/playback device or stream failure (disconnect, busy device,
+// backend error): retryable by the AudioWorker recovery loop. Anything
+// else (model loading, environment rendering) stays a plain
+// std::runtime_error and ends the session without retries. Defined before
+// the backend headers because live-pipewire.hpp throws it.
+struct AudioDeviceError : std::runtime_error { using std::runtime_error::runtime_error; };
+
 #ifdef _WIN32
 #include "windows-wasapi.hpp"
+#elif defined(VORACLE_LINUX_PIPEWIRE)
+#include "live-pipewire.hpp"
 #elif defined(VORACLE_LINUX_ALSA)
 #include <alsa/asoundlib.h>
 #else
@@ -46,11 +55,6 @@
 #include <string>
 #include <vector>
 
-// A capture/playback device or stream failure (disconnect, busy device,
-// backend error): retryable by the AudioWorker recovery loop. Anything
-// else (model loading, environment rendering) stays a plain
-// std::runtime_error and ends the session without retries.
-struct AudioDeviceError : std::runtime_error { using std::runtime_error::runtime_error; };
 
 struct EnvironmentControls {
  std::string path;
@@ -109,6 +113,11 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  std::int64_t captureReadyBytes=0;  // unread device bytes as of last sample (0 until first read)
  std::vector<float> packetMono;
  voracle::wasapi::CaptureStream::Packet packet;
+#elif defined(VORACLE_LINUX_PIPEWIRE)
+ // Native PipeWire backend (opt-in, VORACLE_LINUX_PIPEWIRE=ON): push
+ // model with SPSC rings; no PulseAudio compatibility layer involved.
+ voracle::pipewire_backend::PipeWireStreams pwStreams;
+ pwStreams.open(source,sink,inputName,outputName,stop);
 #elif defined(VORACLE_LINUX_ALSA)
  // ALSA backend (opt-in, VORACLE_LINUX_ALSA=ON): direct device access
  // without PulseAudio/PipeWire-pulse. Buffers mirror the Pulse attr
@@ -171,7 +180,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   if(!effect->start(env.path))throw std::runtime_error("Cannot start environmental audio");
  }
  std::array<float,480> x{},z{};std::array<float,160> frame{};
- AudioQueue pending(960),captured(640);AudioResampler down(1./3),up(2);
+ AudioQueue pending(960),captured(640);AudioResampler down=AudioResampler::down48to16(),up=AudioResampler::up24to48();
  std::array<float,480> dryScratch{};
  auto noise=[&](DenoiseState* state,std::array<float,480>& v,float strength){voracle::pipeline::applyNoise(state,v.data(),v.size(),strength,dryScratch.data());};
  voracle::pipeline::EnhanceState enhanceState;
@@ -182,7 +191,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  FrameRamp inputGainRamp,outputGainRamp,preStrengthRamp,postStrengthRamp,enhanceMix,outputAgcMix;
  bool prevPre=false,prevPost=false,prevBreath=false;
  BreathGate breathGate(48000);
- AudioResampler breathDown(1./3);
+ AudioResampler breathDown=AudioResampler::down48to16();
  std::vector<float> breathVad;breathVad.reserve(512);
  std::array<float,5> previousEnvironment{};bool environmentConfigured=false;
  double compute=0,loopWall=0,inEnergy=0,outEnergy=0;size_t frames=0;int quiet=0;bool asleep=false;
@@ -227,6 +236,8 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   if(captureQueue.size()<480)continue;
   captureQueue.pop(x.data(),480);
 
+#elif defined(VORACLE_LINUX_PIPEWIRE)
+  if(!pwStreams.readFrame(x.data(),stop))break;
 #elif defined(VORACLE_LINUX_ALSA)
   {
    snd_pcm_sframes_t got=snd_pcm_readi(alsaInput.pcm,x.data(),480);
@@ -326,6 +337,8 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   }
   // The shared report line below emits compute/loopWall/backlog peaks.
 
+#elif defined(VORACLE_LINUX_PIPEWIRE)
+  if(!pwStreams.writeFrame(z.data(),stop))break;
 #elif defined(VORACLE_LINUX_ALSA)
   {
    snd_pcm_sframes_t put=snd_pcm_writei(alsaOutput.pcm,z.data(),480);
