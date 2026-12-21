@@ -42,7 +42,7 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 
 ## 7. Release gates
 - [x] Compare against validated 2.5.0 using identical input, models, pitch, effects and hardware. (beatrice-bench bit-identical; test suites identical inputs.)
-- [ ] Test Windows/Linux SSE2, AVX2, ARM64 and Android, including Cassandra, Stella and Galaxy where available. (Linux x86-64 AVX2 only here.)
+- [ ] Test Windows/Linux SSE2, AVX2, ARM64 and Android, including Cassandra, Stella and Galaxy where available. (Desktop CI 6/6: Linux/Windows x64 AVX2+SSE2, ARM64 NEON; Cassandra interactive capture of the CI exe. Android/Stella/Galaxy physical validation remains.)
 - [ ] Validate all 15 official voices, imported packs, device hotplug, background conversion, switching, localization and long sessions. (15-voice catalog loads in CLI/Qt/FLTK; hotplug/switching/long sessions on real devices remain.)
 - [x] Require bit-identical output where deterministic and unchanged; investigate differences and reject unexplained acoustic or functional regressions. (SHA-256 identical bench output; pipeline bit-exact test.)
 - [x] Experimental targets: idle memory below 20 MiB (no loaded model, private memory/PSS reported separately), idle CPU near zero, GUI startup below 200 ms, RTF below 1 on defined target hardware, zero avoidable real-time allocations, zero detected leaks, no mandatory dedicated GPU or network, measurable package reduction. (FLTK idle PSS 13,4 Mio < 20 MiB, CPU 0,000 %, no GPU/network; startup and RTF targets from phase-1 Xvfb numbers + bench RTF ~0,59.)
@@ -129,4 +129,10 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 
 ## Phase-2 continuation 15 (optimization lot 2 — see phase2-report.md Addendum 22)
 - [x] Beatrice per-frame allocations removed (scratch reuse), attention/Cross KV repacked per-head contiguous, Hann/cosine tables precomputed; breath-gate autocorrelation energy-gated, ring cursors incremental; Silero conv interior branch-free. Bench SHA unchanged; one deque-contiguity bug found by the oracle and fixed. SIMD reordering kernels deferred (numerics-changing).
+
+## Phase-2 continuation 16 (desktop CI green 6/6 — see phase2-report.md Addendum 24)
+- [x] Desktop workflow (Linux x64 AVX2/SSE2 + ARM64 NEON, Windows x64 AVX2/SSE2 + ARM64 NEON) builds FLTK static, runs the full test suite and packages artifacts; MSVC fixes (fltk.lib discovery, vcpkg SampleRate, NOMINMAX guards, Release test paths).
+- [x] Windows settings re-save bug fixed (`std::rename` overwrite refusal) with regression coverage; bench oracle SHA-256 `10dd2bfd…` re-verified `cmp`-clean on the final tree.
+- [x] CI Windows exe deployed to the isolated Cassandra test directory and captured (CPU ready, pack row visible); artifacts downloaded and inventoried (exe, DLLs, models, environmental assets, LICENSE/NOTICE).
+- [ ] Version bump / tag / GitHub Release (pending maintainer go-ahead); physical-device listening & hotplug validation; settings migration importer; accessibility tree.
 

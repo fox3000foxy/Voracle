@@ -1579,3 +1579,51 @@ deployed on Cassandra and captured (pack row from the shared packs
 root visible). One formerly-dead corner is now simply gone: the
 Qt Multimedia cross-check tests (the native WASAPI path was already
 exercised by windows-wasapi-format tests on every platform).
+
+## Addendum 24 — Desktop CI green 6/6 on the FLTK-only tree (2026-12-21)
+
+GitHub Actions run 50912169276 (HEAD 7607b33): all six jobs pass —
+Linux x64 AVX2/SSE2 + ARM64 NEON (FLTK 1.4.5 static from source with
+bundled PNG/ZLIB/JPEG, Xft/GL off; tests; packaging) and Windows x64
+AVX2/SSE2 + ARM64 NEON (vcpkg SampleRate/zlib, MSVC FLTK with the
+math.h rint/copysign patch; tests; packaging). Artifacts verified
+after download: `voracle-desktop` / `voracle-desktop.exe` (12.2 MB,
+MSVC AVX2 build), `samplerate.dll` + `libz.dll` (Windows), `models/`
+(15 speakers + phone/pitch + shared vocoder), `environmental/`
+(profiles + reduced Opus assets), LICENSE, NOTICE — all six
+artifacts present, none expired.
+
+Getting there took seven CI fixes on top of the Addendum-23 tree,
+all in build/CI surface (no audio numerics touched):
+- FLTK tag `release-1.4.5` (not `v1.4.5`); bundled codec libs +
+  `FLTK_USE_XFT=OFF`/`FLTK_BUILD_GL=OFF` on Linux; PowerShell quoting.
+- MSVC: `fltk.lib` via imported targets instead of `libfltk.a`;
+  SampleRate CONFIG package from vcpkg; PkgConfig required only for
+  Linux D-Bus; `NOMINMAX` before `<windows.h>`; POSIX-guarded
+  `<unistd.h>`; single definition of `g_dpiScale`.
+- r8brain test: explicit pi constant (no `M_PI` on MSVC) and
+  `NOMINMAX` before the r8brain `Windows.h` include.
+- Packaging: test exes invoked from `build-tests/Release/` (VS
+  multi-config layout).
+- Real product bug found by the Windows test run: MSVC
+  `std::rename` refuses to overwrite, so `SettingsStore::save()`
+  failed on every save after the first on Windows. Fixed by
+  removing the destination first on Windows (POSIX rename already
+  replaces); test ported off `/tmp`/`system(rm)` and covers re-save.
+
+Bench oracle re-verified on the final tree: SHA-256
+`10dd2bfde373de8a488350fc92e64d80c2414a192623ad380d4f76a162c08ab3`,
+`cmp` clean, RMS 0.033545, deterministic across runs. (An apparent
+mismatch during this check traced to the weights directory: the
+oracle used the `vocoder-0.weights` variant; the
+`vocoder-shared-v1.weights` layout gives a different — also
+self-consistent — stream. Code unchanged either way.)
+
+Final Windows exe from CI (SHA-256
+`EF574C66F36FFDBD2700EF03DDF725DA6B8192CC8507F315A67E76B5B45B6A76`)
+deployed into the isolated Cassandra test directory (user's
+running instance untouched) and captured in the interactive
+session: full window rendered, CPU ready, Skye selected, imported
+pack row visible. Still open, unchanged: version bump/tag/release
+(not yet authorized), physical-device listening/hotplug
+validation, settings migration importer, accessibility tree.
