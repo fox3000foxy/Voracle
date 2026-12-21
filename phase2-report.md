@@ -198,6 +198,103 @@ no leaks reported by ASan in the tested paths (LeakSanitizer default on).
   packaging recipe changed.
 - Long-session soak, hotplug on real hardware: user validates devices.
 
+## Addendum 4 — Lighter-dependency evaluation (resampling, Linux backend, ZIP, Windows DLLs)
+
+Isolated benches in `tools/dep-bench/` (built outside shipped binaries,
+parallelism ≤ 2, no system installs; miniz fetched into the bench dir
+only). All 16 locales and functional parity preserved; only validated
+changes were taken.
+
+### Audio resampling: keep libsamplerate
+Identical inputs (997 Hz passband, aliasing/image probes, 5 ratios used
+by the live path). libsamplerate `SRC_SINC_FASTEST` (current) vs a
+windowed-sinc reference (Blackman, half-widths 16/32/48):
+
+| Case | libsamplerate | sinc hw32 (naive per-tap `sin`) |
+|---|---:|---:|
+| 48k→16k CPU | 6,6 ms/s | 58,1 ms/s |
+| 16k→48k CPU | 34,0 ms/s | 382,3 ms/s |
+| 24k→48k CPU | 14,5 ms/s | 288,2 ms/s |
+| 44.1k→48k CPU | 9,6 ms/s | 156,6 ms/s |
+| 48k→44.1k CPU | 7,9 ms/s | 141,0 ms/s |
+
+Quality is a wash at hw32/higher (passband error ≤ 0,0011 both;
+alias 20 k→4 k: −104,6 dB lib vs −108,1 dB hw32; image 3 k→13 k:
+−117,3 vs −115,5 dB) — but the naive sinc is **9–18× slower** because it
+is not polyphase. libsamplerate is 1,5 Mio on disk, Apache/BSD-compatible
+with Voracle's Apache-2.0 (BSD-2); it stays. A polyphase custom kernel
+could approach it, but would be new DSP code needing its own bit-exact
+validation for ≤1,5 Mio saved — not justified.
+
+Correction along the way: the bench's first passband table was invalid
+(input generated at 48 kHz for upsampling cases — amplitude ≈ 0 by
+construction); regenerated per-case inputs before drawing conclusions.
+
+### ZIP decompression: keep zlib
+zlib inflate vs miniz 3.0.2 (`mz_inflate`, raw −15) on weights-shaped
+payloads (LCG + zero runs), levels 1/6/9, sizes 64 KiB–17 MiB: outputs
+byte-exact both sides (`ALL EXACT`). zlib is faster on the pack-shaped
+17 MiB case: **347 vs 324 MiB/s** (49,0 vs 52,4 ms). zlib is 123 KiB,
+already linked by FLTK itself (`libfltk` images) and by the pack store
+on every platform; miniz would add four source files (~150 KiB text)
+for a slower inflate. Decision: **keep zlib**. (Stored entries never
+touch either inflater, as before.)
+
+### Linux audio backend: PulseAudio default kept; ALSA opt-in added
+Measured against equivalent null sinks on a private PipeWire/Pulse
+session (`module-null-sink sink_name=voracle_null`, `rt` dir under
+`/tmp/opencode/audiotest`, nothing system-wide touched), 10 s of
+48 kHz mono float32 in 10 ms frames:
+
+| Backend | Wall | Client CPU / 10 s | Max block | Reported delay |
+|---|---|---|---|---|
+| Pulse (pipewire-pulse, null sink) | 10,08 s (100,8 % RT) | 238 ms | 59,0 ms | 0 µs artifact* |
+| ALSA `null` PCM | 0,02 s (discards) | 13 ms | 0,8 ms | 0 frames |
+| ALSA `hw:0` (real VirtIO) | 10,01 s (100,1 % RT) | 183 ms | 30,3 ms | 4800 frames = 100 ms |
+
+\* `pa_simple_get_latency` after drain reads 0; the blocked-write pacing
+is the meaningful figure and matches realtime in both.
+
+The real saving is not CPU but closure size: `libpulsecommon-17.0`
+drags `libsndfile` + FLAC/vorbis/opus/ogg/mpg123/lame (**7,66 Mio**)
+into the FLTK closure. An opt-in ALSA backend (`-DVORACLE_LINUX_ALSA=ON`,
+default OFF) was implemented in `live.hpp` behind the same device-name
+parameters and validated: closure **25,49 Mio / 32 libs vs 31,16 Mio /
+44 libs** for Pulse (−5,67 Mio), `--smoke` exit 0, same conversions.
+Caveats, honestly: ALSA has no Pulse-style device discovery or volume
+semantics (device names are ALSA PCM names: `default`, `hw:0`, …), and
+hotplug still goes through the existing poll; that is why it is opt-in,
+not the default. Qt's Pulse path is untouched.
+
+### Windows DLL size: static runtime validated
+Current deployment (MinGW shared): exe 10 228 268 B +
+`libstdc++-6.dll` 26 390 974 + `libgcc_s_seh-1.dll` 954 773 +
+`libssp-0.dll` 129 858 + `libwinpthread-1.dll` 325 114 =
+**38,03 Mio / 36,27 MiB**, four loose DLLs that can go missing.
+Fully static rebuild (`-static`, same toolchain/sources, in
+`/tmp/opencode/mingw-build/app-static`): exe **12 678 862 B**
+(12,09 MiB), imports are system DLLs only, deployment total
+**12,09 MiB (−24,2 MiB, −67 %)**. Validated live on Cassandra in the
+isolated profile (soak test task): duplicate exits code 0, primary
+alive, startup 589 ms (first launch of this exe), WS 14,83 MiB, private
+2,93 MiB, idle CPU 0 %. The shared exe was restored afterwards in the
+test dir (`voracle-fltk-shared.exe.bak` kept beside it). Static is the
+recommended Windows packaging from this build on. Note: the Qt desktop
+Windows package is unaffected (MSVC + Qt DLLs ship separately).
+
+### Decision summary
+- Resampling: **keep libsamplerate** (fastest, licensed, tiny).
+- ZIP: **keep zlib** (faster than miniz here, already present).
+- Linux backend: **PulseAudio stays default**; ALSA available opt-in
+  (`VORACLE_LINUX_ALSA=ON`) for minimal installs.
+- Windows: **adopt static runtime** for the FLTK deployment
+  (−24,2 MiB, no loose DLLs); validated on Cassandra.
+
+No model, audio-math, or locale changes: `voice-packs-test`,
+`core-foundation-test`, `audio-pipeline-test` all green after the ALSA
+option and live.hpp audio-queue touch. Stable installations untouched;
+the private audio session was shut down after measuring.
+
 ## Addendum 3 — Cassandra live test: two single-instance bugs found and fixed
 
 With SSH access to Cassandra (`lucas`, scheduled task `Voracle260IsolatedTest`

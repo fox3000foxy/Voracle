@@ -27,6 +27,8 @@
 #include "environment_renderer.h"
 #ifdef _WIN32
 #include "windows-wasapi.hpp"
+#elif defined(VORACLE_LINUX_ALSA)
+#include <alsa/asoundlib.h>
 #else
 #include <pulse/simple.h>
 #include <pulse/error.h>
@@ -107,6 +109,40 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  std::int64_t captureReadyBytes=0;  // unread device bytes as of last sample (0 until first read)
  std::vector<float> packetMono;
  voracle::wasapi::CaptureStream::Packet packet;
+#elif defined(VORACLE_LINUX_ALSA)
+ // ALSA backend (opt-in, VORACLE_LINUX_ALSA=ON): direct device access
+ // without PulseAudio/PipeWire-pulse. Buffers mirror the Pulse attr
+ // (period = one 10 ms frame, buffer = bufferMs).
+ int err=0;
+ struct AlsaPcm {
+  snd_pcm_t* pcm=nullptr;
+  ~AlsaPcm(){if(pcm)snd_pcm_close(pcm);}
+ };
+ auto alsaOpen=[&](const std::string& dev,bool capture){
+  std::string name=dev.empty()?"default":dev;
+  AlsaPcm holder;
+  int rc=snd_pcm_open(&holder.pcm,name.c_str(),capture?SND_PCM_STREAM_CAPTURE:SND_PCM_STREAM_PLAYBACK,0);
+  if(rc<0)throw AudioDeviceError(std::string("ALSA open failed: ")+snd_strerror(rc));
+  snd_pcm_hw_params_t* hw=nullptr;
+  snd_pcm_hw_params_alloca(&hw);
+  snd_pcm_hw_params_any(holder.pcm,hw);
+  snd_pcm_hw_params_set_access(holder.pcm,hw,SND_PCM_ACCESS_RW_INTERLEAVED);
+  snd_pcm_hw_params_set_format(holder.pcm,hw,SND_PCM_FORMAT_FLOAT_LE);
+  unsigned rate=48000;
+  snd_pcm_hw_params_set_rate_near(holder.pcm,hw,&rate,nullptr);
+  if(rate!=48000)throw AudioDeviceError("ALSA device does not support 48 kHz");
+  snd_pcm_hw_params_set_channels(holder.pcm,hw,1);
+  snd_pcm_uframes_t period=480,buffer=std::max<snd_pcm_uframes_t>(480,std::uint32_t(bufferMs)*48/10);
+  snd_pcm_hw_params_set_period_size_near(holder.pcm,hw,&period,nullptr);
+  snd_pcm_hw_params_set_buffer_size_near(holder.pcm,hw,&buffer);
+  rc=snd_pcm_hw_params(holder.pcm,hw);
+  if(rc<0)throw AudioDeviceError(std::string("ALSA hw_params failed: ")+snd_strerror(rc));
+  rc=snd_pcm_prepare(holder.pcm);
+  if(rc<0)throw AudioDeviceError(std::string("ALSA prepare failed: ")+snd_strerror(rc));
+  if(!capture){rc=snd_pcm_start(holder.pcm);if(rc<0)throw AudioDeviceError(std::string("ALSA start failed: ")+snd_strerror(rc));}
+  return holder;
+ };
+ AlsaPcm alsaInput=alsaOpen(source,true),alsaOutput=alsaOpen(sink,false);
 #else
  pa_sample_spec spec{PA_SAMPLE_FLOAT32NE,48000,1};
  int err=0;
@@ -191,6 +227,12 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   if(captureQueue.size()<480)continue;
   captureQueue.pop(x.data(),480);
 
+#elif defined(VORACLE_LINUX_ALSA)
+  {
+   snd_pcm_sframes_t got=snd_pcm_readi(alsaInput.pcm,x.data(),480);
+   if(got<0){got=snd_pcm_recover(alsaInput.pcm,int(got),0);if(got>=0)got=snd_pcm_readi(alsaInput.pcm,x.data(),480);}
+   if(got!=480)throw AudioDeviceError(std::string("ALSA capture failed: ")+snd_strerror(int(got)));
+  }
 #else
   if(pa_simple_read(input.get(),x.data(),sizeof(x),&err)<0)throw AudioDeviceError(pa_strerror(err));
 #endif
@@ -284,6 +326,12 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   }
   // The shared report line below emits compute/loopWall/backlog peaks.
 
+#elif defined(VORACLE_LINUX_ALSA)
+  {
+   snd_pcm_sframes_t put=snd_pcm_writei(alsaOutput.pcm,z.data(),480);
+   if(put<0){put=snd_pcm_recover(alsaOutput.pcm,int(put),0);if(put>=0)put=snd_pcm_writei(alsaOutput.pcm,z.data(),480);}
+   if(put!=480)throw AudioDeviceError(std::string("ALSA playback failed: ")+snd_strerror(int(put)));
+  }
 #else
   if(pa_simple_write(output.get(),z.data(),sizeof(z),&err)<0)throw AudioDeviceError(pa_strerror(err));
 #endif
