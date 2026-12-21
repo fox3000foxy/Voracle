@@ -125,3 +125,23 @@ Ambiences:
   ~6 min takes with seamless 120 s loops (the presets loop them
   indefinitely, 16-40 dB under the voice). Listening validation of
   the two loops is pending.
+
+## Downloads
+
+Desktop archives (built and tested in CI from this tag; each contains
+`voracle-desktop` / `voracle-desktop.exe`, `models/`, `environmental/`,
+LICENSE and NOTICE; Windows archives also carry `samplerate.dll` and
+`libz.dll`):
+
+- `Voracle-Linux-x64-avx2.tar.gz` — Linux x86-64, AVX2 (recommended)
+- `Voracle-Linux-x64-sse2.tar.gz` — Linux x86-64, SSE2 baseline
+- `Voracle-Linux-arm64-neon.tar.gz` — Linux ARM64 (NEON)
+- `Voracle-Windows-x64-avx2.zip` — Windows x86-64, AVX2 (recommended)
+- `Voracle-Windows-x64-sse2.zip` — Windows x86-64, SSE2 baseline
+- `Voracle-Windows-arm64-neon.zip` — Windows ARM64 (NEON)
+
+`SHA256SUMS` lists the SHA-256 of each archive. There is no Android
+APK in this release: the Android app is unchanged from 2.5.0 (use
+`Voracle-2.5.0-android-arm64.apk` from the 2.5.0 release). The
+Official Flamingo model pack is unchanged and staged from the
+existing `models-beatrice-native-v1` release.
