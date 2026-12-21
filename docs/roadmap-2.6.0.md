@@ -108,3 +108,7 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 ## Phase-2 continuation 9 (tray icon — see phase2-report.md Addendum 15)
 - [x] Tray icon loaded by group name (IDI_ICON1) at system small-icon size, owned/released correctly; verified live in the notification area with tooltip.
 
+## Phase-2 continuation 10 (pack import interface — see phase2-report.md Addendum 16)
+- [x] Native OS file chooser for pack import (localized title + zip filter), titled/localized import & delete dialogs, busy cursor.
+- [x] Pack rows: 40px icon, readable palette text, Delete aligned; verified on Linux + Windows captures.
+

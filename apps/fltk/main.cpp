@@ -786,6 +786,49 @@ struct App {
     // Voice/pack icon cache (owned; process lifetime). Keys are file
     // paths; the empty key maps to the embedded generic app icon.
     std::map<std::string, Fl_Image *> iconCache_;
+    // Decoded source image for a path (owned, process lifetime), before
+    // any display scaling; nullptr on failure.
+    Fl_Image *loadPackIconSource(const std::string &path) {
+        const std::string key = "src:" + (path.empty() ? std::string("builtin") : path);
+        auto it = iconCache_.find(key);
+        if (it != iconCache_.end()) return it->second;
+        Fl_Image *img = nullptr;
+        if (path.empty()) {
+            const std::string bp = builtinIconPath();
+            if (!bp.empty()) img = new Fl_PNG_Image(bp.c_str());
+        } else {
+            img = new Fl_PNG_Image(path.c_str());
+        }
+        if (!img || !img->data() || img->w() <= 0 || img->w() > 512 ||
+            img->h() <= 0 || img->h() > 512) {
+            if (img) img->release();
+            img = nullptr;
+            if (!path.empty()) return loadPackIconSource(std::string());
+        }
+        iconCache_[key] = img;
+        return img;
+    }
+
+    // Icon scaled into a square box (Qt scales pack row icons to 40px
+    // with scaled contents; combo icons to 16px). Cached per (path,box).
+    Fl_Image *loadPackIconAt(const std::string &path, int box) {
+        const std::string key = "at" + std::to_string(box) + ":" +
+                                (path.empty() ? std::string("builtin") : path);
+        auto it = iconCache_.find(key);
+        if (it != iconCache_.end()) return it->second;
+        Fl_Image *src = loadPackIconSource(path);
+        if (!src) { iconCache_[key] = nullptr; return nullptr; }
+        const auto fit = fitIconBox(src->data_w(), src->data_h(), box);
+        Fl_Image *img = nullptr;
+        if (fit.first > 0) {
+            img = fit.first == src->data_w() && fit.second == src->data_h()
+                      ? static_cast<Fl_RGB_Image *>(src->copy())
+                      : static_cast<Fl_RGB_Image *>(src->copy(fit.first, fit.second));
+        }
+        iconCache_[key] = img;
+        return img;
+    }
+
     Fl_Image *loadPackIcon(const std::string &path) {
         const std::string key = path.empty() ? std::string("builtin") : path;
         auto it = iconCache_.find(key);
@@ -1674,15 +1717,30 @@ struct App {
     }
 
     void importPackFlow() {
-        // FLTK native file chooser (same filter as Qt: *.zip).
-        const char *path = fl_file_chooser(tr("Import voice pack").c_str(), "*.{zip,ZIP}", "", 0);
+        // Native file chooser (the OS dialog Qt shows), one file,
+        // zip filter first, all-files second.
+        Fl_Native_File_Chooser chooser(Fl_Native_File_Chooser::BROWSE_FILE);
+        chooser.title(tr("Import voice pack").c_str());
+        const std::string filter =
+            tr("Voice pack (*.zip)") + "\t*.zip\n" + tr("All files (*)") + "\t*.*";
+        chooser.filter(filter.c_str());
+        chooser.options(Fl_Native_File_Chooser::NO_OPTIONS);
+        if (chooser.show() != 0) return;  // cancelled
+        const char *path = chooser.filename();
         if (!path || !*path) return;
+        // Busy cursor while the (blocking) import runs, like Qt.
+        fl_cursor(FL_CURSOR_WAIT);
+        Fl::flush();
         try {
             PackStore store(packsRoot(), [this](const char *m) { return tr(m); });
             auto pack = store.importZip(path);
-            fl_message("%s v%s", pack.name.c_str(), pack.version.c_str());
+            fl_cursor(FL_CURSOR_DEFAULT);
+            fl_message_title(tr("Pack imported").c_str());
+            fl_message("%s", trFmt("%1 v%2", {pack.name, pack.version}).c_str());
             restartSelf();
         } catch (const std::exception &e) {
+            fl_cursor(FL_CURSOR_DEFAULT);
+            fl_message_title(tr("Import failed").c_str());
             fl_message("%s", e.what());
         }
     }
@@ -1726,13 +1784,15 @@ struct App {
     }
 
     void confirmDeletePack(const PackInfo &pack) {
-        // fl_ask() is deprecated in FLTK 1.4; fl_choice() is its replacement.
+        // Question dialog with the Qt title and localized Yes/No.
+        fl_message_title(tr("Delete pack").c_str());
         if (fl_choice(trFmt("Delete \"%1\"? Built-in voices are not affected.",
                             {pack.name}).c_str(),
                       tr("No").c_str(), tr("Yes").c_str(), nullptr) != 1)
             return;
         PackStore store(packsRoot(), [this](const char *m) { return tr(m); });
         if (!store.remove(pack.packId)) {
+            fl_message_title(tr("Delete failed").c_str());
             fl_message("%s", tr("Could not delete this pack.").c_str());
             return;
         }
@@ -2112,11 +2172,21 @@ int main(int argc, char **argv) {
     }
     for (std::size_t packIdx = 0; packIdx < app.catalogData.packs.size(); ++packIdx) {
         const auto &pack = app.catalogData.packs[packIdx];
-        auto *row = new ShapedBox(margin, y, contentW - app.S(80), app.S(24),
+        // Qt row: 40x40 pack icon (scaled contents), name label, Delete.
+        auto *iconBox = new Fl_Box(margin, y, app.S(40), app.S(40), "");
+        iconBox->box(FL_NO_BOX);
+        if (Fl_Image *img = app.loadPackIconAt(pack.iconPath, app.S(40)))
+            iconBox->image(img);
+        app.accessible(iconBox, app.tr("Pack icon"));
+        mainInner->add(iconBox);
+        auto *row = new ShapedBox(margin + app.S(48), y + app.S(11),
+                                     contentW - app.S(48 + 80), app.S(18),
                                      app.trFmt("%1 · v%2", {pack.name, pack.version}).c_str(), app.rtl);
         row->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        row->labelcolor(palette::text());
+        row->labelsize(app.S(13));
         mainInner->add(row);
-        auto *removeBtn = ownedButton(viewW - margin - app.S(72), y, app.S(72), app.S(24), app.tr("Delete"));
+        auto *removeBtn = ownedButton(viewW - margin - app.S(72), y + app.S(8), app.S(72), app.S(24), app.tr("Delete"));
         app.accessible(removeBtn, app.trFmt("Delete pack %1", {pack.name}));
         removeBtn->user_data(reinterpret_cast<void *>(packIdx + 1));  // +1: 0 means unset
         removeBtn->callback(
@@ -2128,7 +2198,7 @@ int main(int argc, char **argv) {
             },
             &app);
         mainInner->add(removeBtn);
-        y += app.S(28);
+        y += app.S(46);
     }
 
     app.enhanceToggle = new QtCheckWidget(margin, y, contentW, app.S(24));

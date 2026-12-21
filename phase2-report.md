@@ -1291,3 +1291,38 @@ while the corrected build runs, with the "Voracle" tooltip on hover
 
 Corrected exe: `C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-tray\voracle-fltk.exe`
 (SHA-256 `DCF71C3F0E8F18CE050039DD8404E57B48EC4FF930644FE32ADA81B88628C5E9`).
+
+## Addendum 16 — Pack import interface (2026-12-21)
+
+Compared against the Qt implementation and captured on both sides.
+Defects found in the FLTK import surface, all fixed in the import
+flow and pack rows only (no other widget, layout, scrolling or audio
+changes):
+
+- **File selection used FLTK's own drawn chooser** (light theme,
+  garbled filter text) instead of the OS dialog Qt shows. Now
+  `Fl_Native_File_Chooser` (BROWSE_FILE) with localized title
+  "Import voice pack" and filter "Voice pack (*.zip)" first,
+  "All files (*)" second. Verified on Linux (GTK dialog) and the
+  Windows build compiles the same path (Win32 driver).
+- **Dialogs were untitled and unlocalized at the title level.**
+  Import success/failure and delete confirmation/failure now carry
+  the Qt titles ("Pack imported", "Import failed", "Delete pack",
+  "Delete failed") via `fl_message_title`, with the same localized
+  bodies. A busy cursor shows during the blocking import, like Qt.
+- **Pack rows were unreadable**: the name label used the default
+  (black) label color on the dark background and had no icon. Rows
+  now match Qt: 40x40 pack icon (scaled contents, aspect preserved,
+  shared scaled cache), name in palette text at 13px vertically
+  centered against the icon, Delete button right-aligned on the
+  same row pitch.
+
+Evidence: `docs/parity-screenshots/fltk-packsection.png` (row with
+icon + readable name), `fltk-win-packsection.png` (Windows main
+window), `fltk-import-native.png` vs `qt-import-native.png`
+(native dialogs). `--layout-check` and `--smoke` pass; the layout
+check caught and we fixed a Delete-button x overflow from the
+reserved-scrollbar viewport.
+
+Corrected exe: `C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-packui\voracle-fltk.exe`
+(SHA-256 `F40D91298B955EA4619CB24A37D440C7FD2A49833D3DA697D403732C2A60BE8B`).
