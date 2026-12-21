@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git "$RUNNER_TEMP/fltk"
-          cmake -S "$RUNNER_TEMP/fltk" -B "$RUNNER_TEMP/fltk-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF -DFLTK_USE_XFT=OFF -DFLTK_USE_SYSTEM_LIBPNG=OFF -DFLTK_USE_SYSTEM_ZLIB=OFF -DFLTK_USE_SYSTEM_LIBJPEG=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fltk-install" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake -S "$RUNNER_TEMP/fltk" -B "$RUNNER_TEMP/fltk-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF -DFLTK_BUILD_GL=OFF -DFLTK_USE_XFT=OFF -DFLTK_USE_SYSTEM_LIBPNG=OFF -DFLTK_USE_SYSTEM_ZLIB=OFF -DFLTK_USE_SYSTEM_LIBJPEG=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fltk-install" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build "$RUNNER_TEMP/fltk-build" --parallel 2
           cmake --install "$RUNNER_TEMP/fltk-build"
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git /tmp/pocketfft
@@ -95,6 +95,13 @@ jobs:
         run: |
           git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git "$env:RUNNER_TEMP/fltk"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # FLTK 1.4.5 FL/math.h unconditionally defines rint/copysign on
+          # _WIN32 non-MinGW; modern MSVC declares copysign as an intrinsic
+          # (C2169). Use the CRT versions from MSVC 2015 on, exactly like
+          # the MinGW path (guard excludes __MINGW32__ there too).
+          $mathH = Join-Path $env:RUNNER_TEMP "fltk/FL/math.h"
+          (Get-Content $mathH -Raw).Replace('#  if (defined(_WIN32) || defined(CRAY)) && !defined(__MINGW32__)', '#  if ((defined(_WIN32) || defined(CRAY)) && !defined(__MINGW32__)) && !(defined(_MSC_VER) && _MSC_VER >= 1900)') | Set-Content $mathH -NoNewline
+          if (-not (Select-String -Path $mathH -SimpleMatch '_MSC_VER >= 1900' -Quiet)) { throw 'FLTK math.h patch did not apply' }
           cmake -S "$env:RUNNER_TEMP/fltk" -B "$env:RUNNER_TEMP/fltk-build" -A ${{ matrix.platform }} -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF "-DCMAKE_INSTALL_PREFIX=$env:RUNNER_TEMP/fltk-install" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "$env:RUNNER_TEMP/fltk-build" --config Release --parallel 2
