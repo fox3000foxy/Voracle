@@ -22,7 +22,7 @@ jobs:
       - name: Build FLTK 1.4.5 (static)
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch v1.4.5 https://github.com/fltk/fltk.git "$RUNNER_TEMP/fltk"
+          git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git "$RUNNER_TEMP/fltk"
           cmake -S "$RUNNER_TEMP/fltk" -B "$RUNNER_TEMP/fltk-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fltk-install" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build "$RUNNER_TEMP/fltk-build" --parallel 2
           cmake --install "$RUNNER_TEMP/fltk-build"
@@ -93,7 +93,7 @@ jobs:
       - name: Build FLTK 1.4.5 (static)
         shell: pwsh
         run: |
-          git clone --depth 1 --branch v1.4.5 https://github.com/fltk/fltk.git "$env:RUNNER_TEMP/fltk"
+          git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git "$env:RUNNER_TEMP/fltk"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake -S "$env:RUNNER_TEMP/fltk" -B "$env:RUNNER_TEMP/fltk-build" -A ${{ matrix.platform }} -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$env:RUNNER_TEMP/fltk-install" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
