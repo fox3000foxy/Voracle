@@ -1,5 +1,9 @@
 #pragma once
-// Automatic microphone-capture recovery state machine (desktop Qt build).
+// Automatic microphone-capture recovery state machine.
+//
+// GUI-independent (moved from apps/desktop in the 2.6.0 phase-1 extraction):
+// device ids are plain UTF-8 std::string (backend ids are already UTF-8 on
+// Windows/Linux; the Qt frontend converts with toStdString()).
 //
 // The AudioWorker thread (see main.cpp) owns one instance for the lifetime
 // of a capture session and is the only thread that mutates it; the UI
@@ -28,7 +32,7 @@
 // Stale or duplicate events are ignored by construction: failures only
 // count in Running (attemptStarted() arms a retry attempt first), and
 // started()/failed() are no-ops once the session has stopped or failed.
-#include <QString>
+#include <string>
 
 namespace voracle::recovery {
 
@@ -60,7 +64,7 @@ class CaptureController {
     State state_ = State::Stopped;
     bool wantsCapture_ = false;
     int attempts_ = 0;  // consecutive retryable failures since last success
-    QString selectedDevice_;
+    std::string selectedDevice_;
 
 public:
     explicit CaptureController(Policy policy = {}) : policy_(policy) {}
@@ -69,7 +73,7 @@ public:
     // cancels any pending retry cycle (and a running session logically):
     // the caller must also stop the underlying stream. Re-selecting the
     // same device is a no-op.
-    void setSelectedDevice(const QString &id) {
+    void setSelectedDevice(const std::string &id) {
         if (id == selectedDevice_) return;
         selectedDevice_ = id;
         attempts_ = 0;
@@ -130,16 +134,16 @@ public:
     // Hotplug: the selected device disappeared. Park in WaitingDevice
     // without consuming retry budget; the stream's own error (which
     // follows on real backends) is then a stale duplicate and ignored.
-    void deviceRemoved(const QString &id) {
-        if (id.isEmpty() || id != selectedDevice_ || !wantsCapture_) return;
+    void deviceRemoved(const std::string &id) {
+        if (id.empty() || id != selectedDevice_ || !wantsCapture_) return;
         failed(Failure::DeviceMissing);
     }
 
     // Hotplug: the selected device is back. Only a WaitingDevice session
     // reacts, starting a fresh attempt cycle; a Failed session stays
     // ended until the user presses Start again.
-    void deviceAvailable(const QString &id) {
-        if (id.isEmpty() || id != selectedDevice_ || !wantsCapture_) return;
+    void deviceAvailable(const std::string &id) {
+        if (id.empty() || id != selectedDevice_ || !wantsCapture_) return;
         if (state_ == State::WaitingDevice) {
             attempts_ = 0;
             state_ = State::Running;
@@ -156,7 +160,7 @@ public:
     State state() const { return state_; }
     bool wantsCapture() const { return wantsCapture_; }
     int attempts() const { return attempts_; }
-    const QString &selectedDevice() const { return selectedDevice_; }
+    const std::string &selectedDevice() const { return selectedDevice_; }
 
     // How long to wait before the next step: the backoff delay while
     // WaitingRetry, the (capped) device-presence poll while

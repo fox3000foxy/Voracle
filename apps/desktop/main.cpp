@@ -34,7 +34,7 @@ class AudioWorker : public QThread {
  void run() override {
   using namespace voracle::recovery;
   CaptureController controller;
-  controller.setSelectedDevice(source);
+  controller.setSelectedDevice(source.toStdString());
   controller.startRequested();
   auto emitState=[&]{emit captureStateChanged(static_cast<int>(controller.state()),controller.nextDelayMs(),controller.attempts());};
   // Presence of the selected device by id (description accepted on
@@ -69,7 +69,7 @@ class AudioWorker : public QThread {
     if(!waitForRetry(controller.nextDelayMs())&&stopping.load())break;
     continue;
    }
-   if(controller.state()==State::WaitingDevice){controller.deviceAvailable(source);emitState();}
+   if(controller.state()==State::WaitingDevice){controller.deviceAvailable(source.toStdString());emitState();}
    controller.attemptStarted();
    try{
     bool streamUp=false;

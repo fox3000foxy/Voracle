@@ -16,9 +16,12 @@ set(POCKETFFT_ROOT "" CACHE PATH "Directory containing pocketfft_hdronly.h")
 # historical desktop target names are kept as aliases.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/VoracleNative.cmake)
 set(VORACLE_WINDOWS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/windows)
+# GUI-independent core headers (2.6.0 phase-1 extraction): live-settings,
+# audio-recovery, device-selection, pack-ids. Header-only, no Qt types.
+set(VORACLE_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../core)
 # App headers (live.hpp, voice-packs.hpp, ...) and the Windows backend
 # headers live outside this directory since the 2.5.0 reorganization.
-include_directories(${CMAKE_CURRENT_SOURCE_DIR} ${VORACLE_WINDOWS_DIR})
+include_directories(${CMAKE_CURRENT_SOURCE_DIR} ${VORACLE_WINDOWS_DIR} ${VORACLE_CORE_DIR})
 set(VORACLE_SIMD "auto" CACHE STRING "auto, avx2, sse2 or neon")
 if(VORACLE_SIMD STREQUAL "auto")
  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
@@ -110,6 +113,9 @@ if(VORACLE_PYTHON3)
 endif()
 add_executable(windows-wasapi-test ${VORACLE_TESTS_DIR}/windows-wasapi-test.cpp)
 target_link_libraries(windows-wasapi-test PRIVATE Qt6::Core)
+# GUI-independent core tests (2.6.0 phase-1 extraction): no Qt needed.
+add_executable(core-interfaces-test ${VORACLE_TESTS_DIR}/core-interfaces-test.cpp)
+target_include_directories(core-interfaces-test PRIVATE ${VORACLE_CORE_DIR})
 add_executable(beatrice-bench ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/beatrice/bench.cpp)
 target_link_libraries(beatrice-bench PRIVATE beatrice)
 add_executable(beatrice-lifecycle-test ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/beatrice/lifecycle_test.cpp)

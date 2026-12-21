@@ -21,14 +21,13 @@
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
+#include "pack-ids.hpp"
 
 namespace voracle::packs {
 
-// The official Flamingo voices ship built in (see docs/voice-packs.md).
-// A runtime pack with this id would only duplicate them, so it is refused
-// at import, scan and delete time; the canonical runtime ZIP is converted
-// from the pinned official pack with tools/official-flamingo-pack.py.
-inline constexpr const char *kOfficialPackId = "official-flamingo";
+// Identifier shape rules live GUI-independently in core/pack-ids.hpp
+// (voracle::core); the Qt wrappers below keep the historical signatures.
+inline constexpr const char *kOfficialPackId = ::voracle::core::kOfficialPackId;
 
 // Optional pack/voice icons: PNG only, size- and dimension-capped.
 inline constexpr qint64 kMaxIconBytes = 1024LL * 1024;
@@ -56,34 +55,26 @@ struct PackInfo {
     QMap<QString, QString> voiceIconPaths;  // un-namespaced voice id -> icons/<id>.png
 };
 
+// Qt wrappers delegating to the GUI-independent rules in core/pack-ids.hpp.
+// QString ids convert through UTF-8, which is exact for the ASCII id shapes.
 inline bool isValidIdShape(const QString &id, const QRegularExpression &re, bool allowUpper) {
-    if (id.size() < 1 || id.size() > 64 || !re.match(id).hasMatch()) return false;
-    const QChar last = id.back();
-    const bool letter = (last >= 'a' && last <= 'z') || (allowUpper && last >= 'A' && last <= 'Z');
-    return (letter || (last >= '0' && last <= '9')) && !id.contains(QStringLiteral(".."));
+    const std::string shape = id.toStdString();
+    const bool coreOk = allowUpper ? ::voracle::core::isValidVoiceIdShape(shape)
+                                   : ::voracle::core::isValidPackIdShape(shape);
+    return coreOk && re.match(id).hasMatch();
 }
 
 inline bool isValidPackId(const QString &id) {
-    static const QRegularExpression re(QStringLiteral(R"(^[a-z0-9][a-z0-9._-]*$)"));
-    if (!isValidIdShape(id, re, false)) return false;
-    static const QSet<QString> reserved = [] {
-        QSet<QString> s{QStringLiteral("con"), QStringLiteral("prn"), QStringLiteral("aux"), QStringLiteral("nul")};
-        for (int i = 1; i <= 9; ++i) {
-            s.insert(QStringLiteral("com%1").arg(i));
-            s.insert(QStringLiteral("lpt%1").arg(i));
-        }
-        return s;
-    }();
-    return !reserved.contains(id.split(QLatin1Char('.')).first());
+    return ::voracle::core::isValidPackId(id.toStdString());
 }
 
 inline bool isValidVoiceId(const QString &id) {
-    static const QRegularExpression re(QStringLiteral(R"(^[A-Za-z0-9][A-Za-z0-9._-]*$)"));
-    return isValidIdShape(id, re, true);
+    return ::voracle::core::isValidVoiceId(id.toStdString());
 }
 
 inline QString namespacedId(const QString &packId, const QString &voiceId) {
-    return packId + QLatin1Char(':') + voiceId;
+    return QString::fromStdString(
+        ::voracle::core::namespacedId(packId.toStdString(), voiceId.toStdString()));
 }
 
 

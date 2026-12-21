@@ -1,4 +1,4 @@
-// Headless tests for the capture-recovery state machine (audio-recovery.hpp).
+// Headless tests for the capture-recovery state machine (core/audio-recovery.hpp).
 // Drives the controller through its transitions directly: user intent is
 // the gate for every retry, backoff is exponential and bounded, a device
 // that goes missing parks the session without burning the retry budget,
@@ -8,6 +8,7 @@
 #include "audio-recovery.hpp"
 #include <QCoreApplication>
 #include <iostream>
+#include <string>
 
 static int failures = 0;
 static void check(bool cond, const char *what) {
@@ -38,7 +39,7 @@ static void failOnce(CaptureController &c) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    const QString mic = QStringLiteral("mic-usb");
+    const std::string mic = "mic-usb";
 
     // Backoff policy: exponential, capped.
     Policy policy;
@@ -127,13 +128,13 @@ int main(int argc, char **argv) {
         c.setSelectedDevice(mic);
         c.startRequested();
         c.started();
-        c.deviceRemoved(QStringLiteral("other-mic"));
+        c.deviceRemoved("other-mic");
         expect(c, State::Running, 0, 0, "removal of another device ignored");
         c.deviceRemoved(mic);
         expect(c, State::WaitingDevice, 0, 8000, "selected mic gone -> WaitingDevice");
         failOnce(c);  // the stream's own error arrives after the hotplug event
         expect(c, State::WaitingDevice, 0, 8000, "stream error while WaitingDevice ignored");
-        c.deviceAvailable(QStringLiteral("other-mic"));
+        c.deviceAvailable("other-mic");
         expect(c, State::WaitingDevice, 0, 8000, "other mic return does not resume");
         c.deviceAvailable(mic);
         expect(c, State::Running, 0, 0, "selected mic return -> fresh attempt");
@@ -169,10 +170,10 @@ int main(int argc, char **argv) {
         expect(c, State::WaitingRetry, 1, 1000, "waiting before switch");
         c.setSelectedDevice(mic);  // same device: no-op
         expect(c, State::WaitingRetry, 1, 1000, "re-selecting same device is a no-op");
-        c.setSelectedDevice(QStringLiteral("mic-builtin"));
+        c.setSelectedDevice("mic-builtin");
         expect(c, State::Stopped, 0, 0, "device switch cancels retry");
         check(!c.wantsCapture(), "device switch drops intent");
-        check(c.selectedDevice() == QStringLiteral("mic-builtin"), "new device recorded");
+        check(c.selectedDevice() == "mic-builtin", "new device recorded");
         c.deviceAvailable(mic);
         expect(c, State::Stopped, 0, 0, "old device return ignored after switch");
     }
@@ -180,11 +181,11 @@ int main(int argc, char **argv) {
     // System-default selection (empty id) is never parked by hotplug.
     {
         CaptureController c;
-        c.setSelectedDevice(QString());
+        c.setSelectedDevice("");
         c.startRequested();
-        c.deviceRemoved(QString());
+        c.deviceRemoved("");
         expect(c, State::Running, 0, 0, "default device ignores hotplug removal");
-        c.deviceAvailable(QString());
+        c.deviceAvailable("");
         expect(c, State::Running, 0, 0, "default device ignores hotplug return");
     }
 

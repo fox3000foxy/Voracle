@@ -10,7 +10,12 @@
 // signals, the Linux polling timer) into at most one running enumeration
 // plus one follow-up, and to drop stale results after shutdown.
 //
-// Selection semantics are unchanged from the previous synchronous refresh:
+// Selection/refresh policy lives GUI-independently in
+// core/device-selection.hpp (voracle::core::{Entry,Enumeration,
+// RefreshController,Restore,restoreSelection,selectionPresent} with
+// std::string ids). This header keeps the Qt-facing surface: QList/QByteArray
+// Entry/Enumeration (queued signal payload), pactl subprocess enumeration,
+// and conversions to/from the core structs. Semantics are unchanged:
 // restore by id, a previously selected but now-absent device stays as a
 // disabled "unavailable" entry (never silently replaced), otherwise the
 // system default, otherwise the first entry. Linux always prepends the
@@ -30,6 +35,7 @@
 #ifdef _WIN32
 #include "windows-mmdevice.hpp"
 #endif
+#include "device-selection.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -50,82 +56,52 @@ struct Enumeration {
     qint64 durationMs = 0;     // worker-side enumeration wall time
 };
 
-// Coalesces refresh requests. GUI thread only; no internal locking.
-//
-// request(): true when the caller must start a new enumeration now; false
-// when one is already running (the request is remembered and finish() will
-// ask for exactly one follow-up run no matter how many requests arrived).
-// finish(gen): true when the result for `gen` is current and may be applied;
-// `restart` is set when a coalesced follow-up is required, in which case
-// generation() has already advanced to the follow-up's generation. Stale
-// generations and any result after invalidate() are dropped.
-class RefreshController {
-public:
-    bool request() {
-        if (closed_) return false;
-        if (running_) {
-            pending_ = true;
-            return false;
-        }
-        running_ = true;
-        pending_ = false;
-        ++generation_;
-        return true;
-    }
-    quint64 generation() const { return generation_; }
-    bool running() const { return running_; }
-    bool finish(quint64 gen, bool &restart) {
-        restart = false;
-        if (closed_ || gen != generation_) return false;
-        if (pending_) {
-            pending_ = false;
-            ++generation_;
-            restart = true;  // running_ stays true for the follow-up
-        } else {
-            running_ = false;
-        }
-        return true;
-    }
-    // Shutdown while detection may be pending: late results are dropped and
-    // no new enumeration is started.
-    void invalidate() {
-        closed_ = true;
-        pending_ = false;
-        ++generation_;
-    }
-    bool closed() const { return closed_; }
+// Qt <-> core conversions (UTF-8 ids/labels; core structs stay GUI-free).
+inline ::voracle::core::Enumeration toCoreEnumeration(const Enumeration &qt) {
+    ::voracle::core::Enumeration core;
+    core.inputs.reserve(qt.inputs.size());
+    for (const auto &e : qt.inputs)
+        core.inputs.push_back({e.id.toStdString(), e.label.toStdString(), e.enabled});
+    core.outputs.reserve(qt.outputs.size());
+    for (const auto &e : qt.outputs)
+        core.outputs.push_back({e.id.toStdString(), e.label.toStdString(), e.enabled});
+    core.defaultInput = qt.defaultInput.toStdString();
+    core.defaultOutput = qt.defaultOutput.toStdString();
+    core.durationMs = qt.durationMs;
+    return core;
+}
 
-private:
-    quint64 generation_ = 0;
-    bool running_ = false, pending_ = false, closed_ = false;
-};
+inline Enumeration fromCoreEnumeration(const ::voracle::core::Enumeration &core) {
+    Enumeration qt;
+    for (const auto &e : core.inputs)
+        qt.inputs.append({QByteArray::fromStdString(e.id), QString::fromUtf8(e.label.c_str()), e.enabled});
+    for (const auto &e : core.outputs)
+        qt.outputs.append({QByteArray::fromStdString(e.id), QString::fromUtf8(e.label.c_str()), e.enabled});
+    qt.defaultInput = QByteArray::fromStdString(core.defaultInput);
+    qt.defaultOutput = QByteArray::fromStdString(core.defaultOutput);
+    qt.durationMs = core.durationMs;
+    return qt;
+}
 
-struct Restore {
-    int index = -1;
-    bool appendUnavailable = false;  // index == entries.size(): append disabled entry
-};
+// Selection policy moved to core/device-selection.hpp (voracle::core).
+using RefreshController = ::voracle::core::RefreshController;
+using Restore = ::voracle::core::Restore;
 
-// Pure selection restore (mirrors the previous in-widget logic).
+// Pure selection restore, delegated to the core policy.
 inline Restore restoreSelection(const QList<Entry> &entries, const QByteArray &previousId,
                                 bool havePrevious, const QByteArray &defaultId) {
-    Restore restore;
-    if (havePrevious) {
-        for (int i = 0; i < entries.size(); ++i)
-            if (entries[i].id == previousId) { restore.index = i; return restore; }
-        if (!previousId.isEmpty()) {
-            restore.appendUnavailable = true;
-            restore.index = entries.size();
-            return restore;
-        }
-    }
-    for (int i = 0; i < entries.size(); ++i)
-        if (entries[i].id == defaultId) { restore.index = i; return restore; }
-    restore.index = entries.isEmpty() ? -1 : 0;
-    return restore;
+    std::vector<::voracle::core::Entry> core;
+    core.reserve(entries.size());
+    for (const auto &e : entries)
+        core.push_back({e.id.toStdString(), e.label.toStdString(), e.enabled});
+    const auto r = ::voracle::core::restoreSelection(
+        core, previousId.toStdString(), havePrevious, defaultId.toStdString());
+    return {r.index, r.appendUnavailable};
 }
 
 inline bool selectionPresent(const QList<Entry> &entries, int index) {
-    return index >= 0 && index < entries.size() && entries[index].enabled;
+    if (index < 0 || index >= entries.size() || !entries[index].enabled) return false;
+    return true;
 }
 
 // Parse `pactl list short <sources|sinks>` output: tab-separated, the device
