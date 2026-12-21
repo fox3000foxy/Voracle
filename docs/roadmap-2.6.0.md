@@ -105,3 +105,6 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Close semantics match Qt exactly via shared closeAction policy; iconified keep-alive window holds Fl::run() while hidden to tray.
 - [x] Explicit quit: tray removed, capture/enum stopped with bounded joins, all windows hidden, single-instance lock released; no orphaned process (verified on Cassandra + Linux).
 
+## Phase-2 continuation 9 (tray icon — see phase2-report.md Addendum 15)
+- [x] Tray icon loaded by group name (IDI_ICON1) at system small-icon size, owned/released correctly; verified live in the notification area with tooltip.
+

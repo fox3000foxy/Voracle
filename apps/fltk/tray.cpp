@@ -175,11 +175,40 @@ struct TrayIcon::Impl {
     HWND hwnd = nullptr;
     NOTIFYICONDATAW nid{};
     BOOL iconAdded = FALSE;
+    HICON icon = nullptr;  // owned; loaded lazily, destroyed on removal
     std::function<void()> onActivate;
     std::function<void()> onQuit;
 
+    // The .rc names the icon group "IDI_ICON1" (see
+    // platform/windows/voracle.rc), so it must be loaded by that string
+    // name: MAKEINTRESOURCEW(1) addresses the individual 16px image,
+    // not the group, and fails with ERROR_RESOURCE_TYPE_NOT_FOUND,
+    // which silently fell back to the generic application icon.
+    bool ensureIcon() {
+        if (icon) return true;
+        const int cx = GetSystemMetrics(SM_CXSMICON);
+        const int cy = GetSystemMetrics(SM_CYSMICON);
+        HMODULE mod = GetModuleHandleW(nullptr);
+        icon = static_cast<HICON>(LoadImageW(mod, L"IDI_ICON1", IMAGE_ICON, cx, cy,
+                                             LR_DEFAULTCOLOR));
+        if (!icon)
+            icon = static_cast<HICON>(LoadImageW(mod, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                                 cx, cy, LR_DEFAULTCOLOR));
+        if (!icon)
+            icon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));  // IDI_APPLICATION
+        return icon != nullptr;
+    }
+    void releaseIcon() {
+        if (icon) {
+            DestroyIcon(icon);
+            icon = nullptr;
+        }
+    }
+
     void addIcon() {
         if (!hwnd || iconAdded) return;
+        if (!ensureIcon()) return;
+        nid.hIcon = icon;
         iconAdded = Shell_NotifyIconW(NIM_ADD, &nid) ? TRUE : FALSE;
         if (iconAdded) Shell_NotifyIconW(NIM_SETVERSION, &nid);
     }
@@ -188,6 +217,7 @@ struct TrayIcon::Impl {
             Shell_NotifyIconW(NIM_DELETE, &nid);
             iconAdded = FALSE;
         }
+        releaseIcon();
     }
 };
 
@@ -240,6 +270,7 @@ LRESULT CALLBACK trayWndProc(HWND hwnd, UINT msg, WPARAM, LPARAM lp) {
 
 TrayIcon::~TrayIcon() {
     hide();
+    if (impl_) impl_->releaseIcon();
     if (impl_ && impl_->hwnd) DestroyWindow(impl_->hwnd);
     delete impl_;
 }
@@ -270,10 +301,7 @@ bool TrayIcon::show(const std::string &title, const std::string &,
     impl_->nid.uID = kTrayId;
     impl_->nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     impl_->nid.uCallbackMessage = kTrayCallback;
-    impl_->nid.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
-                                                     MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16,
-                                                     LR_DEFAULTCOLOR));
-    if (!impl_->nid.hIcon) impl_->nid.hIcon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
+    // hIcon is assigned by addIcon() from the loaded group icon.
     {
         // Manual bounded copy (avoid wcsncpy_s overload differences).
         std::size_t n = 0;

@@ -1269,3 +1269,25 @@ suites pass.
 Corrected exe: `C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-icons3\voracle-fltk.exe`
 (SHA-256 `033E8232C8C0FCE6CAD71188994EFD4AFB3C50F29D5B5AF300E802F7D66ECBA2`).
 No push, no version bump.
+
+## Addendum 15 — Tray icon not displayed (2026-12-21)
+
+The tray showed the generic application icon. Root cause, proven with
+a resource probe on the deployed exe: the `.rc` names the icon group
+`IDI_ICON1` (string), while `tray.cpp` loaded
+`LoadImage(MAKEINTRESOURCE(1))` — the first *individual* image, not
+the group — which fails with `ERROR_RESOURCE_TYPE_NOT_FOUND` (1813),
+silently falling back to `IDI_APPLICATION`. Fix (tray only): load the
+`IDI_ICON1` group by name at the small-icon system size, own the
+handle once in `ensureIcon()` (reused across re-adds after Explorer
+restarts), release it on removal/destruction; numeric-id and
+`IDI_APPLICATION` fallbacks retained.
+
+Validation (Cassandra, session 2): before/after taskbar captures show
+the purple Voracle glyph appearing in the notification area only
+while the corrected build runs, with the "Voracle" tooltip on hover
+(`docs/parity-screenshots/fltk-win-tray-icon.png`). Linux build,
+`--smoke` and `--layout-check` pass; tray code path is Windows-only.
+
+Corrected exe: `C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-tray\voracle-fltk.exe`
+(SHA-256 `DCF71C3F0E8F18CE050039DD8404E57B48EC4FF930644FE32ADA81B88628C5E9`).
