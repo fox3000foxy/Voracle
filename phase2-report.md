@@ -198,6 +198,52 @@ no leaks reported by ASan in the tested paths (LeakSanitizer default on).
   packaging recipe changed.
 - Long-session soak, hotplug on real hardware: user validates devices.
 
+## Addendum 2 — FLTK Windows build for Cassandra (cross-compiled, not executed)
+
+Host `cassandra` (192.168.3.8) answers ping with SSH/SMB/RDP ports open, but
+**no authorized access was available from this workstation**: BatchMode SSH
+was refused for `lsannier`, `pc` and `administrator` with both
+`~/.ssh/id_rsa` and the agent key (`lsannier@stella`), and no winexe
+`--runas-file` exists on this machine. No credentials were guessed. Per
+"keep the existing installation intact", nothing was written to Cassandra
+and no local installation was touched.
+
+Instead, the full FLTK Windows build was produced with the existing
+**isolated** MinGW-w64 environment under `/tmp/opencode/mingw*`
+(`apt-get download` + `dpkg -x`, GCC 14-posix, no system install), in
+artifacts outside the repository:
+
+- FLTK 1.4.5 static Windows build (`/tmp/opencode/mingw-build/fltk2-install`),
+  including the `NO_TRACK_MOUSE` workaround for a MinGW symbol artifact
+  (`__imp__TrackMouseEvent`); mascot: window-leave events via FLTK's
+  fallback path.
+- Whole app cross-build (`/tmp/opencode/mingw-build/app`): `voracle-fltk.exe`
+  10,228,106 B, PE32+ x86-64 GUI, plus tests. Imports: system DLLs only
+  (KERNEL32/USER32/GDI32/ole32/SHELL32/WS2_32/gdiplus/comdlg32) + MinGW
+  runtime DLLs staged beside the exe (`libstdc++-6`, `libgcc_s_seh-1`,
+  `libssp-0`, `libwinpthread-1`). No Qt anywhere in the closure.
+- Windows audio: the shared WASAPI/MMDevice headers are now compiled
+  Qt-free in the FLTK build via `platform/windows/qt-compat.hpp`
+  (guarded by `VORACLE_FLTK_NO_QT`; the Qt desktop build is untouched and
+  the Linux `voice-packs-test`/`core-foundation-test` regression passes).
+  libsamplerate + zlib came from isolated source builds, mirroring the
+  desktop's SampleRate CONFIG path for native MSVC.
+- `VORACLE_HAS_SHAPING=OFF` on this Windows build (no Windows
+  HarfBuzz/FriBidi/FreeType deps yet): Latin text via FLTK native path,
+  complex scripts degraded — documented fallback, not a silent drop.
+- MinGW `PKEY_Device_FriendlyName` has no libpropsys symbol in the
+  extracted headers: defined locally via `INITGUID` (SDK value
+  `a45c254e-df1c-4efd-8020-67d146a850e0, pid 14`), same bytes either way.
+
+**Not executed**: no Wine on this host, no access to Cassandra, so
+single-instance *behaviour* and idle memory/CPU on Windows are **not
+measured** here. The named-pipe code is the same tested-on-Linux logic
+with Qt-identical wire protocol (see Addendum below); run
+`voracle-fltk.exe` + a second launch (expect DuplicateNotified, window
+restored) and Task Manager / `Get-Process` WorkingSet64 on Cassandra
+when access is provided. Linux idle numbers (§3) remain the only
+measured idle figures.
+
 ## Addendum — Windows single-instance parity (post-phase-2 task)
 
 `core/single-instance-core.hpp` now implements the Windows transport ported

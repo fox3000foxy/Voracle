@@ -38,9 +38,13 @@
 #include "windows-wasapi-format.hpp"
 #include "startup-timing.hpp"
 
+#if defined(VORACLE_FLTK_NO_QT)
+#include "qt-compat.hpp"  // FLTK Windows build: Qt-free stand-ins
+#else
 #include <QByteArray>
 #include <QDebug>
 #include <QString>
+#endif
 
 #include <atomic>
 #include <chrono>

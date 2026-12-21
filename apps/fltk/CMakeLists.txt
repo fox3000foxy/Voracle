@@ -23,15 +23,60 @@ endif()
 # extracted under ../../deps-text; runtime libs are system shared libs.
 set(VORACLE_DEPS_TEXT "/partitions/donnees/builds/voracle-260/deps-text" CACHE PATH "Isolated harfbuzz/fribidi/freetype/fontconfig headers")
 set(VORACLE_HAS_SHAPING OFF)
-if(EXISTS ${VORACLE_DEPS_TEXT}/harfbuzz/hb.h AND EXISTS ${VORACLE_DEPS_TEXT}/fribidi/fribidi.h)
+if(NOT WIN32 AND EXISTS ${VORACLE_DEPS_TEXT}/harfbuzz/hb.h AND EXISTS ${VORACLE_DEPS_TEXT}/fribidi/fribidi.h)
  set(VORACLE_HAS_SHAPING ON)
+elseif(WIN32)
+ # Windows shaping deps (harfbuzz/fribidi/freetype/fontconfig) are not yet
+ # provided by the Windows toolchain used for the Cassandra build; the
+ # frontend falls back to FLTK's native text path (Latin-correct, complex
+ # scripts degraded) exactly as core/shaping.hpp documents. Re-enable by
+ # pointing VORACLE_DEPS_TEXT at Windows-native headers/libs.
+ message(STATUS "VORACLE_HAS_SHAPING=OFF on WIN32 (no Windows text deps yet; native fallback)")
 endif()
 
 find_package(Threads REQUIRED)
-find_package(ZLIB REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse-simple)
-pkg_check_modules(SAMPLERATE REQUIRED IMPORTED_TARGET samplerate)
+if(WIN32 AND VORACLE_ZLIB_SRC_DIR)
+ # Isolated cross build: zlib from sources (same pattern as samplerate
+ # below). Native MSVC builds use find_package(ZLIB) as before.
+ file(GLOB _zlib_srcs ${VORACLE_ZLIB_SRC_DIR}/*.c ${VORACLE_ZLIB_SRC_DIR}/contrib/minizip/*.c)
+ list(REMOVE_ITEM _zlib_srcs ${VORACLE_ZLIB_SRC_DIR}/gzlib.c ${VORACLE_ZLIB_SRC_DIR}/gzread.c ${VORACLE_ZLIB_SRC_DIR}/gzwrite.c ${VORACLE_ZLIB_SRC_DIR}/gzclose.c ${VORACLE_ZLIB_SRC_DIR}/compress.c ${VORACLE_ZLIB_SRC_DIR}/uncompr.c ${VORACLE_ZLIB_SRC_DIR}/contrib/minizip/ioapi.c ${VORACLE_ZLIB_SRC_DIR}/contrib/minizip/zip.c ${VORACLE_ZLIB_SRC_DIR}/contrib/minizip/unzip.c)
+ add_library(voracle_zlib_win STATIC ${_zlib_srcs})
+ target_include_directories(voracle_zlib_win PUBLIC ${VORACLE_ZLIB_SRC_DIR} ${VORACLE_ZLIB_SRC_DIR}/contrib/minizip)
+ add_library(ZLIB::ZLIB ALIAS voracle_zlib_win)
+elseif(WIN32)
+ find_package(ZLIB REQUIRED)
+else()
+ find_package(ZLIB REQUIRED)
+endif()
+if(NOT WIN32)
+ find_package(PkgConfig REQUIRED)
+ pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse-simple)
+ pkg_check_modules(SAMPLERATE REQUIRED IMPORTED_TARGET samplerate)
+else()
+ find_package(PkgConfig)
+ # SampleRate for Windows: prefer an explicit src dir (isolated cross build:
+ #   -DVORACLE_SAMPLERATE_SRC_DIR=<libsamplerate-0.2.2> with src/*.c), else
+ # a CONFIG package like the Qt desktop (find_package(SampleRate CONFIG)).
+ set(VORACLE_SAMPLERATE_SRC_DIR "" CACHE PATH "libsamplerate sources (src/*.c) for the isolated Windows build")
+ set(VORACLE_ZLIB_SRC_DIR "" CACHE PATH "zlib sources for the isolated Windows cross build")
+ if(VORACLE_SAMPLERATE_SRC_DIR)
+  add_library(voracle_samplerate_win STATIC
+    ${VORACLE_SAMPLERATE_SRC_DIR}/src/samplerate.c
+    ${VORACLE_SAMPLERATE_SRC_DIR}/src/src_linear.c
+    ${VORACLE_SAMPLERATE_SRC_DIR}/src/src_zoh.c
+    ${VORACLE_SAMPLERATE_SRC_DIR}/src/src_sinc.c)
+  target_include_directories(voracle_samplerate_win PUBLIC ${VORACLE_SAMPLERATE_SRC_DIR}/include)
+  # src_get_version() uses PACKAGE/VERSION (upstream CMake defines them);
+  # common.h needs HAVE_STDBOOL_H for <stdbool.h> (upstream check_include_file).
+  target_compile_definitions(voracle_samplerate_win PRIVATE PACKAGE="libvoracle-samplerate" VERSION="0.2.2" HAVE_STDBOOL_H=1)
+  set_target_properties(voracle_samplerate_win PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+  add_library(SampleRate::samplerate ALIAS voracle_samplerate_win)
+ elseif(EXISTS "/usr/lib/cmake/SampleRate/SampleRateConfig.cmake")
+  find_package(SampleRate CONFIG REQUIRED)
+ else()
+  message(FATAL_ERROR "Windows FLTK build needs libsamplerate: set -DVORACLE_SAMPLERATE_SRC_DIR=<src> (isolated cross build) or provide a SampleRate CONFIG package (native MSVC build, like the Qt desktop)")
+ endif()
+endif()
 if(VORACLE_HAS_SHAPING)
  pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
  pkg_check_modules(FRIBIDI REQUIRED IMPORTED_TARGET fribidi)
@@ -100,7 +145,30 @@ if(VORACLE_HAS_SHAPING)
 endif()
 
 # Translation catalogs: compile each .ts to a binary catalog, embed via xxd.
-add_executable(ts2catalog ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/ts2catalog.cpp)
+# ts2catalog runs at build time on the host: in cross builds it must be a
+# native binary, so build it with the host compiler via ExternalProject-free
+# explicit invocation when CMAKE_CROSSCOMPILING (or -DVORACLE_TS2CATALOG=).
+set(VORACLE_TS2CATALOG "" CACHE FILEPATH "Host-native ts2catalog (required when cross-compiling)")
+if(VORACLE_TS2CATALOG)
+ add_custom_target(ts2catalog)
+elseif(CMAKE_CROSSCOMPILING)
+ # Build the host tool now with the host compiler (same single TU).
+ find_program(_host_cxx NAMES c++ g++)
+ if(NOT _host_cxx)
+  message(FATAL_ERROR "Cross build needs a host C++ compiler for ts2catalog (or set -DVORACLE_TS2CATALOG=)")
+ endif()
+ set(_ts2catalog_bin ${CMAKE_BINARY_DIR}/host-tools/ts2catalog)
+ add_custom_command(OUTPUT ${_ts2catalog_bin}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/host-tools
+  COMMAND ${_host_cxx} -std=c++20 -O2 -o ${_ts2catalog_bin} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/ts2catalog.cpp
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/ts2catalog.cpp
+  COMMENT "host ts2catalog")
+ add_custom_target(ts2catalog DEPENDS ${_ts2catalog_bin})
+ set(VORACLE_TS2CATALOG ${_ts2catalog_bin})
+else()
+ add_executable(ts2catalog ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/ts2catalog.cpp)
+ set(VORACLE_TS2CATALOG $<TARGET_FILE:ts2catalog>)
+endif()
 set(VORACLE_LANGS en fr de es it pt ru tr ar hi zh ja ko id th vi)
 set(VORACLE_CAT_BINS "")
 set(VORACLE_CAT_HEADERS "")
@@ -111,7 +179,7 @@ foreach(lang IN LISTS VORACLE_LANGS)
  list(APPEND VORACLE_CAT_HEADERS ${hdr})
  add_custom_command(OUTPUT ${bin}
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/catalogs
-  COMMAND $<TARGET_FILE:ts2catalog>
+  COMMAND ${VORACLE_TS2CATALOG}
     ${CMAKE_CURRENT_SOURCE_DIR}/../desktop/translations/voracle_${lang}.ts ${bin}
   DEPENDS ts2catalog ${CMAKE_CURRENT_SOURCE_DIR}/../desktop/translations/voracle_${lang}.ts
   COMMENT "catalog ${lang}")
@@ -137,13 +205,31 @@ target_include_directories(voracle_fltk_ui PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop
   ${VORACLE_WINDOWS_DIR})
 target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_AUDIO)
+if(WIN32)
+ # FLTK Windows build compiles the shared WASAPI/MMDevice headers without
+ # Qt (platform/windows/qt-compat.hpp stand-ins). The Qt desktop build
+ # never defines this.
+ target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_FLTK_NO_QT=1)
+endif()
 target_link_libraries(voracle_fltk_ui PUBLIC
   ${FLTK_LIBRARY} ${FLTK_IMAGES_LIBRARY}
   voracle_pack_store_fltk voracle_shaping
   voracle_beatrice_core voracle_silero_core voracle_rnnoise_core
   voracle_environment_renderer
-  PkgConfig::PULSE PkgConfig::SAMPLERATE Threads::Threads ZLIB::ZLIB)
-if(NOT WIN32)
+  Threads::Threads ZLIB::ZLIB)
+if(WIN32)
+ # Native WASAPI/MMDevice (platform/windows) needs COM + GUID libs, exactly
+ # like voracle-desktop; libsamplerate comes from the isolated src build
+ # or the SampleRate CONFIG package above. gdiplus: FLTK's GDI+ driver.
+ target_link_libraries(voracle_fltk_ui PUBLIC SampleRate::samplerate ole32 propsys uuid gdiplus ws2_32 user32)
+ # MinGW 12 headers declare PKEY_Device_FriendlyName extern without an
+ # INITGUID definition (no libpropsys symbol), so define it here with the
+ # SDK value. MSVC defines it via propsys.lib and never reaches this.
+ if(MINGW)
+  target_compile_definitions(voracle_fltk_ui PRIVATE INITGUID)
+ endif()
+else()
+ target_link_libraries(voracle_fltk_ui PUBLIC PkgConfig::PULSE PkgConfig::SAMPLERATE)
  target_link_libraries(voracle_fltk_ui PUBLIC X11 Xcursor Xfixes Xrender Xinerama Xext)
 endif()
 if(UNIX AND NOT APPLE)
@@ -154,6 +240,12 @@ add_dependencies(voracle_fltk_ui voracle_catalogs)
 add_executable(voracle-fltk main.cpp tray.cpp)
 target_include_directories(voracle-fltk PRIVATE ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop ${VORACLE_WINDOWS_DIR})
 target_compile_definitions(voracle-fltk PRIVATE VORACLE_AUDIO)
+if(WIN32)
+ target_compile_definitions(voracle-fltk PRIVATE VORACLE_FLTK_NO_QT=1)
+ if(MINGW)
+  target_compile_definitions(voracle-fltk PRIVATE INITGUID)
+ endif()
+endif()
 target_link_libraries(voracle-fltk PRIVATE voracle_fltk_ui)
 if(UNIX AND NOT APPLE)
  target_link_libraries(voracle-fltk PRIVATE PkgConfig::DBUS)
@@ -165,6 +257,8 @@ if(UNIX AND NOT APPLE)
 endif()
 if(WIN32)
  set_target_properties(voracle-fltk PROPERTIES WIN32_EXECUTABLE TRUE)
+ # App icon/version resource, same file the Qt desktop embeds.
+ target_sources(voracle-fltk PRIVATE ${VORACLE_WINDOWS_DIR}/voracle.rc)
 endif()
 
 # Headless smoke binary (no display needed beyond Xvfb/Offscreen).

@@ -268,11 +268,11 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    outputPeakMs=std::max(outputPeakMs,int(voracle::backlog::outputBacklogMs(freeBytes,render.bufferBytes(),outputBytesPerSecond)));
   }
   // Peak this frame before any drain below can hide it.
-  capturePeakMs=std::max(capturePeakMs,int(voracle::backlog::captureBacklogMs(captureReadyBytes,captureBytesPerSecond)+qint64(captureQueue.size())*1000/48000));
+  capturePeakMs=std::max(capturePeakMs,int(voracle::backlog::captureBacklogMs(captureReadyBytes,captureBytesPerSecond)+std::int64_t(captureQueue.size())*1000/48000));
   // Conservative capture resync (see audio-backlog.hpp): only on excessive
   // backlog. Drain the device, drop queued audio, reset engine/resamplers
   // so the next frame starts live instead of replaying stale speech.
-  if(backlogPolicy.excessive(captureReadyBytes,captureBytesPerSecond,qint64(captureQueue.size()))){
+  if(backlogPolicy.excessive(captureReadyBytes,captureBytesPerSecond,std::int64_t(captureQueue.size()))){
    ++captureResyncs;
    captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;  // re-sample before draining
    capture.drain();  // release every queued packet (backlog resync)

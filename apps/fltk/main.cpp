@@ -730,9 +730,26 @@ struct App {
         tray.hide();
         stopCapture();
         enumStop.store(true);
+#ifdef _WIN32
+        char exeBuf[4096];
+        const DWORD n = ::GetModuleFileNameA(nullptr, exeBuf, DWORD(sizeof(exeBuf)));
+        const std::string exe = n > 0 ? std::string(exeBuf, n) : std::string();
+        if (!exe.empty()) {
+            STARTUPINFOA si{};
+            si.cb = sizeof(si);
+            PROCESS_INFORMATION pi{};
+            std::string cmdline = "\"" + exe + "\" --voracle-restart";
+            if (::CreateProcessA(exe.c_str(), cmdline.data(), nullptr, nullptr, FALSE,
+                                 DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
+                ::CloseHandle(pi.hProcess);
+                ::CloseHandle(pi.hThread);
+            }
+        }
+#else
         const std::string exe = std::filesystem::read_symlink("/proc/self/exe").string();
         std::string command = "'" + exe + "' --voracle-restart >/dev/null 2>&1 &";
         (void)std::system(command.c_str());
+#endif
         window->hide();
     }
     std::string packsRoot() {
@@ -785,12 +802,21 @@ int main(int argc, char **argv) {
 
     // Executable directory (settings + models/env assets live beside it).
     {
+#ifdef _WIN32
+        char buf[4096];
+        const DWORD n = ::GetModuleFileNameA(nullptr, buf, DWORD(sizeof(buf)));
+        if (n > 0) {
+            buf[n] = 0;
+            app.dir = std::filesystem::path(buf).parent_path().string();
+        } else app.dir = ".";
+#else
         char buf[4096];
         const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
         if (n > 0) {
             buf[n] = 0;
             app.dir = std::filesystem::path(buf).parent_path().string();
         } else app.dir = ".";
+#endif
     }
     app.settingsPath = app.dir + "/voracle.ini";
     SettingsStore settings(app.settingsPath);

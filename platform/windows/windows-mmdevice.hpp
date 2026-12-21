@@ -30,12 +30,18 @@
 // every HRESULT is checked: a failed call drops that endpoint (or call) with
 // a qWarning, never a guessed substitute -- callers must not silently fall
 // back to a different device.
+#if defined(VORACLE_FLTK_NO_QT)
+// FLTK Windows build (no Qt): minimal stand-ins, see qt-compat.hpp. The Qt
+// desktop build never defines this and keeps the real Qt types above.
+#include "qt-compat.hpp"
+#else
 #include <QByteArray>
 #include <QDebug>
 #include <QList>
 #include <QMetaObject>
 #include <QPointer>
 #include <QString>
+#endif
 
 #include <atomic>
 #include <functional>
