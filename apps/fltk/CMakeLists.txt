@@ -273,6 +273,29 @@ if(WIN32)
  set_target_properties(voracle-fltk PROPERTIES WIN32_EXECUTABLE TRUE)
  # App icon/version resource, same file the Qt desktop embeds.
  target_sources(voracle-fltk PRIVATE ${VORACLE_WINDOWS_DIR}/voracle.rc)
+ # Packaging (validated on Cassandra, see phase2-report.md Addendum 5):
+ # fully static MinGW runtime = one exe, 9.64 MiB stripped (vs 36.27 MiB
+ # shared deployment). Default ON for MinGW cross builds; MSVC builds use
+ # the CRT choice of their toolchain and ignore this.
+ if(MINGW)
+  option(VORACLE_WINDOWS_STATIC_RUNTIME "Link libstdc++/libgcc/pthread statically (single-exe distribution)" ON)
+ else()
+  set(VORACLE_WINDOWS_STATIC_RUNTIME OFF)
+ endif()
+ if(VORACLE_WINDOWS_STATIC_RUNTIME)
+  target_link_options(voracle-fltk PRIVATE -static)
+ endif()
+ # Strip the installed exe (symbols already in the .git history / PDB-less
+ # MinGW debug info is not shipped). Opt-out with -DVORACLE_WINDOWS_STRIP_EXE=OFF.
+ option(VORACLE_WINDOWS_STRIP_EXE "Strip voracle-fltk.exe after linking (MinGW)" ON)
+ if(VORACLE_WINDOWS_STRIP_EXE)
+  find_program(VORACLE_STRIP NAMES strip x86_64-w64-mingw32-strip)
+  if(VORACLE_STRIP)
+   add_custom_command(TARGET voracle-fltk POST_BUILD
+    COMMAND ${VORACLE_STRIP} "$<TARGET_FILE:voracle-fltk>"
+    COMMENT "strip voracle-fltk.exe")
+  endif()
+ endif()
 endif()
 
 # Headless smoke binary (no display needed beyond Xvfb/Offscreen).

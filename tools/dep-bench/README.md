@@ -18,3 +18,11 @@ binaries; build/run manually:
     # 10 s of 48 kHz mono float32 in 10 ms frames.
     g++ -std=c++20 -O2 -o backend-bench backend-bench.cpp -lpulse-simple -lpulse -lasound -lm
     ./backend-bench voracle_null
+
+    # real-library builds (Addendum 5): SpeexDSP dev headers + r8brain
+    # sources fetched isolated; libdeflate dev package isolated.
+    g++ -std=c++20 -O3 -I<speex-include> -I<r8brain-src> -o resamp-real \
+      resamp-real.cpp <speexdsp.so> -lsamplerate -lm
+    g++ -std=c++20 -O2 -I<libdeflate-include> -o pack-bench \
+      pack-bench.cpp <libdeflate.a> -lz -lm
+    ./pack-bench /path/to/Official-Flamingo-Pack.zip

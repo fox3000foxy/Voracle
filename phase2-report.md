@@ -198,6 +198,111 @@ no leaks reported by ASan in the tested paths (LeakSanitizer default on).
   packaging recipe changed.
 - Long-session soak, hotplug on real hardware: user validates devices.
 
+## Addendum 5 — Real-library dependency benchmarks (SpeexDSP, r8brain, PipeWire, miniaudio, libdeflate)
+
+No substitutes: actual upstream libraries built isolated
+(`apt-get download` + `dpkg -x` under `/tmp/opencode/depbench2`,
+r8brain-free-src master sources, miniaudio single header). Benches in
+`tools/dep-bench/{resamp-real,pack-bench,backend-real}.cpp`. Parallelism 2.
+
+### Resampling: libsamplerate 0.2.2 vs SpeexDSP 1.2.1 (q10) vs r8brain CDSPResampler24
+Identical inputs/metrics as Addendum 4. Quality (real libraries):
+
+| Case | libsamplerate (FASTEST) | SpeexDSP q10 | r8brain24 |
+|---|---|---|---|
+| Passband err 48→16k | 0,00002 | 0,00006 | 0,00002 |
+| Passband err 44.1→48k | 0,00107 | 0,00031 | 0,00107 |
+| Alias 20k→4k (48→16k) | −104,6 dB | −143,5 dB | −155,7 dB |
+| Alias 12k→4k | −103,6 dB | −147,0 dB | −234,0 dB |
+| Image 3k→13k (16→48k) | −117,3 dB | −140,3 dB | −172,6 dB |
+| CPU 48→16k | 7,81 ms/s | 8,92 ms/s | **0,80 ms/s** |
+| CPU 16→48k | 7,49 | 6,43 | **0,82** |
+| CPU 44.1→48k | 12,17 | 36,64 | **1,78** |
+
+Deadline check (the deciding constraint for the live path): r8brain's
+own API reports the input that must be buffered before the first output
+sample — **148 ms** for 48→16k, 148 ms for 16→48k, 71 ms for 24→48k,
+39 ms for 44.1→48k, 35 ms for 48→44.1k. The live loop runs 10 ms frames;
+a 35–148 ms pre-buffer would either stall startup/conversion start or
+add that much latency (half the total 350 ms budget at 48→16k before
+Beatrice even runs). Speex adds ~3–8 ms, libsamplerate ~0 (centroid
+probe). **Decision: keep libsamplerate in the live path.** r8brain is
+the right choice for offline/file conversion (10× faster, deeper
+stopband) and is documented as such; SpeexDSP is dominated on
+non-integer ratios (3× slower at 44.1k) with no latency advantage.
+
+Bench note: an initial `channel=1` argument to
+`speex_resampler_process_float` corrupted the heap (correct value is
+channel index 0); fixed against the upstream header before measuring.
+
+### ZIP inflate on real pack data: zlib vs libdeflate 1.23
+Official Flamingo pack (21 entries, 54,2 Mio raw weights), raw-DEFLATE
+entries, best-of-3, byte-exact both sides (`fails=0`):
+
+| | zlib | libdeflate |
+|---|---:|---:|
+| Total (18 weight entries) | 302,1 ms | **229,6 ms (−24 %)** |
+| phone.weights 14,5 Mio | 76,7 ms | 61,8 ms |
+| vocoder-shared 17,5 Mio | 73,2 ms | 58,0 ms |
+
+libdeflate archive is 103 KiB (`libdeflate.a`, only
+`libdeflate_deflate_decompress` pulled in at link). zlib stays for CRC
+(unchanged) and everywhere else; adopting libdeflate inflate for pack
+import is a −73 ms import-time saving on this machine — real but
+immaterial next to SHA-256 hashing and disk writes during import, and
+not taken (extra vendored source + build plumbing for 0,07 s). Recorded
+as the documented next candidate if import latency ever matters.
+
+### Linux backends: Pulse simple vs miniaudio (Pulse/ALSA) vs native PipeWire
+Same private session, same null sink, 10 s realtime workloads
+(client CPU, pacing):
+
+| Backend | Wall | Client CPU | Produced |
+|---|---:|---:|---:|
+| PulseAudio simple (current) | 10,12 s | 226 ms | 1000 frames blocks |
+| miniaudio (Pulse backend) | 10,00 s | 124 ms | 480 960 (100,2 %) |
+| miniaudio (forced ALSA) | 10,00 s | 146 ms | 480 960 (100,2 %) |
+| **native PipeWire `pw_stream`** | 10,00 s | **49 ms** | 479 232 (99,8 %), first frame 26,3 ms |
+
+Native PipeWire is 4,6× cheaper in client CPU than the current simple
+API — but it is a graph/callback model (param negotiation, buffer
+lifecycle, node targeting for the virtual cable) versus Pulse's simple
+blocking calls, i.e. a backend rewrite with hotplug/discovery semantics
+to re-validate, for a saving of ~177 ms CPU per 10 s of audio (≈1,8 %
+of one core) that the current machine does not need. miniaudio sits in
+between (124–146 ms) with zero dependency reduction (it still needs
+Pulse or ALSA underneath). **Decision: keep PulseAudio simple default
+and the opt-in ALSA backend from Addendum 4; native PipeWire documented
+as the next backend candidate if CPU ever binds.**
+
+### Windows runtime: stripped shared vs static
+`strip` on both variants (symbols are not shipped in either case):
+
+| Variant | Files | Total |
+|---|---|---:|
+| Shared, unstripped | exe + 4 DLLs | 36,27 MiB |
+| Shared, stripped | exe + 4 DLLs | 10,95 MiB |
+| **Static, stripped** | **exe only** | **9,64 MiB** |
+
+Static stripped validated live on Cassandra (isolated task rerun):
+startup 486 ms (first launch of this exe), WS 14,84 MiB, private
+2,92 MiB, CPU 0 %, duplicate exits code 0. The shared exe was restored
+in the test dir afterwards. **Integrated into `apps/fltk/CMakeLists.txt`**
+(`VORACLE_WINDOWS_STATIC_RUNTIME=ON` default for MinGW,
+`VORACLE_WINDOWS_STRIP_EXE=ON`, both overridable): a fresh cross build
+now produces the 9,7 Mio single exe with system-DLL imports only.
+
+### Candidates unavailable in this environment (explicit)
+- **ARM NEON / SSE2 resampler kernels**: this host is x86-64 AVX2 only;
+  r8brain/Speex/libsamplerate NEON paths unmeasured.
+- **MinGW `libstdc++` debug/patched variants**: only the distro runtime
+  was measured; MSVC `/MT` builds untested here (same packaging shape).
+- **PipeWire capture side + virtual-cable routing**: playback-only bench;
+  capture graph behaviour assumed symmetric, not measured.
+
+No audio-math, model, device-name, or locale changes. Linux build and
+`core-foundation-test` regression green after the CMake integration.
+
 ## Addendum 4 — Lighter-dependency evaluation (resampling, Linux backend, ZIP, Windows DLLs)
 
 Isolated benches in `tools/dep-bench/` (built outside shipped binaries,
