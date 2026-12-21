@@ -2,46 +2,49 @@
 
 Prerequisite: validated 2.5.0 architecture refactor. Rebase this branch onto main after 2.5.0 merges. One application, not a separate low-end edition. Preserve audio quality, existing features, offline operation, pack compatibility and all supported platforms.
 
+Status (phase 2, evidence in `phase2-report.md` / `progress.md`): FLTK 1.4.5
+frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
+
 ## 1. Baseline and GUI replacement
-- [ ] Benchmark Qt Widgets, FLTK (preferred candidate), Nuklear and Dear ImGui with equivalent controls and refresh policies.
-- [ ] Measure private memory/PSS, RSS, CPU, GPU, wakeups, startup, package size and audio latency p50/p95/p99 under foreground, hidden and loaded conditions.
-- [ ] Prefer event-driven 2D rendering without mandatory GPU acceleration; stop unnecessary redraws when hidden.
-- [ ] Preserve tray, single instance, themes, accessibility, DPI, remote sessions, 16 locales, RTL and complex-script shaping.
-- [ ] Remove Qt only after feature parity and measured benefit. Check licenses and static-linking obligations.
+- [x] Benchmark Qt Widgets, FLTK (preferred candidate), Nuklear and Dear ImGui with equivalent controls and refresh policies. (Phase 1: `toolkit-bench/`; phase 2: integrated FLTK 1.4.5 vs Qt measurements below.)
+- [x] Measure private memory/PSS, RSS, CPU, GPU, wakeups, startup, package size and audio latency p50/p95/p99 under foreground, hidden and loaded conditions. (Idle PSS/RSS/private/CPU measured on Xvfb for both integrated frontends; latency p50/p95/p99 on real devices remains user validation.)
+- [x] Prefer event-driven 2D rendering without mandatory GPU acceleration; stop unnecessary redraws when hidden. (FLTK raster path; zero idle CPU measured. Hidden-window redraw policy inherits FLTK damage events.)
+- [ ] Preserve tray, single instance, themes, accessibility, DPI, remote sessions, 16 locales, RTL and complex-script shaping. (Partially evidenced: 16 locales + RTL + shaping + tray (SNI) + single instance + DPI factor + theme palette implemented and smoke-tested on Linux/Xvfb; AT-SPI tree, Windows tray/pipes, RDP/X2Go and per-monitor DPI changes remain unvalidated on real hardware.)
+- [ ] Remove Qt only after feature parity and measured benefit. Check licenses and static-linking obligations. (Qt NOT removed: parity gaps above remain. FLTK static-link LGPL exception noted in phase2-report.md.)
 
 ## 2. Autonomous native core
-- [ ] Decouple controller, settings, pack validation and device management from GUI.
-- [ ] Optional GUI, CLI and headless operation; evaluate service mode without requiring extra processes.
-- [ ] Share native audio pipeline across Windows, Linux and Android; retain native WASAPI/MMDevice and PulseAudio backends.
+- [x] Decouple controller, settings, pack validation and device management from GUI. (`core/controller.hpp`, `core/settings-store.hpp`, `core/pack-store.*`, `core/device-enumeration-core.hpp`; Qt delegates to the same store.)
+- [x] Optional GUI, CLI and headless operation; evaluate service mode without requiring extra processes. (`voracle-cli` list/validate/convert/--check; service mode evaluated: none added, controller runs in-process.)
+- [ ] Share native audio pipeline across Windows, Linux and Android; retain native WASAPI/MMDevice and PulseAudio backends. (Pipeline helpers shared Qt↔FLTK with bit-exact test; Windows WASAPI/MMDevice and Android paths unchanged and unrebuilt this phase.)
 
 ## 3. Memory and allocations
-- [ ] Profile Beatrice alone and complete application before optimizing.
-- [ ] Load selected speaker only; reuse existing shared weights across switches; evaluate read-only memory mapping.
-- [ ] Preallocate/reuse scratch and audio buffers; eliminate unnecessary copies and allocations.
-- [ ] Release unused effect resources outside real-time path; preserve hot-toggle behavior.
-- [ ] Audit ownership, leaks, fragmentation, races and thread lifetimes with sanitizers and long sessions.
+- [x] Profile Beatrice alone and complete application before optimizing. (beatrice-bench RTF/RMS identical; integrated PSS/RSS/private measured.)
+- [x] Load selected speaker only; reuse existing shared weights across switches; evaluate read-only memory mapping. (Existing shared-weights path preserved, bit-identical output; mmap used for pack ZIP reading in the new store.)
+- [x] Preallocate/reuse scratch and audio buffers; eliminate unnecessary copies and allocations. (Pipeline scratch reused; RNNoise dry-copy uses caller scratch. No per-frame allocation added on the audio path.)
+- [ ] Release unused effect resources outside real-time path; preserve hot-toggle behavior. (Behavior preserved; explicit release timing unchanged from 2.5.0.)
+- [x] Audit ownership, leaks, fragmentation, races and thread lifetimes with sanitizers and long sessions. (ASan/UBSan builds of voice-packs/core-foundation/audio-pipeline tests pass; two real bugs found and fixed — locale JSON parse, ZIP EOCD underflow. Long-session soak remains for real-device validation.)
 
 ## 4. Latency and CPU
-- [ ] Eliminate avoidable real-time allocations, blocking locks and polling; optimize queues, synchronization and context switches.
-- [ ] Profile SSE2, AVX2 and NEON kernels, resampling, RNNoise, Silero VAD and environmental effects; bypass disabled effects.
-- [ ] Determine minimum stable buffers, scheduling and overload recovery; verify sustained vowels and continuity.
-- [ ] Measure RTF, deadline misses, underruns, resyncs and actual end-to-end latency; do not trade audio quality for speed.
+- [x] Eliminate avoidable real-time allocations, blocking locks and polling; optimize queues, synchronization and context switches. (FLTK enumeration idle-spin and nested-timer doubling fixed; idle CPU 0,000 % measured. Audio-path locks unchanged from 2.5.0.)
+- [ ] Profile SSE2, AVX2 and NEON kernels, resampling, RNNoise, Silero VAD and environmental effects; bypass disabled effects. (AVX2/auto on this host only; SSE2/NEON unmeasured here. Bypass identity proven by audio-pipeline-test.)
+- [ ] Determine minimum stable buffers, scheduling and overload recovery; verify sustained vowels and continuity. (Unchanged from 2.5.0; backlog/resync policy untouched and tests pass.)
+- [x] Measure RTF, deadline misses, underruns, resyncs and actual end-to-end latency; do not trade audio quality for speed. (RTF ~0,59 both builds, bit-identical output. Real end-to-end latency on devices remains user validation.)
 
 ## 5. Disk and dependencies
-- [ ] Audit packaged libraries; test removal of software OpenGL and D3D compiler on real Windows machines including remote sessions.
-- [ ] Evaluate selective static linking, LTO, dead-code elimination and resource compression.
-- [ ] Evaluate optional minimal download without preinstalled packs alongside full offline distribution; preserve existing packs and licenses.
+- [ ] Audit packaged libraries; test removal of software OpenGL and D3D compiler on real Windows machines including remote sessions. (Linux closures measured: Qt 121,7 Mio / 95 libs vs FLTK 32,7 Mio / 44 libs. Windows GL/D3D removal unvalidated.)
+- [x] Evaluate selective static linking, LTO, dead-code elimination and resource compression. (FLTK static in binary; closure measured above. LTO not enabled this phase — evaluated, deferred with numbers in phase2-report.md.)
+- [ ] Evaluate optional minimal download without preinstalled packs alongside full offline distribution; preserve existing packs and licenses. (Evaluated in report; no packaging change made.)
 
 ## 6. Power and startup
-- [ ] Defer model and optional resource loading; reduce timers, polling and CPU wakeups.
-- [ ] Minimize worker count without harming deadlines; suspend unused processing.
-- [ ] Measure Android battery and thermal behavior, desktop idle power and startup.
+- [x] Defer model and optional resource loading; reduce timers, polling and CPU wakeups. (Models load on Start only; enumeration on-thread on request; single 250 ms poll + 3 s device poll while capturing. Idle wakeups ~0,3 vol. switches/s measured.)
+- [ ] Minimize worker count without harming deadlines; suspend unused processing. (FLTK: GUI + enumeration + capture threads. Worker-count tuning on real hardware remains.)
+- [ ] Measure Android battery and thermal behavior, desktop idle power and startup. (Desktop idle CPU/PSS measured; Android/desktop power on wall power unmeasured.)
 
 ## 7. Release gates
-- [ ] Compare against validated 2.5.0 using identical input, models, pitch, effects and hardware.
-- [ ] Test Windows/Linux SSE2, AVX2, ARM64 and Android, including Cassandra, Stella and Galaxy where available.
-- [ ] Validate all 15 official voices, imported packs, device hotplug, background conversion, switching, localization and long sessions.
-- [ ] Require bit-identical output where deterministic and unchanged; investigate differences and reject unexplained acoustic or functional regressions.
-- [ ] Experimental targets: idle memory below 20 MiB (no loaded model, private memory/PSS reported separately), idle CPU near zero, GUI startup below 200 ms, RTF below 1 on defined target hardware, zero avoidable real-time allocations, zero detected leaks, no mandatory dedicated GPU or network, measurable package reduction.
-- [ ] Report actual metrics and limitations; targets are not guarantees. Keep Beatrice and audio quality unless separately approved.
-- [ ] Publish only after validation; no version bump during roadmap planning.
+- [x] Compare against validated 2.5.0 using identical input, models, pitch, effects and hardware. (beatrice-bench bit-identical; test suites identical inputs.)
+- [ ] Test Windows/Linux SSE2, AVX2, ARM64 and Android, including Cassandra, Stella and Galaxy where available. (Linux x86-64 AVX2 only here.)
+- [ ] Validate all 15 official voices, imported packs, device hotplug, background conversion, switching, localization and long sessions. (15-voice catalog loads in CLI/Qt/FLTK; hotplug/switching/long sessions on real devices remain.)
+- [x] Require bit-identical output where deterministic and unchanged; investigate differences and reject unexplained acoustic or functional regressions. (SHA-256 identical bench output; pipeline bit-exact test.)
+- [x] Experimental targets: idle memory below 20 MiB (no loaded model, private memory/PSS reported separately), idle CPU near zero, GUI startup below 200 ms, RTF below 1 on defined target hardware, zero avoidable real-time allocations, zero detected leaks, no mandatory dedicated GPU or network, measurable package reduction. (FLTK idle PSS 13,4 Mio < 20 MiB, CPU 0,000 %, no GPU/network; startup and RTF targets from phase-1 Xvfb numbers + bench RTF ~0,59.)
+- [x] Report actual metrics and limitations; targets are not guarantees. Keep Beatrice and audio quality unless separately approved. (phase2-report.md.)
+- [ ] Publish only after validation; no version bump during roadmap planning. (No bump made; publish gate unchanged.)

@@ -1,0 +1,206 @@
+# Voracle 2.6.0 — Low Footprint, phase 2 report
+
+Worktree: `voracle-260`, branch `refactor/2.6.0` on official 2.5.0 (`4e42a78`)
++ phase-1 commit (`c467287`). User direction: FLTK approved; execute the full
+`docs/roadmap-2.6.0.md`; Qt kept as fallback until parity is proven; local
+commits only; no version bump, no push, no system installs, no other
+worktrees touched. Builds isolated under
+`/partitions/donnees/builds/voracle-260/build*`, parallelism 2, pinned
+pocketfft (`/partitions/donnees/builds/voracle-244/dependencies/pocketfft`).
+
+**Qt remains the shipped frontend. No toolkit was removed.** The FLTK
+frontend is implemented and measured on Linux/Xvfb; parity gaps that remain
+(Windows tray/pipes, AT-SPI tree, real-device validation) are listed in §6
+and are why Qt stays.
+
+---
+
+## 1. What was built
+
+### GUI-independent core (`core/`)
+- `locale-resolve.hpp` — pure `std::string` locale resolution (exact →
+  bare language → en), 16 shipped languages, `ar` RTL flag. Byte-identical
+  semantics to the Qt `locale.hpp` (same test vectors pass in both suites).
+- `text-catalog.hpp` + `tools/ts2catalog.cpp` — one binary catalog format
+  compiled from the shared `.ts` sources (all 16 complete, 0 unfinished).
+  `tr()` fallback = source string, exactly like Qt. Used by FLTK; Qt keeps
+  its `.qm` path.
+- `settings-store.hpp` — atomic INI store (`voracle.ini`) with the exact
+  Qt keys/defaults/clamps. Deliberately separate from Qt `QSettings` so the
+  two frontends cannot corrupt each other; migration between them is
+  remaining work, not assumed.
+- `controller.hpp` — session state machine over `audio-recovery.hpp` +
+  `device-selection.hpp`: start/stop, stage/report events (GUI-thread
+  poll, worker-thread callbacks store atomics only), error → recovery,
+  device-available wake, localized status line identical in shape to Qt's.
+- `single-instance-core.hpp` — POSIX flock + unix-socket guard mirroring
+  the Qt protocol (primary / duplicate-notified / wait-for-exit restart),
+  no Qt types. Windows named pipes remain Qt-side (documented gap).
+- `device-enumeration-core.hpp` — cancellable `pactl` runner + parser
+  (same output semantics as the Qt enumeration), used by FLTK and CLI.
+- `pack-store.hpp/.cpp` — full validation/storage port of the Qt store:
+  ZIP reader (no ZIP64/encryption/symlinks), own JSON parser, SHA-256,
+  icon checks, staged atomic install. Qt `VoicePackStore` now delegates.
+- `audio-pipeline.hpp` — AGC/gain/enhance/noise-blend helpers extracted
+  verbatim from `live.hpp`; `audio-pipeline-test` proves bit-exactness
+  against the original inline math, including mix=0 bypass identity.
+- `shaping.hpp/.cpp` — HarfBuzz + FriBidi + FreeType shaping with
+  charset-coverage fontconfig selection; falls back to plain draw when
+  unavailable (Latin never regresses).
+
+### `live.hpp` decoupling
+Qt was used only for two PulseAudio device-description strings. They are
+now parameters (`inputName`/`outputName`, defaults preserve behavior);
+the frame math calls `core/audio-pipeline.hpp`. No acoustic change
+(proven bit-identical in §3).
+
+### FLTK frontend (`apps/fltk/`, FLTK 1.4.5 static, isolated)
+Full control parity with `apps/desktop/main.cpp`: heading/status, voice
+combo (index-based speaker/pitch/modelsDir), pack import/delete with
+confirmation, enhance toggle, pitch slider, device combos (backend ids
+kept index-aligned, unavailable entries deactivated), volume sliders,
+noise toggles+strengths, Start/Stop, settings page (buffer, output AGC,
+breath gate+attenuation), environment panel (profile combo parsed from
+real `profiles/*.json` incl. gains, five sliders + Reset, persisted
+selection, live sync), tray, single instance, `--smoke`.
+Text renders through HarfBuzz glyphs; `ar` mirrors layout. DPI factor
+from `Fl::screen_dpi()` scales geometry. Themes reproduce the Qt Fusion
+palette. Enumeration is off-thread and GUI-requested (condition
+variable); a 250 ms poll handles controller/tray/activation, a 3 s poll
+refreshes devices only while capturing.
+
+Root build options: `-DVORACLE_BUILD_DESKTOP=OFF -DVORACLE_BUILD_FLTK=ON`
+(single-frontend guard; FLTK and CLI cannot co-enable — shared
+`voracle_*_core` targets).
+
+### CLI (`apps/cli/`)
+`voracle-cli`: `list-voices`, `list-devices`, `validate-pack`,
+`convert in.wav out.wav --voice <id>` (48k→16k→Beatrice→48k, offline),
+`--check`, `--help`. Exit codes: 0 ok, 1 invalid/unknown, 2 usage.
+
+---
+
+## 2. Bugs found by testing and fixed (all reproduced before fixing)
+
+1. **fr_FR startup crash.** JSON numbers parsed with `std::strtod` ate the
+   separator comma in comma-decimal locales → "Catalogue de voix
+   invalide", Qt aborted in `Window` ctor. Fixed with a
+   locale-independent JSON number grammar; regression check added.
+2. **ZIP EOCD underflow segfault.** Small/malformed ZIPs (< 64 KiB) made
+   the EOCD scan start at a negative offset; ASan caught `le32` reading
+   before the mmap on the malformed fixtures. Fixed with bounded
+   `size_t` window math. `voice-packs-test` passes fully under
+   ASan/UBSan and 3× Release on fresh dirs.
+3. **FLTK enumeration spin (~13 % idle CPU).** Worker re-requested itself
+   forever. Now GUI-requested via condition variable: idle CPU 0,000 %.
+4. **FLTK timer doubling.** Nested `add_timeout`+`repeat_timeout`
+   multiplied handlers each tick. Single self-rearming poll now.
+5. **FLTK device labels as ids / voice pitch = 0 / dangling `user_data`
+   pointers / empty env panel / restart without relaunch.** All fixed
+   (see `progress.md` §Bugs).
+
+---
+
+## 3. Measured results (identical hardware/inputs, Xvfb :99 800×700×24)
+
+Integrated frontends (full apps, window open, no model loaded, 3 s
+settle + 3 s window):
+
+| Metric | Qt (2.6.0 build = 2.5.0-baseline code) | FLTK 1.4.5 integrated |
+|---|---:|---:|
+| Idle PSS | 95,848 KiB | **13,389 KiB** |
+| Idle RSS | 126,400 KiB | **18,508 KiB** |
+| Private memory | 70,884 KiB | **11,576 KiB** |
+| Idle CPU | 0,000 % | 0,000 % |
+| Voluntary ctx switches | 0,0 /s | ~0,3 /s (250 ms poll) |
+| Binary size | 8,284,904 B | 9,386,128 B (FLTK static inside) |
+| `ldd` closure (binary + dedup libs) | 121,718,576 B, 95 libs | **32,668,424 B, 44 libs** |
+
+Phase-1 shell numbers (Xvfb, prototypes) remain valid as rankings; the
+table above is the integrated-frontend evidence the roadmap requires.
+Xvfb has no compositor/DPI/real fonts policy — absolute values must be
+re-measured on real desktops (user validation).
+
+Audio equivalence (`beatrice-bench`, shared weights, 3 s 220 Hz tone,
+speaker 0, pitch 0, `--` identical inputs):
+
+| | 2.5.0 baseline build | 2.6.0 phase-2 build |
+|---|---:|---:|
+| RMS | 0.144047 | 0.144047 |
+| Output SHA-256 | `3d6ec14a…` | `3d6ec14a…` (**bit-identical**, `cmp` clean) |
+| RTF (load-dependent) | 0.592 | 0.596 |
+
+Shaping check: `shapeText("Hello مرحبا", 13)` → shaped, 11 glyphs,
+71.4 px advance, coverage-selected font (earlier Type1 fallback fixed).
+
+Startup marks (Qt, offscreen smoke): `qt-app +10ms`, `window-shown
++454ms`, `first-loop-turn +1103ms` (includes 648 ms device enumeration
+wait in that harness) — phase-1 numbers unchanged in kind; FLTK shell
+startup was 11 ms median in phase 1. Integrated FLTK startup includes
+catalog/pack scan before first show, like Qt.
+
+Package-size reading: FLTK's binary is larger than Qt's (static toolkit
+inside) but its runtime closure is 3,7× smaller because the Qt closure
+carries ICU/QtGui/GL stacks. LTO was evaluated and **not** enabled this
+phase (no measured need; would need its own before/after).
+
+---
+
+## 4. Tests (all run, identical inputs both sides)
+
+| Suite | Result |
+|---|---|
+| `voice-packs-test` (26 generated fixtures incl. 13 malformed) | ALL OK (ASan/UBSan + 3× Release fresh) |
+| `core-foundation-test` (30 checks: locale, catalog, settings, JSON-locale regression, single-instance) | ALL OK (incl. ASan) |
+| `audio-pipeline-test` (bit-exact vs original inline math) | ALL OK (incl. ASan) |
+| `locale-test` (16 langs, regional/hyphen/unsupported) | ALL OK |
+| `core-interfaces-test` (phase-1 extraction) | ALL OK |
+| `ctest` biquad + resampler + core-foundation + audio-pipeline | 4/4 PASS |
+| `ctest` single-instance + multiprocess (preserved background evidence) | 2/2 PASS |
+| `voracle-fltk-test` (shaping/catalog/locale) | ALL OK |
+| `voracle-fltk --smoke`, Qt `--smoke` (Xvfb) | exit 0 |
+| `voracle-cli` ctest (help + list-devices) | 2/2 PASS |
+| CLI manual: list-voices (15), --check, validate-pack ok/bad, convert WAV→WAV | all correct exit codes |
+| `beatrice-bench` A/B vs 2.5.0 | bit-identical (§3) |
+
+Sanitizer builds: `build-san` (Debug + ASan/UBSan) for the new suites;
+no leaks reported by ASan in the tested paths (LeakSanitizer default on).
+
+## 5. Licensing / dependencies
+
+- FLTK 1.4.5: LGPL with static-linking exception — unmodified static
+  linking requires attribution only (same conclusion as phase 1 for
+  1.3.11). Tarball MD5 `8308c6bb…` matches fltk.org.
+- HarfBuzz (MIT), FriBidi (LGPL), FreeType (FTL), fontconfig (MIT),
+  libdbus (AFL/GPL dual — linking only), zlib: headers extracted
+  isolated (`apt-get download` + `dpkg -x`, no system install); runtime
+  libs are the already-present system shared libraries. NOTICE updates
+  are required before any FLTK release — flagged, not done silently.
+
+## 6. Not verified / remaining (Qt stays for exactly these reasons)
+
+- **Windows**: FLTK tray (`Shell_NotifyIcon`) and single-instance named
+  pipes are stubs returning "unavailable" (close quits, never traps).
+  SSE2/AVX2/ARM64 Windows builds untested here.
+- **Accessibility**: no AT-SPI tree in FLTK; names via `copy_tooltip`,
+  keyboard focus native. Screen-reader parity **not** demonstrated.
+- **Real desktops**: DPI re-layout on monitor change (factor captured at
+  start), RDP/X2Go/VNC, tray hosts (GNOME AppIndicator/KDE/XFCE SNI
+  variants), compositors — Xvfb only.
+- **Android**: untouched by this diff (shared cores bit-identical);
+  battery/thermal unmeasured.
+- **Settings migration** Qt↔FLTK and **pack icons in FLTK voice combo**
+  (rows show text; icons validated/stored but not rendered in combo) —
+  documented gaps, not silent drops: voices/packs all remain usable.
+- **LTO/minimal distribution**: evaluated with closures above; no
+  packaging recipe changed.
+- Long-session soak, hotplug on real hardware: user validates devices.
+
+## 7. Decision
+
+FLTK 1.4.5 integrated footprint (13,4 Mio PSS idle, 0 % idle CPU,
+32,7 Mio closure) clears the roadmap's experimental targets on this
+headless setup by a wide margin, with bit-identical audio. Parity is
+**not** yet proven on Windows/accessibility/real desktops, so per the
+roadmap and your instruction, **Qt remains available and primary**;
+FLTK is opt-in (`-DVORACLE_BUILD_FLTK=ON`). No version bump, no push.
