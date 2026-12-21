@@ -57,11 +57,19 @@ add_library(silero-vad ALIAS voracle_silero_core)
 target_compile_options(voracle_silero_core PRIVATE ${VORACLE_OPT})
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOMOC ON)
+# GUI-independent pack store (2.6.0 phase 2): validation/storage shared by
+# the Qt frontend, the FLTK frontend, the CLI and headless runs.
+add_library(voracle_pack_store STATIC ${VORACLE_CORE_DIR}/pack-store.cpp)
+target_include_directories(voracle_pack_store PUBLIC ${VORACLE_CORE_DIR})
+target_link_libraries(voracle_pack_store PUBLIC ZLIB::ZLIB)
+if(NOT MSVC)
+ target_compile_options(voracle_pack_store PRIVATE -O3)
+endif()
 add_executable(voracle-desktop WIN32 main.cpp voice-packs.cpp single-instance.cpp assets.qrc)
 if(WIN32)
  target_sources(voracle-desktop PRIVATE ${VORACLE_WINDOWS_DIR}/voracle.rc)
 endif()
-target_link_libraries(voracle-desktop PRIVATE Qt6::Widgets Qt6::Network beatrice ZLIB::ZLIB)
+target_link_libraries(voracle-desktop PRIVATE Qt6::Widgets Qt6::Network beatrice voracle_pack_store)
 # UI translations: compiled to .qm at build time and embedded in the binary
 # (:/voracle/translations/), so Windows and Linux packages need no external
 # translation files. English is the source/fallback language; see
@@ -82,7 +90,7 @@ add_executable(audio-backlog-test ${VORACLE_TESTS_DIR}/audio-backlog-test.cpp)
 add_executable(tray-test ${VORACLE_TESTS_DIR}/tray-test.cpp)
 target_link_libraries(tray-test PRIVATE Qt6::Core)
 add_executable(voice-packs-test ${VORACLE_TESTS_DIR}/voice-packs-test.cpp voice-packs.cpp)
-target_link_libraries(voice-packs-test PRIVATE Qt6::Widgets ZLIB::ZLIB)
+target_link_libraries(voice-packs-test PRIVATE Qt6::Widgets voracle_pack_store)
 add_executable(breath-gate-test ${VORACLE_TESTS_DIR}/breath-gate-test.cpp)
 target_link_libraries(breath-gate-test PRIVATE silero-vad)
 add_executable(live-settings-test ${VORACLE_TESTS_DIR}/live-settings-test.cpp)
@@ -116,6 +124,17 @@ target_link_libraries(windows-wasapi-test PRIVATE Qt6::Core)
 # GUI-independent core tests (2.6.0 phase-1 extraction): no Qt needed.
 add_executable(core-interfaces-test ${VORACLE_TESTS_DIR}/core-interfaces-test.cpp)
 target_include_directories(core-interfaces-test PRIVATE ${VORACLE_CORE_DIR})
+# 2.6.0 phase-2 foundations: locale/catalog/settings/single-instance-core.
+add_executable(core-foundation-test ${VORACLE_TESTS_DIR}/core-foundation-test.cpp)
+target_include_directories(core-foundation-test PRIVATE ${VORACLE_CORE_DIR})
+target_link_libraries(core-foundation-test PRIVATE Threads::Threads voracle_pack_store)
+add_test(NAME core-foundation COMMAND $<TARGET_FILE:core-foundation-test>)
+# Audio pipeline equivalence (core/audio-pipeline.hpp vs the original
+# inline live.hpp math): bit-exact checks, no Qt, needs RNNoise symbols.
+add_executable(audio-pipeline-test ${VORACLE_TESTS_DIR}/audio-pipeline-test.cpp)
+target_include_directories(audio-pipeline-test PRIVATE ${VORACLE_CORE_DIR})
+target_link_libraries(audio-pipeline-test PRIVATE voracle_rnnoise_core)
+add_test(NAME audio-pipeline COMMAND $<TARGET_FILE:audio-pipeline-test>)
 add_executable(beatrice-bench ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/beatrice/bench.cpp)
 target_link_libraries(beatrice-bench PRIVATE beatrice)
 add_executable(beatrice-lifecycle-test ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/beatrice/lifecycle_test.cpp)

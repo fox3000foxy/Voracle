@@ -1,0 +1,119 @@
+// Headless tests for the 2.6.0 phase-2 foundations: locale resolution,
+// text catalog, settings store, single-instance core (multi-process via
+// fork is exercised by single-instance-test.py-style helpers separately;
+// here we test paths + a real primary/duplicate pair in-process via two
+// instances on distinct dirs, plus lock contention in one process).
+#include "locale-resolve.hpp"
+#include "settings-store.hpp"
+#include "single-instance-core.hpp"
+#include "text-catalog.hpp"
+#include "pack-store.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+
+static int failures = 0;
+static void check(bool cond, const char *what) {
+    if (!cond) {
+        std::cerr << "FAIL: " << what << "\n";
+        ++failures;
+    } else {
+        std::cout << "ok: " << what << "\n";
+    }
+}
+
+int main() {
+    using namespace voracle::core;
+    // Locale resolution parity with locale-test (16 languages).
+    check(resolveLocale("fr_FR") == "fr", "fr_FR -> fr");
+    check(resolveLocale("fr-CA") == "fr", "fr-CA hyphen -> fr");
+    check(resolveLocale("FR_ca") == "fr", "mixed case -> fr");
+    check(resolveLocale("fr_FR.UTF-8") == "fr", "codeset stripped");
+    check(resolveLocale("ar_EG") == "ar", "ar_EG -> ar");
+    check(resolveLocale("hi_IN") == "hi", "hi_IN -> hi");
+    check(resolveLocale("zh_TW") == "zh", "zh_TW -> zh");
+    check(resolveLocale("th_TH") == "th", "th_TH -> th");
+    check(resolveLocale("nl_NL") == "en", "unsupported -> en");
+    check(resolveLocale("C") == "en", "C -> en");
+    check(resolveLocale("POSIX") == "en", "POSIX -> en");
+    check(resolveLocale("") == "en", "empty -> en");
+    check(resolveLocale("es_419") == "es", "es_419 -> es");
+    check(isRtlLocale("ar") && !isRtlLocale("fr"), "RTL is ar only");
+    check(normalizeLocale("fr-CA") == "fr_CA", "normalize hyphen");
+
+    // Text catalog: binary search, fallback, % substitution.
+    const std::string blob = [] {
+        std::string b = "VRCLOCT1";
+        auto u32 = [&](unsigned v) { for (int i = 0; i < 4; ++i) b += char((v >> (8 * i)) & 0xFF); };
+        auto u16 = [&](unsigned v) { b += char(v & 0xFF); b += char((v >> 8) & 0xFF); };
+        std::vector<std::pair<std::string, std::string>> e{{"Hello", "Bonjour"}, {"RTF %1 %2", "RTF %1 %2-fr"}, {"Zoo", "Zoo-fr"}};
+        u32(unsigned(e.size()));
+        for (auto &kv : e) { u16(unsigned(kv.first.size())); u16(unsigned(kv.second.size())); b += kv.first; b += kv.second; }
+        return b;
+    }();
+    TextCatalog cat(blob);
+    check(cat.size() == 3, "catalog size");
+    check(cat.tr("Hello") == "Bonjour", "catalog translates");
+    check(cat.tr("missing key") == "missing key", "catalog falls back to source");
+    check(formatTr(cat, "RTF %1 %2", {"0.12", "5"}) == "RTF 0.12 5-fr", "formatTr substitutes");
+    TextCatalog bad("garbage");
+    check(bad.empty() && bad.tr("Hello") == "Hello", "malformed catalog -> source fallback");
+
+    // Settings store: defaults, clamps, roundtrip, atomic save.
+    const std::string path = "/tmp/opencode/voracle-core-test.ini";
+    std::remove(path.c_str());
+    {
+        SettingsStore s(path);
+        check(s.volume() == 80 && s.bufferMs() == 350 && s.environmentProfile() == "off", "settings defaults");
+        check(s.rnnoisePost() && !s.rnnoise(), "noise defaults");
+        s.setInt("volume", 999);
+        check(s.volume() == 200, "settings clamp high");
+        s.setInt("volume", -5);
+        check(s.volume() == 0, "settings clamp low");
+        s.setInt("volume", 123);
+        s.setBool("breathGate", true);
+        s.setString("selectedVoiceId", "pack:voice");
+        check(s.save(), "settings save");
+    }
+    {
+        SettingsStore s(path);
+        check(s.volume() == 123 && s.breathGate() && s.selectedVoiceId() == "pack:voice", "settings roundtrip");
+        LiveSettings live;
+        s.applyTo(live);
+        check(live.addedPitch.load() == 0 && live.breathEnabled.load(), "applyTo live settings");
+    }
+    std::remove(path.c_str());
+
+    // Pack catalog JSON under a comma-decimal locale (fr_FR): the number
+    // parser must not let strtod swallow the separator comma. Regression
+    // for the Qt crash "Catalogue de voix invalide" in French locales.
+    {
+        const Catalog c = loadCatalog(
+            "{\"default_voice\":\"a\",\"schema_version\":1,\"voices\":[{\"id\":\"a\","
+            "\"label\":\"A\",\"pitch\":-6,\"speaker\":0}]}",
+            "/tmp/opencode/voracle-core-test-packs");
+        check(c.voices.size() == 1 && c.voices[0].pitch == -6 && c.voices[0].speaker == 0,
+              "catalog JSON parses numbers before commas (locale-safe)");
+    }
+
+    // Single-instance core: primary holds lock; second instance (same dir)
+    // is a duplicate when a server answers, or Failed within budget.
+    // In-process the server thread is not started, so the contender
+    // times out to Failed — still proving no second primary is granted.
+    {
+        const std::string dir = "/tmp/opencode/voracle-si-test";
+        std::string cmd = "rm -rf " + dir + " && mkdir -p " + dir;
+        (void)std::system(cmd.c_str());
+        using namespace voracle::instance;
+        SingleInstanceCore a(makeCorePaths(dir), Options{200, 200, 25, 100, 25});
+        auto ra = a.acquire(AcquireMode::ActivatePrimary);
+        check(ra.role == Role::Primary, "si: first is primary");
+        SingleInstanceCore b(makeCorePaths(dir), Options{300, 300, 25, 100, 25});
+        auto rb = b.acquire(AcquireMode::ActivatePrimary);
+        check(rb.role != Role::Primary, "si: second is not primary (no duplicate primary)");
+    }
+
+    std::cout << (failures ? "FAILURES: " : "ALL OK, failures: ") << failures << "\n";
+    return failures ? 1 : 0;
+}

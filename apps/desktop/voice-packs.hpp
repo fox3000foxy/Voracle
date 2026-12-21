@@ -1,20 +1,15 @@
 #pragma once
 // Runtime voice packs for the Qt desktop build.
 //
-// A pack is a ZIP with pack.json + voice-catalog.json at the root and the
-// native Beatrice weights under models/. Imports are strictly validated
-// (exact model set/sizes, contiguous speaker indices, integer pitch in
-// -12..12, unique voice IDs) and stored persistently under
-// <AppData>/voice-packs/<pack_id>/, one directory per pack, so every voice
-// runs from its own model directory. Built-in voices are never deletable;
-// only imported packs can be removed. A pack may also carry an optional
-// icon.png and one icons/<voice_id>.png per voice (PNG-header validated,
-// size/dimension capped; iconless packs stay valid).
-//
-// Import safety: the self-contained ZIP reader (only supported methods,
-// no encryption/ZIP64/symlinks) verifies entry names, sizes and CRCs
-// before anything is written outside the staging directory; see
-// voice-packs.cpp. Rules are kept in sync with the Android JVM store.
+// Qt-facing surface over the GUI-independent store in core/pack-store.hpp
+// (2.6.0 phase 2): all validation/storage logic lives there so the Qt
+// frontend, the FLTK frontend, the CLI and headless runs share identical
+// rules. This header keeps the historical QString/QList types; conversion
+// happens once at the edge. Rules recap: a pack is a ZIP with pack.json +
+// voice-catalog.json at the root and the native Beatrice weights under
+// models/, strictly validated (exact model set/sizes, contiguous speaker
+// indices, integer pitch in -12..12, unique voice IDs) and stored under
+// <AppData>/voice-packs/<pack_id>/. Built-in voices are never deletable.
 #include <QByteArray>
 #include <QJsonObject>
 #include <QList>
@@ -22,16 +17,16 @@
 #include <QRegularExpression>
 #include <QSet>
 #include "pack-ids.hpp"
+#include "pack-store.hpp"
 
 namespace voracle::packs {
 
-// Identifier shape rules live GUI-independently in core/pack-ids.hpp
-// (voracle::core); the Qt wrappers below keep the historical signatures.
+// Identifier shape rules live GUI-independently in core/pack-ids.hpp.
 inline constexpr const char *kOfficialPackId = ::voracle::core::kOfficialPackId;
 
 // Optional pack/voice icons: PNG only, size- and dimension-capped.
-inline constexpr qint64 kMaxIconBytes = 1024LL * 1024;
-inline constexpr int kMaxIconDimension = 512;
+inline constexpr qint64 kMaxIconBytes = ::voracle::core::PackStore::kMaxIconBytes;
+inline constexpr int kMaxIconDimension = ::voracle::core::PackStore::kMaxIconDimension;
 
 struct Voice {
     QString id;           // built-in: short id; pack: "<pack_id>:<voice_id>"
@@ -56,7 +51,6 @@ struct PackInfo {
 };
 
 // Qt wrappers delegating to the GUI-independent rules in core/pack-ids.hpp.
-// QString ids convert through UTF-8, which is exact for the ASCII id shapes.
 inline bool isValidIdShape(const QString &id, const QRegularExpression &re, bool allowUpper) {
     const std::string shape = id.toStdString();
     const bool coreOk = allowUpper ? ::voracle::core::isValidVoiceIdShape(shape)
@@ -77,17 +71,16 @@ inline QString namespacedId(const QString &packId, const QString &voiceId) {
         ::voracle::core::namespacedId(packId.toStdString(), voiceId.toStdString()));
 }
 
-
-
-
 class VoicePackStore {
 public:
-    static constexpr qint64 kMaxTotalUncompressed = 2LL * 1024 * 1024 * 1024;
-    static constexpr int kMaxEntries = 4096;
-    static constexpr qint64 kMaxMetadataBytes = 16LL * 1024 * 1024;
+    static constexpr qint64 kMaxTotalUncompressed =
+        ::voracle::core::PackStore::kMaxTotalUncompressed;
+    static constexpr int kMaxEntries = ::voracle::core::PackStore::kMaxEntries;
+    static constexpr qint64 kMaxMetadataBytes =
+        ::voracle::core::PackStore::kMaxMetadataBytes;
     explicit VoicePackStore(QString rootDir) : root_(std::move(rootDir)) {}
-    // Tolerant scan: broken/incomplete packs are skipped, staging leftovers
-    // (.tmp-*) are cleaned up.
+    // Tolerant scan: broken/incomplete packs are skipped, staging
+    // leftovers (.tmp-*) are cleaned up.
     QList<PackInfo> scan() const;
     // Validate and install a pack ZIP. Throws std::runtime_error with a
     // user-presentable message on any problem; the previous install (if
@@ -99,9 +92,6 @@ public:
     bool remove(const QString &packId);
 
 private:
-    static void writeFile(const QString &path, const QByteArray &bytes);
-    static QString uniqueSuffix();
-    PackInfo load(const QString &directory) const;
     QString root_;
 };
 

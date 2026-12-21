@@ -20,6 +20,7 @@
 #include "audio-backlog.hpp"
 #include "breath_gate.hpp"
 #include "live-settings.hpp"
+#include "audio-pipeline.hpp"
 #include "stream.hpp"
 #include "startup-timing.hpp"
 #include "win32-thread-priority.hpp"
@@ -31,7 +32,6 @@
 #include <pulse/error.h>
 #endif
 #include <rnnoise.h>
-#include <QCoreApplication>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -50,25 +50,6 @@
 // std::runtime_error and ends the session without retries.
 struct AudioDeviceError : std::runtime_error { using std::runtime_error::runtime_error; };
 
-// Slow AGC shared by the input enhancer and the output limiter: tracks the
-// short-term RMS in `power_` and eases the gain toward the level that would
-// make the RMS match the target (gain correction band-limited to [1, 4],
-// sample clamped to ±0.98). One instance per stage (different targets);
-// single-threaded by design.
-class Agc {
- float power_=0,gain_=1;
- const float targetRms_;
-public:
- explicit Agc(float targetRms):targetRms_(targetRms){}
- float apply(float sample){
-  const float square=sample*sample;
-  power_+=(square-power_)*(square>power_?.00104f:.000104f);
-  const float rms=std::sqrt(std::max(power_,1e-12f));
-  const float target=rms>.003f?std::clamp(targetRms_/rms,1.f,4.f):1.f;
-  gain_+=(target-gain_)*(target<gain_?.00208f:.000208f);
-  return std::clamp(sample*gain_,-.98f,.98f);
- }
-};
 struct EnvironmentControls {
  std::string path;
  float voice=0, ambience=-45, lowpass=0;
@@ -80,7 +61,7 @@ struct EnvironmentControls {
 // read from `live` every frame and smoothed by the ramps below. The device
 // pair, Beatrice session (speaker), bufferMs and the environment renderer
 // path are fixed for the lifetime of this call by design.
-inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveSettings& live,int bufferMs,const std::string& source,const std::string& sink,std::atomic<bool>& stop,EnvironmentControls& env,const std::function<void(double,double,double,double,long,long,long)>& report,const std::function<void(int)>& stage=[](int){}){
+inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveSettings& live,int bufferMs,const std::string& source,const std::string& sink,std::atomic<bool>& stop,EnvironmentControls& env,const std::function<void(double,double,double,double,long,long,long)>& report,const std::function<void(int)>& stage=[](int){},std::string inputName="Microphone",std::string outputName="Converted audio"){
  // Windows worker-thread scheduling help (scoped; no-op elsewhere): MMCSS
  // registration on this thread, execution-speed + timer-resolution
  // throttling opt-outs, all reverted/raised when the session ends. Called
@@ -131,9 +112,9 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  int err=0;
  pa_buffer_attr attr{(uint32_t)-1,static_cast<uint32_t>(480*4*bufferMs/10),(uint32_t)-1,480*4,480*4};
  using Pulse=std::unique_ptr<pa_simple,decltype(&pa_simple_free)>;
- Pulse input(pa_simple_new(nullptr,"Voracle",PA_STREAM_RECORD,source.empty()?nullptr:source.c_str(),QCoreApplication::translate("Window","Microphone").toUtf8().constData(),&spec,nullptr,&attr,&err),pa_simple_free);
+ Pulse input(pa_simple_new(nullptr,"Voracle",PA_STREAM_RECORD,source.empty()?nullptr:source.c_str(),inputName.c_str(),&spec,nullptr,&attr,&err),pa_simple_free);
  if(!input)throw AudioDeviceError(pa_strerror(err));
- Pulse output(pa_simple_new(nullptr,"Voracle",PA_STREAM_PLAYBACK,sink.empty()?nullptr:sink.c_str(),QCoreApplication::translate("Window","Converted audio").toUtf8().constData(),&spec,nullptr,&attr,&err),pa_simple_free);
+ Pulse output(pa_simple_new(nullptr,"Voracle",PA_STREAM_PLAYBACK,sink.empty()?nullptr:sink.c_str(),outputName.c_str(),&spec,nullptr,&attr,&err),pa_simple_free);
  if(!output)throw AudioDeviceError(pa_strerror(err));
 #endif
  using Noise=std::unique_ptr<DenoiseState,decltype(&rnnoise_destroy)>;
@@ -155,9 +136,10 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  }
  std::array<float,480> x{},z{};std::array<float,160> frame{};
  AudioQueue pending(960),captured(640);AudioResampler down(1./3),up(2);
- auto noise=[](DenoiseState* state,std::array<float,480>& v,float strength){if(!state)return;auto original=v;for(float& s:v)s*=32768.f;rnnoise_process_frame(state,v.data(),v.data());for(size_t i=0;i<v.size();i++)v[i]=original[i]*(1-strength)+v[i]/32768.f*strength;};
- float prev=0,hp=0,lp=0;
- Agc inputAgc(.08f),outputAgc(.10f);
+ std::array<float,480> dryScratch{};
+ auto noise=[&](DenoiseState* state,std::array<float,480>& v,float strength){voracle::pipeline::applyNoise(state,v.data(),v.size(),strength,dryScratch.data());};
+ voracle::pipeline::EnhanceState enhanceState;
+ Agc outputAgc(.10f);
  // Hot-setting smoothing state (audio thread only). Frame coefficients are
  // for the 10 ms frame rate of this loop: gains settle in ~40 ms, mixes in
  // ~20 ms, RNNoise strengths in ~50 ms.
@@ -220,16 +202,12 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   const int shiftNow=std::clamp(voicePitch+live.addedPitch.load(),-12,12);
   {
    const auto [g0,g1]=inputGainRamp.frame(clampLive(live.inputGain.load(),0,2),.25f);
-   for(size_t i=0;i<x.size();++i){const float g=g0+(g1-g0)*float(i)/float(x.size());x[i]=std::clamp(x[i]*g,-1.f,1.f);}
+   voracle::pipeline::applyGainRamp(x.data(),x.size(),g0,g1,-1.f,1.f);
   }
   if(preOn)noise(preNoise.get(),x,preStrengthRamp.frame(clampLive(live.preStrength.load(),0,1),.18f).second);
   {
    const auto [m0,m1]=enhanceMix.frame(live.enhance.load()?1.f:0.f,.65f);
-   for(size_t i=0;i<x.size();++i){
-    float v=x[i];hp=.98958f*(hp+v-prev);prev=v;lp+=.23033f*(hp-lp);
-    const float enh=inputAgc.apply(hp+.35f*(hp-lp));
-    v+=(enh-v)*(m0+(m1-m0)*float(i)/float(x.size()));x[i]=v;inEnergy+=v*v;
-   }
+   {const float beforeEnergy=enhanceState.inEnergy;voracle::pipeline::applyEnhance(x.data(),x.size(),m0,m1,enhanceState);inEnergy+=enhanceState.inEnergy-beforeEnergy;}
   }
   down.push(x.data(),x.size(),captured.appendBuffer());
   while(captured.size()>=160){
@@ -243,7 +221,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   if(postOn)noise(postNoise.get(),z,postStrengthRamp.frame(clampLive(live.postStrength.load(),0,1),.18f).second);
   {
    const auto [m0,m1]=outputAgcMix.frame(live.outputAgc.load()?1.f:0.f,.65f);
-   for(size_t i=0;i<z.size();++i){const float raw=z[i];const float agced=outputAgc.apply(raw);z[i]=raw+(agced-raw)*(m0+(m1-m0)*float(i)/float(z.size()));}
+   voracle::pipeline::applyOutputAgc(z.data(),z.size(),m0,m1,outputAgc);
   }
   {
    const bool breathOn=live.breathEnabled.load();
@@ -261,7 +239,8 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   }
   {
    const auto [g0,g1]=outputGainRamp.frame(clampLive(live.outputGain.load(),0,2),.25f);
-   for(size_t i=0;i<z.size();++i){const float g=g0+(g1-g0)*float(i)/float(z.size());z[i]=std::clamp(z[i]*g,-.98f,.98f);outEnergy+=z[i]*z[i];}
+   voracle::pipeline::applyGainRamp(z.data(),z.size(),g0,g1,-.98f,.98f);
+   for(float v:z)outEnergy+=v*v;
   }
   compute+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++frames;
 #ifdef _WIN32
@@ -314,6 +293,6 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   // WASAPI path additionally passes capture/output backlog peaks and the
   // resync count (see the Windows block above; zero on Linux, where
   // pa_simple reads block and queued frames do not exist).
-  if(frames%100==0){report(compute,10*std::log10(std::max(inEnergy/48000,1e-12)),10*std::log10(std::max(outEnergy/48000,1e-12)),loopWall,capturePeakMs,outputPeakMs,captureResyncs);compute=loopWall=0;capturePeakMs=outputPeakMs=0;inEnergy=outEnergy=0;}
+  if(frames%100==0){report(compute,10*std::log10(std::max(inEnergy/48000,1e-12)),10*std::log10(std::max(outEnergy/48000,1e-12)),loopWall,capturePeakMs,outputPeakMs,captureResyncs);compute=loopWall=0;capturePeakMs=outputPeakMs=0;inEnergy=outEnergy=0;enhanceState.inEnergy=0;}
  }
 }
