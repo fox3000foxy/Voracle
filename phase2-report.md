@@ -1405,3 +1405,25 @@ Windows exe: `voracle-260-test-import2\voracle-fltk.exe` SHA-256
 `C8C4E560D3120B8A87461B0BDEA36E8FD5EB1387D784EB677762DF7C9A21BDA4`.
 Captures: `docs/parity-screenshots/fltk-win-mic-fixed.png`,
 `fltk-linux-mic-fixed.png`.
+
+## Addendum 19 — Microphone glyph re-rasterized (2026-12-21)
+
+Follow-up to Addendum 18: ink-overlay comparison against the real Qt
+glyph (Linux, same display) showed the primitive-based stroke was
+still visibly off: asymmetric bulging (quantized FLTK arcs/lines),
+too thick (358 vs 262 ink pixels), square caps. `MicGlyph` now
+rasterizes the exact Qt centerline (capsule rounded rect, cradle
+arc, stem, base bar) as a signed-distance field with 1px coverage
+falloff, blended over the panel color and emitted as 1x1 rects — no
+platform line/arc primitives involved, so GDI and X11 render
+identically. Half-width is 0.66 logical (12% under nominal) to match
+Qt's measured coverage.
+
+Measured: total ink 246 vs Qt 248 (99.2%); coverage IoU 0.73 at the
+best subpixel alignment (the remainder is the widget's own subpixel
+placement phase, which differs between toolkits by construction).
+Windows/Cassandra capture confirms a thin symmetric antialiased
+glyph (222 ink px at that phase). Exe SHA-256
+`F7E8DC58C61611351D92C51A573D48757302F1180857AFB3768BADA3BF7E6258`.
+Captures: `docs/parity-screenshots/fltk-win-mic-fixed2.png`,
+`fltk-linux-mic-fixed2.png`.

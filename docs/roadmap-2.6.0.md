@@ -119,4 +119,5 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 
 ## Phase-2 continuation 12 (microphone glyph joints — see phase2-report.md Addendum 18)
 - [x] GDI joint gaps at the mic capsule corners closed (extended straight runs + widened arc sweeps); cradle tips approximate Qt round caps; verified by ink maps on Linux + Windows, no other widget changed.
+- [x] Follow-up: primitive stroke replaced by an SDF rasterization of the exact Qt path (99.2% of Qt ink, IoU 0.73); identical on GDI/X11.
 

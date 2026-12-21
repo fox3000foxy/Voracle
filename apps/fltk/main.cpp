@@ -623,41 +623,74 @@ public:
     }
 };
 
-// Microphone glyph: verbatim port of the Qt Mic paintEvent. The Qt
-// widget is 40x40 logical with a 1.6 painter scale and a 1.5px
-// RoundCap accent pen:
-//   roundedRect(9,2,6,13,r=3), arc(5,4,14,14, lower half),
-//   line(12,18)-(12,22), line(8,22)-(16,22).
-// Device scale is therefore 1.6 * dpiScale; the widget box stays the
-// 40px logical size S(40) and the path is painted in scaled device
-// coordinates (Qt clips at the widget edge the same way).
+// Microphone glyph: the exact Qt Mic path (40x40 widget, painter
+// scale 1.6, 1.5px RoundCap accent pen: roundedRect(9,2,6,13,r=3),
+// arc(5,4,14,14) lower half, line(12,18)-(12,22), line(8,22)-(16,22))
+// rasterized as a signed-distance field with 1px coverage falloff and
+// blended over the panel color. FLTK's integer line/arc primitives
+// quantize asymmetrically (thick, bulging, or gapped joints, square
+// caps), while the SDF reproduces Qt's antialiased round-cap stroke
+// identically on every platform; only 1x1 filled rects are emitted.
 class MicGlyph : public Fl_Box {
 public:
     MicGlyph(int x, int y, int w, int h) : Fl_Box(x, y, w, h, "") { box(FL_NO_BOX); }
     void draw() override {
         const float sc = 1.6f * g_dpiScale;
-        auto X = [&](float v) { return int(x() + v * sc + 0.5f); };
-        auto Y = [&](float v) { return int(y() + v * sc + 0.5f); };
-        auto Wd = [&](float v) { return std::max(1, int(v * sc + 0.5f)); };
-        const int lw = std::max(1, int(1.5f * sc + 0.5f));
-        // capsule: roundedRect(9,2,6,13,r=3)
-        strokeRoundRect(X(9), Y(2), Wd(6), Wd(13), Wd(3), palette::accent(), lw);
-        fl_color(palette::accent());
-        fl_line_style(FL_SOLID, lw);
-        // cradle: arc(5,4,14,14) lower half. FLTK fl_arc angles run
-        // counter-clockwise from east (90 = north), so 180..360 is the
-        // lower half (probe-verified). The sweep extends a few degrees
-        // past the horizontal to approximate Qt's RoundCap ends (FLTK
-        // arc caps are square), and the base bar extends likewise.
-        fl_arc(X(5), Y(4), Wd(14), Wd(14), 172, 368);
-        fl_line(X(12), Y(18), X(12), Y(22));
-#ifdef _WIN32
-        // GDI butt caps fall 1px short of the Qt round caps here.
-        fl_line(X(8) - 1, Y(22), X(16) + 1, Y(22));
-#else
-        fl_line(X(8), Y(22), X(16), Y(22));
-#endif
-        fl_line_style(FL_SOLID, 0);
+        // 0.75 logical half-width, narrowed 12% to match Qt's measured
+        // coverage (Qt's rasterizer runs slightly under nominal).
+        const float halfW = 0.66f * sc;
+        // Centerline samples in widget-local device coordinates.
+        // y-down angles: 0 = east, 90 = south, 180 = west.
+        std::vector<std::pair<float, float>> pts;
+        auto seg = [&](float x0, float y0, float x1, float y1) {
+            const float len = std::hypot(x1 - x0, y1 - y0);
+            const int n = std::max(2, int(len * sc / 0.5f) + 1);
+            for (int i = 0; i <= n; ++i) {
+                const float t = float(i) / float(n);
+                pts.emplace_back((x0 + (x1 - x0) * t) * sc, (y0 + (y1 - y0) * t) * sc);
+            }
+        };
+        auto arc = [&](float cx, float cy, float r, float a0, float a1) {
+            const int n = std::max(2, int(std::abs(a1 - a0) / 3.f) + 1);
+            for (int i = 0; i <= n; ++i) {
+                const float a = (a0 + (a1 - a0) * float(i) / float(n)) * 0.0174532925f;
+                pts.emplace_back((cx + r * std::cos(a)) * sc, (cy + r * std::sin(a)) * sc);
+            }
+        };
+        seg(9, 5, 9, 12);            // capsule left side
+        arc(12, 12, 3, 180, 0);      // capsule bottom (through south)
+        seg(15, 12, 15, 5);          // capsule right side
+        arc(12, 5, 3, 180, 360);     // capsule top (through north: sin<0)
+        arc(12, 11, 7, 180, 0);      // cradle lower half (through south)
+        seg(12, 18, 12, 22);         // stem
+        seg(8, 22, 16, 22);          // base bar
+        const int px0 = std::max(0, int(3.5f * sc) - 1);
+        const int px1 = std::min(w(), int(20.5f * sc) + 2);
+        const int py0 = std::max(0, int(0.5f * sc) - 1);
+        const int py1 = std::min(h(), int(23.5f * sc) + 2);
+        // Accent over panel, matching the hero panel this widget sits on.
+        const int ar = 0x00, ag = 0xc9, ab = 0xb0;
+        const int br = 0x16, bg = 0x1b, bb = 0x22;
+        for (int py = py0; py < py1; ++py) {
+            const float cy = float(py) + 0.5f;
+            for (int px = px0; px < px1; ++px) {
+                const float cx = float(px) + 0.5f;
+                float best = 1e30f;
+                for (const auto &pt : pts) {
+                    const float dx = cx - pt.first, dy = cy - pt.second;
+                    const float d2 = dx * dx + dy * dy;
+                    if (d2 < best) best = d2;
+                }
+                float cov = halfW - std::sqrt(best) + 0.5f;
+                if (cov <= 0.f) continue;
+                if (cov > 1.f) cov = 1.f;
+                const int r = int(ar * cov + br * (1.f - cov) + 0.5f);
+                const int g = int(ag * cov + bg * (1.f - cov) + 0.5f);
+                const int b = int(ab * cov + bb * (1.f - cov) + 0.5f);
+                fl_color(fl_rgb_color(uchar(r), uchar(g), uchar(b)));
+                fl_rectf(x() + px, y() + py, 1, 1);
+            }
+        }
     }
 };
 
