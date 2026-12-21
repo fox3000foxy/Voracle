@@ -1378,3 +1378,30 @@ Screenshots: `docs/parity-screenshots/pack-import-folder-wrapped-linux.png`,
 `linimp7-after.png` (Linux success dialog), `linimp8-restarted.png`
 (Linux restart), `e2e9-80-ok.png` / `e2e9-90-manifest-packrow.png`
 (Windows success dialog and restarted window).
+
+## Addendum 18 — Microphone glyph joints (2026-12-21)
+
+User report: "the microphone icon is still buggy". The arc direction
+was already fixed (Addendum 13); measured ink maps on both platforms
+showed the remaining defect: under Windows/GDI the quantized arc
+endpoints missed the straight capsule sides by one device pixel,
+leaving visible gaps at the lower capsule corners (and a missing
+pixel at the capsule bottom center), while Qt's antialiased path is
+continuous. FLTK arc/line caps are also square where Qt uses a
+RoundCap pen, so the cradle tips and base bar ended blunt/short.
+
+Fix (draw code only): in `strokeRoundRect` the straight runs now
+extend slightly into the corner arcs and the arc sweeps widen by
+8 degrees, closing quantized joints invisibly (same-color overlaps);
+the mic cradle sweep extends 8 degrees past the horizontal to
+approximate the round caps, and the base bar extends 1px per end on
+Windows only (GDI butt caps). No geometry, layout or color change.
+
+Verification: ink maps before/after on Linux (continuous outline;
+15 changed pixels, all inside the mic area, 0 elsewhere in the
+window) and Windows/Cassandra (gaps closed, outline continuous,
+base bar 15px matching Qt; panel/combo borders unchanged).
+Windows exe: `voracle-260-test-import2\voracle-fltk.exe` SHA-256
+`C8C4E560D3120B8A87461B0BDEA36E8FD5EB1387D784EB677762DF7C9A21BDA4`.
+Captures: `docs/parity-screenshots/fltk-win-mic-fixed.png`,
+`fltk-linux-mic-fixed.png`.

@@ -117,3 +117,6 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Shared core accepts a single wrapper folder and ignores macOS junk entries (directories included); traversal/duplicate/size rules unchanged.
 - [x] GUI import proven end-to-end on Linux and Windows (folder-wrapped ZIP -> success dialog -> restart -> pack row).
 
+## Phase-2 continuation 12 (microphone glyph joints — see phase2-report.md Addendum 18)
+- [x] GDI joint gaps at the mic capsule corners closed (extended straight runs + widened arc sweeps); cradle tips approximate Qt round caps; verified by ink maps on Linux + Windows, no other widget changed.
+

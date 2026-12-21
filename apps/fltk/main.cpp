@@ -226,14 +226,20 @@ inline void strokeRoundRect(int X, int Y, int W, int H, int R, Fl_Color col, int
     R = std::max(0, std::min(R, std::min(W, H) / 2));
     fl_color(col);
     fl_line_style(FL_SOLID, lw);
-    fl_line(X + R, Y, X + W - R, Y);
-    fl_line(X + R, Y + H - 1, X + W - R, Y + H - 1);
-    fl_line(X, Y + R, X, Y + H - R);
-    fl_line(X + W - 1, Y + R, X + W - 1, Y + H - R);
-    fl_arc(X, Y, 2 * R, 2 * R, 90, 180);
-    fl_arc(X + W - 2 * R, Y, 2 * R, 2 * R, 0, 90);
-    fl_arc(X + W - 2 * R, Y + H - 2 * R, 2 * R, 2 * R, 270, 360);
-    fl_arc(X, Y + H - 2 * R, 2 * R, 2 * R, 180, 270);
+    // Straight runs extend slightly into the corner arcs and arc sweeps
+    // widen by a few degrees: quantized arc endpoints (GDI on Windows)
+    // can miss the line ends by a device pixel, leaving visible gaps at
+    // the joints. Same-color overlaps are invisible where they meet.
+    const int ext = R > 0 ? std::min(std::max(1, lw / 2), R) : 0;
+    const int sweep = R > 0 ? 8 : 0;
+    fl_line(X + R - ext, Y, X + W - R + ext, Y);
+    fl_line(X + R - ext, Y + H - 1, X + W - R + ext, Y + H - 1);
+    fl_line(X, Y + R - ext, X, Y + H - R + ext);
+    fl_line(X + W - 1, Y + R - ext, X + W - 1, Y + H - R + ext);
+    fl_arc(X, Y, 2 * R, 2 * R, 90 - sweep, 180 + sweep);
+    fl_arc(X + W - 2 * R, Y, 2 * R, 2 * R, 0 - sweep, 90 + sweep);
+    fl_arc(X + W - 2 * R, Y + H - 2 * R, 2 * R, 2 * R, 270 - sweep, 360 + sweep);
+    fl_arc(X, Y + H - 2 * R, 2 * R, 2 * R, 180 - sweep, 270 + sweep);
     fl_line_style(FL_SOLID, 0);
 }
 
@@ -640,10 +646,17 @@ public:
         fl_line_style(FL_SOLID, lw);
         // cradle: arc(5,4,14,14) lower half. FLTK fl_arc angles run
         // counter-clockwise from east (90 = north), so 180..360 is the
-        // lower half (probe-verified).
-        fl_arc(X(5), Y(4), Wd(14), Wd(14), 180, 360);
+        // lower half (probe-verified). The sweep extends a few degrees
+        // past the horizontal to approximate Qt's RoundCap ends (FLTK
+        // arc caps are square), and the base bar extends likewise.
+        fl_arc(X(5), Y(4), Wd(14), Wd(14), 172, 368);
         fl_line(X(12), Y(18), X(12), Y(22));
+#ifdef _WIN32
+        // GDI butt caps fall 1px short of the Qt round caps here.
+        fl_line(X(8) - 1, Y(22), X(16) + 1, Y(22));
+#else
         fl_line(X(8), Y(22), X(16), Y(22));
+#endif
         fl_line_style(FL_SOLID, 0);
     }
 };
