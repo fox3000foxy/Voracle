@@ -281,9 +281,17 @@ public:
     void stopServerThread() {
 #ifdef _WIN32
         stopServer_.store(true);
-        // Unblock a pending ConnectNamedPipe by cancelling the wait.
-        if (listenPipe_ != INVALID_HANDLE_VALUE) {
-            CancelIoEx(listenPipe_, nullptr);
+        // Unblock the server thread's synchronous ConnectNamedPipe /
+        // ReadFile so join() cannot hang on shutdown. MinGW's
+        // std::thread::native_handle() is a numeric id, not a HANDLE, so
+        // cancel via the thread id recorded by serveLoopWin itself.
+        const DWORD tid = serverThreadId_.load();
+        if (tid != 0) {
+            HANDLE th = ::OpenThread(THREAD_ALL_ACCESS, FALSE, tid);
+            if (th) {
+                ::CancelSynchronousIo(th);
+                ::CloseHandle(th);
+            }
         }
         if (serverThread_.joinable()) serverThread_.join();
         stopServer_.store(false);
@@ -382,7 +390,12 @@ private:
         char buf[256];
         for (;;) {
             DWORD avail = 0;
-            if (!::PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) return false;
+            // A peek failure after the peer disconnected (233) is NOT a
+            // failure if the ack was already read: the serve loop closes
+            // right after writing it. Returning false here discarded a
+            // complete ack and made every duplicate time out (Cassandra).
+            if (!::PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr))
+                return !out.empty();
             if (avail > 0) {
                 DWORD want = std::min<DWORD>(avail, DWORD(sizeof(buf)));
                 DWORD got = 0;
@@ -424,11 +437,18 @@ private:
     }
 
     HANDLE createPipeInstance() {
+        // Synchronous instances (no FILE_FLAG_OVERLAPPED): the serve loop
+        // blocks in ConnectNamedPipe and stopServerThread() unblocks it
+        // with CancelSynchronousIo. The previous overlapped design treated
+        // ERROR_IO_PENDING (normal "no client yet") as a fatal error,
+        // closing/recreating the instance in a tight loop so a duplicate
+        // could never complete the handshake (reproduced on Cassandra:
+        // primary alive, duplicate never exits).
         SECURITY_ATTRIBUTES sa{};
         sa.nLength = sizeof(sa);
         sa.bInheritHandle = FALSE;
         return ::CreateNamedPipeW(pipeFullName().c_str(),
-                                  PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+                                  PIPE_ACCESS_DUPLEX,
                                   PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
                                   kMaxPipeInstances, 4096, 4096,
                                   NMPWAIT_USE_DEFAULT_WAIT, &sa);
@@ -446,6 +466,7 @@ private:
     }
 
     void serveLoopWin() {
+        serverThreadId_.store(::GetCurrentThreadId());
         // Keep the probe instance as the first served instance.
         HANDLE current = listenPipe_;
         while (!stopServer_.load()) {
@@ -454,35 +475,19 @@ private:
                 sleepMs(50);
                 continue;
             }
-            OVERLAPPED ov{};
-            ov.hEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-            const BOOL connected = ::ConnectNamedPipe(current, &ov);
+            // Synchronous connect: blocks until a client arrives, the
+            // server thread is cancelled on stop (CancelSynchronousIo),
+            // or fails. ERROR_PIPE_CONNECTED means a client raced us
+            // between CreateNamedPipe and here: the instance IS connected.
+            const BOOL connected = ::ConnectNamedPipe(current, nullptr);
             const DWORD err = connected ? ERROR_SUCCESS : ::GetLastError();
             if (!connected && err != ERROR_PIPE_CONNECTED) {
-                ::CloseHandle(ov.hEvent);
                 if (stopServer_.load()) break;
                 ::CloseHandle(current);
                 current = INVALID_HANDLE_VALUE;
                 sleepMs(10);
                 continue;
             }
-            if (!connected) {  // ERROR_PIPE_CONNECTED: synchronous completion
-                // fall through with ov abandoned below
-            } else {
-                const DWORD waitRc = ::WaitForSingleObject(ov.hEvent, 200);
-                if (waitRc != WAIT_OBJECT_0) {
-                    ::CancelIoEx(current, &ov);
-                    ::CloseHandle(ov.hEvent);
-                    ::DisconnectNamedPipe(current);
-                    ::CloseHandle(current);
-                    current = INVALID_HANDLE_VALUE;
-                    if (stopServer_.load()) break;
-                    continue;
-                }
-                DWORD transferred = 0;
-                (void)::GetOverlappedResult(current, &ov, &transferred, FALSE);
-            }
-            ::CloseHandle(ov.hEvent);
             if (stopServer_.load()) {
                 ::DisconnectNamedPipe(current);
                 ::CloseHandle(current);
@@ -517,10 +522,12 @@ private:
             ::FlushFileBuffers(current);
             ::DisconnectNamedPipe(current);
             ::CloseHandle(current);
+            if (current == listenPipe_) listenPipe_ = INVALID_HANDLE_VALUE;
             current = INVALID_HANDLE_VALUE;
         }
-        if (current != INVALID_HANDLE_VALUE && current != listenPipe_) {
+        if (current != INVALID_HANDLE_VALUE) {
             ::CloseHandle(current);
+            if (current == listenPipe_) listenPipe_ = INVALID_HANDLE_VALUE;
         }
         listenPipe_ = INVALID_HANDLE_VALUE;
     }
@@ -651,6 +658,7 @@ private:
     HANDLE lockHandle_ = INVALID_HANDLE_VALUE;
     HANDLE listenPipe_ = INVALID_HANDLE_VALUE;
     std::string listenPipeName_;
+    std::atomic<DWORD> serverThreadId_{0};
     std::thread serverThread_;
     std::atomic<bool> stopServer_{false};
     std::atomic<bool> pendingActivate_{false};

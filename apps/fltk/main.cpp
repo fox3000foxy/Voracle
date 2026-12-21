@@ -794,6 +794,14 @@ struct App {
 }  // namespace
 
 int main(int argc, char **argv) {
+    // Opt-in startup marks (VORACLE_STARTUP_TIMING=1, same mechanism as the
+    // Qt build; a single cached-flag check when disabled). Stages: enter,
+    // settings-loaded, window-built, instance-resolved, window-shown,
+    // first-loop-turn. Enumerations kick off after the show, so the marks
+    // measure time-to-visible-window, not device detection.
+    auto &startupTimer = voracle::startup::timer();
+    startupTimer.begin();
+    startupTimer.mark("fltk-main-enter");
     App app;
     auto *appPtr = &app;
     app.lang = resolveLocale(systemLocaleName());
@@ -822,6 +830,7 @@ int main(int argc, char **argv) {
     SettingsStore settings(app.settingsPath);
     app.settings = &settings;
     settings.applyTo(app.live);
+    startupTimer.mark("settings-loaded");
 
     // DPI factor (Qt does this per-monitor; FLTK exposes screen DPI).
     {
@@ -1272,6 +1281,7 @@ int main(int argc, char **argv) {
     }
 
     win->end();
+    startupTimer.mark("window-built");
 
     // Tray (native SNI); unavailable -> close quits (documented policy).
     {
@@ -1327,6 +1337,7 @@ int main(int argc, char **argv) {
     }
     instance.setActivationHandler([&app] { app.showWindow(); });
     instance.startServerThread();
+    startupTimer.mark("instance-primary");
 
     // Single repeating 250 ms poll (FLTK repeat_timeout re-arms itself;
     // the previous nested add_timeout+repeat_timeout doubled handlers
@@ -1361,6 +1372,10 @@ int main(int argc, char **argv) {
 
     const bool smoke = argc > 1 && std::strcmp(argv[1], "--smoke") == 0;
     win->show(argc, argv);
+    startupTimer.mark("window-shown");
+    Fl::add_timeout(0.0, [](void *data) {
+        static_cast<voracle::startup::Timer *>(data)->mark("first-loop-turn");
+    }, &startupTimer);
     if (smoke) Fl::add_timeout(0.1, [](void *) { Fl::first_window()->hide(); });
 
     // Kick enumeration after first show (lazy like Qt's Window ctor kick,

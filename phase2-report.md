@@ -198,6 +198,70 @@ no leaks reported by ASan in the tested paths (LeakSanitizer default on).
   packaging recipe changed.
 - Long-session soak, hotplug on real hardware: user validates devices.
 
+## Addendum 3 — Cassandra live test: two single-instance bugs found and fixed
+
+With SSH access to Cassandra (`lucas`, scheduled task `Voracle260IsolatedTest`
+in interactive session 2, isolated profile under
+`%LOCALAPPDATA%\Temp\voracle-260-test\`), the FLTK Windows build was
+executed for real. First run: startup (WaitForInputIdle) 341 ms, working
+set 16,50 MiB, private 3,29 MiB, idle CPU 0 % — but the duplicate launch
+**never exited within 10 s** (reproduced twice; both processes alive).
+
+Diagnosis used raw probes against the live primary, which eliminated the
+suspects one by one: pipe name correct (hash of the isolated `USERPROFILE`
+verified byte-for-byte), server responsive (.NET `NamedPipeClientStream`
+and hand-written native probes received the 24-byte ack), lock file correct
+(`voracle.lock`, 6-byte pid record). An instrumented copy of the header
+then showed the truth: `readAll=0 ackLen=24 ack=voracle-activate-ack-v1
+err=233` — the client **did** receive the complete ack, but `readAll()`
+returned false because the following `PeekNamedPipe` failed with
+`ERROR_PIPE_NOT_CONNECTED` after the server closed (which it does right
+after acking). The duplicate discarded every successful ack, burned its
+3 s budget, and then blocked forever on the modal `fl_message` failure
+dialog. A second, earlier bug compounded it: the serve loop created pipe
+instances overlapped and treated `ERROR_IO_PENDING` (the normal
+"no client yet" result) as fatal, churning instances in a tight loop.
+
+Fixes (both in `core/single-instance-core.hpp`, Windows path only):
+1. `readAll()`: a peek failure after data was read returns the data
+   (`return !out.empty()`), because peer-disconnect-after-ack is the
+   normal protocol ending.
+2. `serveLoopWin()`: synchronous pipe instances; `stopServerThread()`
+   unblocks the server thread via `CancelSynchronousIo` (using the
+   thread id the server records itself — MinGW's
+   `std::thread::native_handle()` is a numeric id, not a `HANDLE`).
+   Fixed a latent double-close of the probe instance handle too.
+
+Rebuilt, redeployed **only** into the isolated test directory (previous
+exes kept as `.bak-*` there; the diagnostic task created for validation
+was deleted afterwards; no processes left running; the installed app —
+none found in Program Files/Desktop/Start Menu — and the isolated
+profile were not touched):
+
+| Run | startupMs (WaitForInputIdle) | WS | Private | Idle CPU | Duplicate |
+|---|---|---|---|---|---|
+| Before fix (11:10, reproduced 11:16) | 341 | 16,50 MiB | 3,29 MiB | 0 % | **never exits (10 s timeout)** |
+| After fix, isolated task rerun | 239 | 15,29 MiB | 3,08 MiB | 0 % | **exits code 0, primary alive** |
+| Native probe solo (before → after) | — | — | — | — | Failed 3025 ms → DuplicateNotified 26 ms |
+
+Full validation sequence on Cassandra (primary → duplicate → restart →
+duplicate-against-new-primary), all in the isolated profile:
+duplicate exits promptly code 0; `--voracle-restart` instance waits
+without notifying (its startup marks stop at `window-built`), becomes
+primary after the old one closes, and a further duplicate against it
+also exits promptly. Post-restart primary: WS 15,48 MiB, private
+3,15 MiB, CPU 0,00 % over a 5 s window (9 threads, 255 handles).
+
+Startup marks (opt-in `VORACLE_STARTUP_TIMING=1`, zero cost when off —
+same mechanism as Qt): settings-loaded +1 ms, window-built +8 ms,
+instance-primary +17 ms, window-shown +81 ms, first-loop-turn +82 ms.
+WaitForInputIdle (341 ms cold / 123–239 ms warm) minus in-process marks
+is process creation + DLL load + first paint. The dominant in-process
+stage is first show/paint (~64 ms, GDI+ init); enumeration already kicks
+off after the show. No further optimization was taken: nothing
+pathological remains and any deferral would trade visible-window latency
+for no measured gain. Linux regression (`core-foundation-test`) green.
+
 ## Addendum 2 — FLTK Windows build for Cassandra (cross-compiled, not executed)
 
 Host `cassandra` (192.168.3.8) answers ping with SSH/SMB/RDP ports open, but
@@ -235,14 +299,11 @@ artifacts outside the repository:
   extracted headers: defined locally via `INITGUID` (SDK value
   `a45c254e-df1c-4efd-8020-67d146a850e0, pid 14`), same bytes either way.
 
-**Not executed**: no Wine on this host, no access to Cassandra, so
-single-instance *behaviour* and idle memory/CPU on Windows are **not
-measured** here. The named-pipe code is the same tested-on-Linux logic
-with Qt-identical wire protocol (see Addendum below); run
-`voracle-fltk.exe` + a second launch (expect DuplicateNotified, window
-restored) and Task Manager / `Get-Process` WorkingSet64 on Cassandra
-when access is provided. Linux idle numbers (§3) remain the only
-measured idle figures.
+At the time of this addendum the exe had not been executed (no Wine here,
+no Cassandra access yet). **Superseded by Addendum 3 above**: with SSH
+access to Cassandra the build was run live, two single-instance bugs were
+found and fixed, and duplicate/restart behaviour plus idle memory/CPU
+were measured on real Windows.
 
 ## Addendum — Windows single-instance parity (post-phase-2 task)
 
