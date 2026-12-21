@@ -138,35 +138,35 @@ jobs:
           Copy-Item android/app/src/main/assets/environmental package/ -Recurse
           Copy-Item LICENSE,NOTICE package/
           Copy-Item android/app/src/main/assets/beatrice-native/*.weights package/models/
-          & build-tests/audio-backlog-test.exe
+          & ./build-tests/Release/audio-backlog-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/windows-wasapi-test.exe
+          & ./build-tests/Release/windows-wasapi-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/startup-timing-test.exe
+          & ./build-tests/Release/startup-timing-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/tray-policy-test.exe
+          & ./build-tests/Release/tray-policy-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/audio-recovery-test.exe
+          & ./build-tests/Release/audio-recovery-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/breath-gate-test.exe
+          & ./build-tests/Release/breath-gate-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/core-foundation-test.exe
+          & ./build-tests/Release/core-foundation-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/core-interfaces-test.exe
+          & ./build-tests/Release/core-interfaces-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/controller-test.exe
+          & ./build-tests/Release/controller-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/live-settings-test.exe
+          & ./build-tests/Release/live-settings-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/audio-pipeline-test.exe
+          & ./build-tests/Release/audio-pipeline-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/r8brain-resampler-test.exe
+          & ./build-tests/Release/r8brain-resampler-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/voice-pack-fixtures.py (Join-Path $env:RUNNER_TEMP 'voice-pack-fixtures')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/voice-packs-test.exe (Join-Path $env:RUNNER_TEMP 'voice-pack-fixtures') (Join-Path $env:RUNNER_TEMP 'voice-packs-work')
+          & ./build-tests/Release/voice-packs-test.exe (Join-Path $env:RUNNER_TEMP 'voice-pack-fixtures') (Join-Path $env:RUNNER_TEMP 'voice-packs-work')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & build-tests/beatrice-lifecycle-test.exe package/models 2
+          & ./build-tests/Release/beatrice-lifecycle-test.exe package/models 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path package/* -DestinationPath Voracle-Windows-${{ matrix.arch }}-${{ matrix.simd }}.zip
       - uses: actions/upload-artifact@v4
