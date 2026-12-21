@@ -22,6 +22,7 @@ set(VORACLE_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../core)
 # App headers (live.hpp, voice-packs.hpp, ...) and the Windows backend
 # headers live outside this directory since the 2.5.0 reorganization.
 include_directories(${CMAKE_CURRENT_SOURCE_DIR} ${VORACLE_WINDOWS_DIR} ${VORACLE_CORE_DIR})
+option(VORACLE_R8BRAIN "Use r8brain for fixed internal resampling stages (measured: 4-12x less CPU, +3ms/stage latency; see phase2-report Addendum 6)" ON)
 set(VORACLE_SIMD "auto" CACHE STRING "auto, avx2, sse2 or neon")
 if(VORACLE_SIMD STREQUAL "auto")
  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
@@ -132,6 +133,15 @@ add_test(NAME core-foundation COMMAND $<TARGET_FILE:core-foundation-test>)
 # Audio pipeline equivalence (core/audio-pipeline.hpp vs the original
 # inline live.hpp math): bit-exact checks, no Qt, needs RNNoise symbols.
 add_executable(audio-pipeline-test ${VORACLE_TESTS_DIR}/audio-pipeline-test.cpp)
+# r8brain wrapper equivalence (live-path configurations); links the same
+# define as voracle-desktop so the test exercises the shipped path.
+add_executable(r8brain-resampler-test ${VORACLE_TESTS_DIR}/r8brain-resampler-test.cpp)
+target_include_directories(r8brain-resampler-test PRIVATE ${VORACLE_CORE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/r8brain)
+target_link_libraries(r8brain-resampler-test PRIVATE voracle_rnnoise_core)
+if(VORACLE_R8BRAIN)
+ target_compile_definitions(r8brain-resampler-test PRIVATE VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
+endif()
+add_test(NAME r8brain-resampler COMMAND $<TARGET_FILE:r8brain-resampler-test>)
 target_include_directories(audio-pipeline-test PRIVATE ${VORACLE_CORE_DIR})
 target_link_libraries(audio-pipeline-test PRIVATE voracle_rnnoise_core)
 add_test(NAME audio-pipeline COMMAND $<TARGET_FILE:audio-pipeline-test>)
@@ -176,5 +186,9 @@ if(WIN32 OR (UNIX AND NOT APPLE))
  add_subdirectory(../../effects/environmental environmental)
  target_link_libraries(voracle-desktop PRIVATE voracle_environment_renderer)
  target_compile_definitions(voracle-desktop PRIVATE VORACLE_AUDIO)
+if(VORACLE_R8BRAIN)
+ target_compile_definitions(voracle-desktop PRIVATE VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
+ target_include_directories(voracle-desktop PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/r8brain)
+endif()
   target_link_libraries(voracle-desktop PRIVATE silero-vad)
 endif()
