@@ -2,9 +2,9 @@
 
 Scope: desktop (Windows/Linux). The Android app is unchanged from 2.5.0
 (same UI and engine; only the shared ambience assets below were reduced,
-with profile hashes regenerated). Full diff vs 2.5.0: 33 commits,
-175 files (`021d092`..HEAD). Measured evidence and limitations are in
-`phase2-report.md` (Addenda 1-22); this file is the user-facing summary.
+with profile hashes regenerated). Full diff vs 2.5.0: 48 commits,
+216 files. Measured evidence and limitations are in
+`phase2-report.md` (Addenda 1-24); this file is the user-facing summary.
 
 The shipped executable keeps its 2.5 name everywhere:
 `voracle-desktop` (Linux) / `voracle-desktop.exe` (Windows), including
@@ -28,10 +28,14 @@ target keeps its internal name). Installs, shortcuts and the Linux
 - Measured footprint (Linux/Xvfb, integrated Release apps, idle):
   FLTK PSS ~13-14 MiB vs Qt ~49-96 MiB (~3x less), RSS ~19 MiB vs
   ~58 MiB, idle CPU 0.000% both, startup to first window comparable
-  (~250 ms median cold). Windows single static exe 15.7 MiB vs the
-  36.3 MiB Qt shared deployment (-57%); no loose DLLs.
+  (~250 ms median cold). Windows exe 12.2 MiB (CI MSVC build) vs the
+  36.3 MiB Qt shared deployment (-66%); only `samplerate.dll` and
+  `libz.dll` ship alongside.
 - Audio output is bit-identical to 2.5.0 (deterministic bench oracle
   SHA-256 unchanged across all 2.6 changes).
+- Desktop CI is green on all six targets (Linux/Windows x64 AVX2 +
+  SSE2, ARM64 NEON): app + full test suite + packaging; the final
+  Windows exe was captured running on Cassandra.
 
 ### Low-footprint core
 - GUI-independent core extracted and shared by Qt/FLTK/CLI: session
@@ -88,6 +92,9 @@ target keeps its internal name). Installs, shortcuts and the Linux
   (Addenda 13, 18-19).
 - Windows single-instance ack bug + overlapped-pipe churn fixed
   (Addendum 3).
+- Windows settings re-save: MSVC `rename` refused to overwrite, so
+  settings saves after the first one silently failed; fixed to
+  replace-then-rename (Addendum 24).
 - Production sources cleaned of development-environment traces
   (Addendum 12); default build type is now Release.
 
@@ -100,8 +107,8 @@ Desktop/FLTK:
   shipped -- re-selecting preferences takes a minute).
 - Residual measured deltas vs Qt: text hinting between toolkits and
   complex-script popup shaping (documented, not pixel-identical).
-- Validated on Linux x86-64 (AVX2) and Windows (Cassandra), Xvfb
-  included; SSE2/NEON/ARM64 builds, multi-monitor live DPI,
+- All six desktop targets build and pass the test suite in CI, and
+  the Windows exe renders on Cassandra; multi-monitor live DPI,
   real-hardware hotplug and physical mic/speaker listening remain
   to be validated on real devices.
 
