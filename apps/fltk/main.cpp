@@ -1568,6 +1568,7 @@ struct App {
         tray.hide();
         stopCapture();
         enumStop.store(true);
+        enumWakeCv.notify_all();
 #ifdef _WIN32
         char exeBuf[4096];
         const DWORD n = ::GetModuleFileNameA(nullptr, exeBuf, DWORD(sizeof(exeBuf)));
@@ -1618,6 +1619,7 @@ struct App {
         tray.hide();
         stopCapture();
         enumStop.store(true);
+        enumWakeCv.notify_all();
         if (window) window->hide();
     }
 
@@ -2412,6 +2414,7 @@ int main(int argc, char **argv) {
 
     const int rc = Fl::run();
     app.enumStop.store(true);
+    app.enumWakeCv.notify_all();  // wake: enumLoop waits on this CV
     app.stopCapture();
     if (app.captureThread.joinable()) app.captureThread.join();
     if (app.enumThread.joinable()) app.enumThread.join();
