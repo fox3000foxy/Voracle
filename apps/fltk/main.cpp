@@ -162,6 +162,7 @@ const TextCatalog &catalogFor(const std::string &lang) {
 // path (X11 RANDR / Win32 WM_DPICHANGED via Fl::add_handler) and
 // rescales + relayouts the window so moving across monitors with
 // different scales keeps proportions (Qt per-monitor behavior).
+float g_dpiScale = 1.f;
 static float queryDpiScale() {
     float hdpi = 96.f, vdpi = 96.f;
     Fl::screen_dpi(hdpi, vdpi, 0);
@@ -179,7 +180,6 @@ static int dpiChangeHandler(int event) {
     // surfaced as FL_MOVE/FL_... by the drivers. Poll the scale on
     // MOVE only (cheap query, rarely hot) and relayout on change.
     if (event == FL_MOVE) {
-        extern float g_dpiScale;
         const float now = queryDpiScale();
         if (now != g_dpiScale) {
             g_dpiScale = now;
@@ -192,7 +192,6 @@ static int dpiChangeHandler(int event) {
     }
     return 0;
 }
-float g_dpiScale = 1.f;
 
 // Qt Fusion palette (the former Qt frontend stylesheet), single source.
 namespace palette {
