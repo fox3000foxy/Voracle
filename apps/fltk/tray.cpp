@@ -143,22 +143,173 @@ bool TrayIcon::takePendingActivation() {
 }  // namespace voracle::fltk
 
 #elif defined(_WIN32)
-// Windows Shell_NotifyIcon is implemented in the Windows tray TU; this
-// translation unit exists so tray.cpp links on every platform. The
-// FLTK Windows build compiles tray-win.cpp (not yet written — Windows
-// FLTK parity is documented as remaining work in phase2-report.md).
+// Native Windows tray via Shell_NotifyIcon, mirroring the Qt behavior:
+// hidden message-only window receives the tray callback; left-click /
+// double-click activates (restore window), right-click shows the
+// Show/Quit context menu. TaskbarCreated broadcast re-adds the icon
+// after Explorer restarts. Callbacks never touch widgets directly:
+// they set atomic flags consumed by pump() on the GUI thread (FLTK
+// 250 ms poll), same contract as Linux SNI.
+//
+// The wndproc receives a pointer to the leading TrayFlags block of
+// Impl (GWLP_USERDATA) and only ever writes those atomics -- it never
+// names the private nested type.
 #include "tray.hpp"
+#include <windows.h>
+#include <shellapi.h>
+#include <atomic>
+
 namespace voracle::fltk {
-struct TrayIcon::Impl {};
-TrayIcon::~TrayIcon() { delete impl_; }
-bool TrayIcon::show(const std::string &, const std::string &,
-                    std::function<void()>, std::function<void()>) {
-    return false;
+
+namespace trayflags {
+// Leading block: the ONLY thing the window procedure touches.
+struct TrayFlags {
+    std::atomic<bool> activate{false};
+    std::atomic<bool> quit{false};
+    std::atomic<bool> readd{false};
+};
+}  // namespace trayflags
+
+struct TrayIcon::Impl {
+    trayflags::TrayFlags flags;
+    HWND hwnd = nullptr;
+    NOTIFYICONDATAW nid{};
+    BOOL iconAdded = FALSE;
+    std::function<void()> onActivate;
+    std::function<void()> onQuit;
+
+    void addIcon() {
+        if (!hwnd || iconAdded) return;
+        iconAdded = Shell_NotifyIconW(NIM_ADD, &nid) ? TRUE : FALSE;
+        if (iconAdded) Shell_NotifyIconW(NIM_SETVERSION, &nid);
+    }
+    void removeIcon() {
+        if (hwnd && iconAdded) {
+            Shell_NotifyIconW(NIM_DELETE, &nid);
+            iconAdded = FALSE;
+        }
+    }
+};
+
+namespace {
+constexpr UINT kTrayCallback = WM_USER + 1;
+constexpr UINT kTrayId = 1;
+
+LRESULT CALLBACK trayWndProc(HWND hwnd, UINT msg, WPARAM, LPARAM lp) {
+    if (msg == WM_CREATE) {
+        auto *cs = reinterpret_cast<CREATESTRUCTW *>(lp);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+        return DefWindowProcW(hwnd, msg, 0, lp);
+    }
+    auto *flags = reinterpret_cast<trayflags::TrayFlags *>(
+        GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!flags) return DefWindowProcW(hwnd, msg, 0, lp);
+    if (msg == WM_DESTROY) {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        return 0;
+    }
+    if (msg == kTrayCallback) {
+        const UINT event = UINT(LOWORD(lp));
+        if (event == WM_LBUTTONUP || event == WM_LBUTTONDBLCLK || event == NIN_SELECT ||
+            event == NIN_KEYSELECT) {
+            flags->activate.store(true);
+            return 0;
+        }
+        if (event == WM_RBUTTONUP || event == WM_CONTEXTMENU) {
+            POINT pt{};
+            GetCursorPos(&pt);
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, 1, L"Show");
+            AppendMenuW(menu, MF_STRING, 2, L"Quit");
+            SetForegroundWindow(hwnd);
+            const UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, nullptr);
+            DestroyMenu(menu);
+            if (cmd == 1) flags->activate.store(true);
+            else if (cmd == 2) flags->quit.store(true);
+            return 0;
+        }
+        return 0;
+    }
+    if (msg == RegisterWindowMessageW(L"TaskbarCreated")) {
+        flags->readd.store(true);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, 0, lp);
 }
-void TrayIcon::hide() {}
-void TrayIcon::pump() {}
-bool TrayIcon::takePendingActivation() { return false; }
+}  // namespace
+
+TrayIcon::~TrayIcon() {
+    hide();
+    if (impl_ && impl_->hwnd) DestroyWindow(impl_->hwnd);
+    delete impl_;
+}
+
+bool TrayIcon::show(const std::string &title, const std::string &,
+                    std::function<void()> onActivate, std::function<void()> onQuit) {
+    if (!impl_) impl_ = new Impl();
+    impl_->onActivate = std::move(onActivate);
+    impl_->onQuit = std::move(onQuit);
+    if (!impl_->hwnd) {
+        static bool registered = false;
+        if (!registered) {
+            WNDCLASSEXW wc{};
+            wc.cbSize = sizeof(wc);
+            wc.lpfnWndProc = trayWndProc;
+            wc.hInstance = GetModuleHandleW(nullptr);
+            wc.lpszClassName = L"VoracleTrayWindow";
+            RegisterClassExW(&wc);
+            registered = true;
+        }
+        impl_->hwnd = CreateWindowExW(0, L"VoracleTrayWindow", L"VoracleTray", 0, 0, 0, 0, 0,
+                                      HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr),
+                                      static_cast<void *>(&impl_->flags));
+        if (!impl_->hwnd) return false;
+    }
+    impl_->nid.cbSize = sizeof(impl_->nid);
+    impl_->nid.hWnd = impl_->hwnd;
+    impl_->nid.uID = kTrayId;
+    impl_->nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    impl_->nid.uCallbackMessage = kTrayCallback;
+    impl_->nid.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
+                                                     MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16,
+                                                     LR_DEFAULTCOLOR));
+    if (!impl_->nid.hIcon) impl_->nid.hIcon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
+    {
+        // Manual bounded copy (avoid wcsncpy_s overload differences).
+        std::size_t n = 0;
+        for (char c : title) {
+            if (n + 1 >= sizeof(impl_->nid.szTip) / sizeof(wchar_t)) break;
+            impl_->nid.szTip[n++] = wchar_t(static_cast<unsigned char>(c));
+        }
+        impl_->nid.szTip[n] = L'\0';
+    }
+    impl_->addIcon();
+    visible_ = impl_->iconAdded != FALSE;
+    return visible_;
+}
+
+void TrayIcon::hide() {
+    if (!impl_ || !visible_) return;
+    visible_ = false;
+    impl_->removeIcon();
+}
+
+void TrayIcon::pump() {
+    if (!impl_) return;
+    if (impl_->flags.readd.exchange(false)) {
+        impl_->iconAdded = FALSE;
+        if (visible_) impl_->addIcon();
+    }
+    if (!visible_ && impl_->hwnd) impl_->addIcon();
+    if (impl_->flags.activate.exchange(false) && impl_->onActivate) impl_->onActivate();
+    if (impl_->flags.quit.exchange(false) && impl_->onQuit) impl_->onQuit();
+}
+
+bool TrayIcon::takePendingActivation() {
+    return impl_ && impl_->flags.activate.exchange(false);
+}
 }  // namespace voracle::fltk
+
 #else
 #include "tray.hpp"
 namespace voracle::fltk {

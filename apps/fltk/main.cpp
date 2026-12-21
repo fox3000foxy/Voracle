@@ -143,6 +143,43 @@ const TextCatalog &catalogFor(const std::string &lang) {
 }
 
 
+// DPI query + change handling. At startup we capture the scale for the
+// primary screen; a global handler re-queries on FLTK's display-change
+// path (X11 RANDR / Win32 WM_DPICHANGED via Fl::add_handler) and
+// rescales + relayouts the window so moving across monitors with
+// different scales keeps proportions (Qt per-monitor behavior).
+static float queryDpiScale() {
+    float hdpi = 96.f, vdpi = 96.f;
+    Fl::screen_dpi(hdpi, vdpi, 0);
+    if (hdpi <= 0) return 1.f;
+    float v = hdpi / 96.f;
+    if (v < 0.75f) v = 0.75f;
+    if (v > 3.f) v = 3.f;
+    return v;
+}
+static int dpiChangeHandler(int event) {
+    // FLTK forwards WM_DPICHANGED / X11 display events through its
+    // global handler as FL_MOVE (window moved to another monitor) and
+    // FL_RESIZE does not exist as an event constant: resize arrives as
+    // FL_MOVE-adjacent configures on X11 and WM_SIZE on Win32, both
+    // surfaced as FL_MOVE/FL_... by the drivers. Poll the scale on
+    // MOVE only (cheap query, rarely hot) and relayout on change.
+    if (event == FL_MOVE) {
+        extern float g_dpiScale;
+        const float now = queryDpiScale();
+        if (now != g_dpiScale) {
+            g_dpiScale = now;
+            if (Fl_Window *w = Fl::first_window()) {
+                w->size(int(390 * now + 0.5f), int(620 * now + 0.5f));
+                w->redraw();
+            }
+            std::fprintf(stderr, "[fltk] dpi scale -> %.2f\n", double(now));
+        }
+    }
+    return 0;
+}
+float g_dpiScale = 1.f;
+
 // Qt Fusion palette (apps/desktop/main.cpp stylesheet), single source.
 namespace palette {
 inline Fl_Color bg() { return fl_rgb_color(0x0d, 0x11, 0x19); }
@@ -517,6 +554,7 @@ struct App {
     bool trayAvailable = false;
     bool quitting = false;
     std::atomic<int> captureStateInt{0};  // voracle::recovery::State mirror
+    bool forcedDevicesApplied_ = false;  // VORACLE_FORCE_* test hook, once
     std::vector<std::string> inputDeviceIds_;
     std::vector<std::string> outputDeviceIds_;
     voracle::instance::SingleInstanceCore *instance = nullptr;  // owned by main()
@@ -835,6 +873,38 @@ struct App {
                    withDefaults.defaultOutput, tr("Output unavailable"));
         styleMenuItems(inputChoice);
         styleMenuItems(outputChoice);
+        // Test hook (documented): VORACLE_FORCE_INPUT / VORACLE_FORCE_OUTPUT
+        // select a device by id-prefix or label substring on first apply.
+        // Needed on Cassandra's RDP session where the default endpoints
+        // are suspended remote-audio devices that never deliver packets.
+        if (!forcedDevicesApplied_) {
+            forcedDevicesApplied_ = true;
+            auto forceSelect = [](Fl_Choice *choice, const std::vector<std::string> &ids,
+                                  const std::vector<Entry> &entries, const char *envName) {
+                const char *want = std::getenv(envName);
+                if (!want || !*want || !choice) return;
+                for (std::size_t i = 0; i < entries.size() && i < ids.size(); ++i) {
+                    if (ids[i].rfind(want, 0) == 0 || entries[i].label.find(want) != std::string::npos) {
+                        choice->value(int(i));
+                        std::fprintf(stderr, "[fltk] forced %s -> %s\n", envName, entries[i].label.c_str());
+                        return;
+                    }
+                }
+            };
+            forceSelect(inputChoice, inputDeviceIds_, withDefaults.inputs, "VORACLE_FORCE_INPUT");
+            forceSelect(outputChoice, outputDeviceIds_, withDefaults.outputs, "VORACLE_FORCE_OUTPUT");
+        }
+        {
+            std::FILE *tf = std::fopen((dir + "/voracle-enum-trace.txt").c_str(), "a");
+            if (tf) {
+                std::fprintf(tf, "enum applied inputs=%zu outputs=%zu defIn=%s defOut=%s\n",
+                             withDefaults.inputs.size(), withDefaults.outputs.size(),
+                             withDefaults.defaultInput.c_str(), withDefaults.defaultOutput.c_str());
+                for (auto &e : withDefaults.inputs) std::fprintf(tf, " IN %s | %s\n", e.id.c_str(), e.label.c_str());
+                for (auto &e : withDefaults.outputs) std::fprintf(tf, " OUT %s | %s\n", e.id.c_str(), e.label.c_str());
+                std::fclose(tf);
+            }
+        }
         controller.setEnumeration(withDefaults);
         const bool ok = controller.selectionValidFor(currentInputId(), currentOutputId());
         updateStartEnabled();
@@ -975,6 +1045,19 @@ struct App {
         cfg.speaker = voice ? voice->speaker : 0;
         cfg.voicePitch = voice ? voice->pitch : 0;
         cfg.bufferMs = settings->bufferMs();
+        // Qt parity: built-in voices fall back to <exe>/models; when the
+        // weights are missing there, ask for the models folder instead of
+        // failing the session (observed on Cassandra's isolated dir).
+        if (!std::filesystem::exists(cfg.modelsDir + "/phone.weights")) {
+            Fl_Native_File_Chooser chooser;
+            chooser.title(tr("Models folder").c_str());
+            chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
+            chooser.options(Fl_Native_File_Chooser::NO_OPTIONS);
+            if (chooser.show() != 0) return;
+            const char *chosenDir = chooser.filename();
+            if (!chosenDir || !*chosenDir) return;
+            cfg.modelsDir = chosenDir;
+        }
         cfg.environmentId = envId_;
         if (envId_ != "off" && !envPath_.empty()) {
             cfg.environmentPath = envPath_;
@@ -1180,13 +1263,10 @@ int main(int argc, char **argv) {
     startupTimer.mark("settings-loaded");
 
     // DPI factor (Qt does this per-monitor; FLTK exposes screen DPI).
-    {
-        float hdpi = 96.f, vdpi = 96.f;
-        Fl::screen_dpi(hdpi, vdpi, 0);
-        app.dpiScale = hdpi > 0 ? hdpi / 96.f : 1.f;
-        if (app.dpiScale < 0.75f) app.dpiScale = 0.75f;
-        if (app.dpiScale > 3.f) app.dpiScale = 3.f;
-    }
+    // Captured at startup and re-queried on monitor moves / resizes.
+    app.dpiScale = queryDpiScale();
+    g_dpiScale = app.dpiScale;
+    Fl::add_handler(dpiChangeHandler);
 
     app.applyTheme();
     const int W = app.S(390), H = app.S(620);

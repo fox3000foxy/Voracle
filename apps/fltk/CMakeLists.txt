@@ -77,7 +77,11 @@ else()
   target_include_directories(voracle_samplerate_win PUBLIC ${VORACLE_SAMPLERATE_SRC_DIR}/include)
   # src_get_version() uses PACKAGE/VERSION (upstream CMake defines them);
   # common.h needs HAVE_STDBOOL_H for <stdbool.h> (upstream check_include_file).
-  target_compile_definitions(voracle_samplerate_win PRIVATE PACKAGE="libvoracle-samplerate" VERSION="0.2.2" HAVE_STDBOOL_H=1)
+  # ENABLE_SINC_* are required too: without them psrc_set_converter rejects
+  # every sinc converter ("Bad converter number" at runtime, observed on
+  # Cassandra) because upstream generates them via its config.h. The sinc
+  # coefficients ship in src/, so defining them is sufficient.
+  target_compile_definitions(voracle_samplerate_win PRIVATE PACKAGE="libvoracle-samplerate" VERSION="0.2.2" HAVE_STDBOOL_H=1 ENABLE_SINC_BEST_CONVERTER=1 ENABLE_SINC_MEDIUM_CONVERTER=1 ENABLE_SINC_FAST_CONVERTER=1)
   set_target_properties(voracle_samplerate_win PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
   add_library(SampleRate::samplerate ALIAS voracle_samplerate_win)
  elseif(EXISTS "/usr/lib/cmake/SampleRate/SampleRateConfig.cmake")

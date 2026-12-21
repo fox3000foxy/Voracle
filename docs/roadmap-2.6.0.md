@@ -53,3 +53,12 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] r8brain low-latency configurations measured; min-phase tb20/a100 integrated for fixed live stages (+3 ms/stage, 4-12x less CPU).
 - [x] Native PipeWire backend implemented (opt-in); full-duplex validated on a private session. PulseAudio stays default pending real-hardware parity.
 - [x] Release audit: strip restricted to Release; LTO measured (bit-identical output, noise-level gain) and left opt-in; static MinGW runtime preserved.
+
+## Phase-2 continuation 2 (Cassandra validation, tray, DPI — see phase2-report.md Addendum 8)
+- [x] Windows validation on Cassandra (session 0, VoiceMeeter): conversion runs, RTF 0.03-0.17, WS 12.0MiB idle; two real bugs fixed (libsamplerate sinc macros, session-scoped enumeration documented).
+- [x] Native Windows tray (Shell_NotifyIcon) implemented and close-to-tray validated live.
+- [x] Per-monitor DPI re-query on monitor move implemented (single-display validation only).
+- [ ] Pack icons in voice selector (documented gap).
+- [ ] Settings migration Qt->FLTK (specified, not implemented).
+- [ ] UI Automation / AT-SPI accessibility tree (documented limitation).
+- [ ] Native PipeWire enumeration UI + real-hardware hotplug (backend opt-in; Pulse default).

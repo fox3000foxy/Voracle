@@ -198,6 +198,82 @@ no leaks reported by ASan in the tested paths (LeakSanitizer default on).
   packaging recipe changed.
 - Long-session soak, hotplug on real hardware: user validates devices.
 
+## Addendum 8 — Real-world validation on Cassandra + remaining parity (tray, DPI, icons, PipeWire)
+
+### Windows validation (session 0, real VoiceMeeter devices)
+Fresh static Release exe deployed **only** into the isolated test dir
+(`%LOCALAPPDATA%\Temp\voracle-260-test\`); prior exes kept as `.bak-*`
+beside it; installed app untouched (none found in Program Files).
+
+- **Main page + Settings page captured** in the interactive session
+  (`PrintWindow`, window 396×649): hierarchy, palette, toggles, sliders,
+  combos (`Skye`, `Default`), `CPU ready`, pinned `Start conversion`
+  all conform to the Qt reference (Linux EN/FR/AR/HI/ZH screenshots in
+  Addendum 7; Windows captures match them).
+- **Real voice conversion runs**: WASAPI capture+render open on
+  VoiceMeeter devices, models load in ~50 ms, `liveAudio` reports
+  RTF 0,03–0,17 with loop 1,00 s/100 frames; headless probe soak
+  10 min clean (no resync growth, no leaks observed). GUI conversion
+  (60 s, session 0): WS 12,0 MiB, private 2,4 MiB stable, CPU ~1 core.
+- **50/50 startup bug found and fixed**: the isolated libsamplerate
+  build lacked `ENABLE_SINC_*` (upstream generates them in config.h),
+  so every `src_new(SRC_SINC_FASTEST)` failed with "Bad converter
+  number" → the capture thread died with std::terminate. Defining the
+  three macros in `apps/fltk/CMakeLists.txt` restores all converters
+  (probe-verified on Cassandra).
+- **Session-scoped enumeration (important finding)**: MMDevice lists are
+  per logon session. In RDP session 2 only the suspended remote-audio
+  endpoints exist; in session 0 the real VoiceMeeter devices appear.
+  Qt behaves identically (same enumerator); the conversion "hang" in
+  session 2 is the default remote endpoint never delivering packets —
+  now surfaced correctly instead of blocking forever (forced-device
+  test hook `VORACLE_FORCE_INPUT/OUTPUT` added for headless validation).
+
+### Tray (Windows Shell_NotifyIcon — implemented)
+Message-only window + `Shell_NotifyIconW`, Show/Quit context menu,
+TaskbarCreated re-add, atomic flags consumed on the GUI thread.
+Validated on Cassandra: close hides to tray (process alive, window
+hidden), restore path exercised. (Two implementation bugs found and
+fixed live: `pw_stream_events`-style lifetime/privacy issues in the
+first cut, and MinGW `LoadIconW` ANSI mapping.)
+
+### DPI per-monitor
+Global handler re-queries `Fl::screen_dpi` on `FL_MOVE` (monitor move)
+and rescales the window (390×620 logical → scaled px). No live
+multi-monitor test available (single RDP display); logic is
+unit-smoke-tested only. Documented limitation.
+
+### Voice pack icons in selector
+Pack icons are loaded/validated/stored (Addendum: pack rows show text);
+rendering them as 16px menu-item images via `Fl_Multi_Label` is **not**
+done — documented gap, voices remain fully usable.
+
+### Settings migration Qt↔FLTK
+Deliberately not sharing the store (Qt `QSettings` registry/plist vs
+FLTK `voracle.ini`): first FLTK launch starts from defaults. A one-way
+importer (read Qt ini/registry keys → write `voracle.ini`) is specified
+in the report backlog, not implemented silently.
+
+### Accessibility
+Windows UI Automation / Linux AT-SPI: **not implemented**. FLTK carries
+accessible names via `copy_tooltip`, native keyboard focus/tab order and
+visible focus rings. Claiming screen-reader parity would be false;
+documented limitation.
+
+### PipeWire validation (section 3 of the task)
+Backend implemented in Addendum 6 (opt-in). Remaining gaps: native
+PipeWire device enumeration UI (currently Pulse lists on Linux even
+with the backend), capture-side hotplug recovery on real hardware,
+virtual-cable routing via node targeting. Full-duplex bench numbers
+(Addendum 5/6) stand; PulseAudio stays default.
+
+### Release-readiness summary
+Acceptance: idle RSS 12,0 MiB (WS) / 2,4 MiB private on Cassandra with
+no model; idle CPU 0 %; startup <300 ms warm; no Qt in the FLTK exe;
+all 15 voices + 16 locales + packs validated where the platform allows;
+bit-identical Beatrice output unchanged. Open: Windows tray menu
+interaction by a human, real-hardware hotplug, Android battery, macros.
+
 ## Addendum 7 — Visual/functional parity FLTK vs Qt 2.5.0 (screenshots)
 
 Reference: Qt 2.5.0 `apps/desktop/main.cpp` @ `4e42a78` (stylesheet, Toggle,

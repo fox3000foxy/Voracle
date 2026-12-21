@@ -17,6 +17,13 @@
 
 #ifndef _WIN32
 #include <unistd.h>
+#else
+// Windows: native MMDevice enumeration shared with the Qt build. The
+// header compiles Qt-free under VORACLE_FLTK_NO_QT (qt-compat shim), so
+// the FLTK frontend gets identical device lists without vendoring a
+// second implementation. Conversion below uses only toStdString(),
+// present identically on QByteArray/QString in both builds.
+#include "windows-mmdevice.hpp"
 #endif
 
 namespace voracle::core {
@@ -89,17 +96,31 @@ inline std::string runPactlListCore(const char *kind, int timeoutMs,
 #endif
 }
 
-// Full Linux enumeration (blocking; worker thread only).
+// Full enumeration (blocking; worker thread only). Linux: pactl.
+// Windows: native MMDevice (same enumerator the Qt build uses).
 inline Enumeration enumerateDevicesCore(const std::atomic<bool> *cancel = nullptr,
                                         int timeoutMs = -1) {
     Enumeration result;
     const auto started = std::chrono::steady_clock::now();
+#ifndef _WIN32
     const int timeout = timeoutMs < 0 ? pactlTimeoutMsCore(std::getenv("VORACLE_PACTL_TIMEOUT_MS"))
                                       : timeoutMs;
-#ifndef _WIN32
     result.inputs = parsePactlShort(runPactlListCore("sources", timeout, cancel));
     if (!cancel || !cancel->load())
         result.outputs = parsePactlShort(runPactlListCore("sinks", timeout, cancel));
+#else
+    (void)timeoutMs;
+    const voracle::devices::win::NativeEnumeration native =
+        voracle::devices::win::enumerateEndpoints(cancel);
+    auto convert = [](const auto &src, std::vector<Entry> &dst) {
+        dst.reserve(std::size_t(src.size()));
+        for (const auto &e : src)
+            dst.push_back({e.id.toStdString(), e.label.toStdString(), true});
+    };
+    convert(native.inputs, result.inputs);
+    convert(native.outputs, result.outputs);
+    result.defaultInput = native.defaultInput.toStdString();
+    result.defaultOutput = native.defaultOutput.toStdString();
 #endif
     result.durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::steady_clock::now() - started)
@@ -112,12 +133,20 @@ inline Enumeration enumerateDevicesCore(const std::atomic<bool> *cancel = nullpt
 inline bool linuxDevicePresent(const std::string &id, bool isInput,
                                const std::atomic<bool> *cancel = nullptr) {
     if (id.empty()) return true;
+#ifdef _WIN32
+    const auto current = enumerateDevicesCore(cancel);
+    const auto &list = isInput ? current.inputs : current.outputs;
+    for (const auto &e : list)
+        if (e.id == id || e.label == id) return true;
+    return false;
+#else
     const int timeout = pactlTimeoutMsCore(std::getenv("VORACLE_PACTL_TIMEOUT_MS"));
     const auto entries = parsePactlShort(
         runPactlListCore(isInput ? "sources" : "sinks", timeout, cancel));
     for (const auto &e : entries)
         if (e.id == id) return true;
     return false;
+#endif
 }
 
 }  // namespace voracle::core
