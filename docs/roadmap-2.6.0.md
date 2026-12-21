@@ -48,3 +48,8 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Experimental targets: idle memory below 20 MiB (no loaded model, private memory/PSS reported separately), idle CPU near zero, GUI startup below 200 ms, RTF below 1 on defined target hardware, zero avoidable real-time allocations, zero detected leaks, no mandatory dedicated GPU or network, measurable package reduction. (FLTK idle PSS 13,4 Mio < 20 MiB, CPU 0,000 %, no GPU/network; startup and RTF targets from phase-1 Xvfb numbers + bench RTF ~0,59.)
 - [x] Report actual metrics and limitations; targets are not guarantees. Keep Beatrice and audio quality unless separately approved. (phase2-report.md.)
 - [ ] Publish only after validation; no version bump during roadmap planning. (No bump made; publish gate unchanged.)
+
+## Phase-2 continuation (r8brain / PipeWire / release audit — see phase2-report.md Addendum 6)
+- [x] r8brain low-latency configurations measured; min-phase tb20/a100 integrated for fixed live stages (+3 ms/stage, 4-12x less CPU).
+- [x] Native PipeWire backend implemented (opt-in); full-duplex validated on a private session. PulseAudio stays default pending real-hardware parity.
+- [x] Release audit: strip restricted to Release; LTO measured (bit-identical output, noise-level gain) and left opt-in; static MinGW runtime preserved.

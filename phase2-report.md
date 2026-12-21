@@ -198,6 +198,81 @@ no leaks reported by ASan in the tested paths (LeakSanitizer default on).
   packaging recipe changed.
 - Long-session soak, hotplug on real hardware: user validates devices.
 
+## Addendum 6 — r8brain low-latency, native PipeWire backend, release-build audit
+
+### 6a. r8brain at low latency: integrated for fixed live stages
+Upstream `CDSPResampler` exposes `ReqTransBand` (%), `ReqAtten` (dB) and
+`EDSPFilterPhaseResponse` (`fprLinearPhase`/`fprMinPhase`) in its base
+constructor. Swept on streams of 480-sample (10 ms) frames, all Voracle
+ratios, actual upstream sources compiled in:
+
+| Config | 48→16k latency | CPU 48→16k | Alias 12k→4k |
+|---|---|---|---|
+| Default tb2/a180 lin | 148,5 ms | 0,68 ms/s | −234 dB |
+| tb10 lin | 16,9 ms | 0,60 | −213 dB |
+| tb10 min-phase | 12,8 ms | 1,12 | −213 dB |
+| **tb20 min-phase a100 (chosen)** | **3,00 ms** | **0,63–0,75** | **−126 dB** |
+
+libsamplerate reference: 6,1–47,5 ms/s depending on ratio, alias −104 dB.
+With `MaxInLen=4096` the chosen config produces output in frame 0
+(112/160 samples priming, then exactly 160/frame), seam ratio 1,00,
+reset() restores priming exactly. Total added latency ≈ +3 ms per
+stage (≈ +6 ms over down+up) against a 350 ms default buffer, for
+4–12× less resampler CPU and 20–100 dB deeper stopband.
+
+**Integrated** (`VORACLE_R8BRAIN=ON` default): fixed stages
+48k→16k (×2), 24k→48k use r8brain (`third_party/r8brain`, MIT);
+device-rate conversions stay libsamplerate. Guarded by
+`tests/desktop/r8brain-resampler-test` (latency, steady-state counts,
+priming counts after reset, alias <-110 dB, no seam clicks). Bench bugs
+found and fixed before trusting numbers: seam metric transient,
+alias frequency for near-unity ratios, and my own test's frame index.
+
+### 6b. Native PipeWire backend: implemented, opt-in, not default
+`apps/desktop/live-pipewire.hpp`: two `pw_stream`s, RT callbacks copy
+samples only (SPSC rings from `effects/environmental`, no allocation/
+locks/syscalls in callbacks), 1 ms-polled frame IO in the conversion
+loop, `PW_KEY_TARGET_OBJECT` device selection, state-error →
+`AudioDeviceError` → existing recovery. Validated full-duplex on the
+private session: 10,19 s wall, 408 ms client CPU/10 s, 0 overruns,
+23 808 start-up underruns (ring priming), clean shutdown.
+
+Two real bugs found by live testing (both would have shipped broken):
+1. `pw_stream_events` is **referenced, not copied** — our stack-local
+   events died at `makeStream()` return, jumping through garbage
+   function pointers (PC `0xa357710a`). Events now live in the heap
+   record, freed after `pw_stream_destroy`.
+2. Stream-before-start ordering: the per-record `stream` pointer is
+   stored before any callback can fire (first callback raced creation).
+Shutdown ordering is disconnect → loop stop → destroy under lock
+(destroy-while-loop-running crashed in `pw_impl_node_set_state`).
+
+Decision: **PulseAudio remains the default.** PipeWire capture/playback
+parity is demonstrated on the null sink, but device enumeration/
+selection UI, virtual-cable routing, and hotplug on real hardware are
+not yet validated, so the backend stays opt-in
+(`-DVORACLE_LINUX_PIPEWIRE=ON`, mutually exclusive with ALSA).
+
+### 6c. Release-build audit
+- Production builds are Release (`-O3` + SIMD flags via `VORACLE_OPT`).
+  `ts2catalog` host tool is `-O2` (build-time only).
+- **Strip is now Release-only** (`VORACLE_WINDOWS_STRIP_EXE` +
+  `CMAKE_BUILD_TYPE STREQUAL "Release"`): Debug builds keep symbols.
+- **LTO measured, not enabled by default**: FLTK Release
+  `CMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` → exe 9 446 800 B vs
+  9 498 728 B (−52 Kio), smoke OK; Beatrice bench output bit-identical
+  (SHA-256 `3d6ec14a…`), RTF 1,04 vs 1,19 in single passes (within
+  load noise — not claimed as a win). LTO stays an explicit opt-in
+  (`-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON`) because the measured gain
+  is noise-level while build time roughly doubles.
+- Static MinGW runtime configuration preserved and is still the Windows
+  default (Addendum 5); verified again after the strip change.
+
+### Remaining for this phase
+PipeWire device-enumeration UI and real-hardware hotplug, r8brain on
+arbitrary device-rate conversions (kept on libsamplerate), NEON/SSE2
+kernel numbers, and separate-debug-symbol packaging for crash reports.
+
 ## Addendum 5 — Real-library dependency benchmarks (SpeexDSP, r8brain, PipeWire, miniaudio, libdeflate)
 
 No substitutes: actual upstream libraries built isolated
