@@ -1,5 +1,5 @@
 // Equivalence test for the r8brain AudioResampler wrapper
-// (apps/desktop/audio-queue.hpp, VORACLE_R8BRAIN_FIXED build) at the
+// (core/audio-queue.hpp, VORACLE_R8BRAIN_FIXED build) at the
 // tuned live-path configurations, so a future filter/version change fails
 // loudly instead of silently degrading audio:
 //   * first output within the first frame (latency <= 144 in-samples @48k
@@ -8,12 +8,23 @@
 //   * alias suppression at 4 kHz below -110 dB for a 12 kHz input tone;
 //   * sample continuity across frame seams (no clicks);
 //   * reset() returns to first-frame behavior (no stale smearing).
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#endif
 #include "audio-queue.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
 #include <vector>
+
+static constexpr double kPi = 3.14159265358979323846;
 
 static int failures = 0;
 static void check(bool cond, const char *what) {
@@ -28,7 +39,7 @@ static void check(bool cond, const char *what) {
 static double goertzelDb(const std::vector<float> &x, double freq, double sr, std::size_t skip,
                          std::size_t len) {
     if (x.size() < skip + len) return 0;
-    const double coeff = 2 * std::cos(2 * M_PI * freq / sr);
+    const double coeff = 2 * std::cos(2 * kPi * freq / sr);
     double s0 = 0, s1 = 0, s2 = 0;
     for (std::size_t i = skip; i < skip + len; ++i) {
         s0 = double(x[i]) + coeff * s1 - s2;
@@ -41,7 +52,7 @@ static double goertzelDb(const std::vector<float> &x, double freq, double sr, st
 
 static std::vector<float> tone(double freq, double sr, std::size_t n) {
     std::vector<float> x(n);
-    for (std::size_t i = 0; i < n; ++i) x[i] = float(0.8 * std::sin(2 * M_PI * freq * double(i) / sr));
+    for (std::size_t i = 0; i < n; ++i) x[i] = float(0.8 * std::sin(2 * kPi * freq * double(i) / sr));
     return x;
 }
 
