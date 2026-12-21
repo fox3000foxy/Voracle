@@ -1427,3 +1427,29 @@ glyph (222 ink px at that phase). Exe SHA-256
 `F7E8DC58C61611351D92C51A573D48757302F1180857AFB3768BADA3BF7E6258`.
 Captures: `docs/parity-screenshots/fltk-win-mic-fixed2.png`,
 `fltk-linux-mic-fixed2.png`.
+
+## Addendum 20 — Ambience assets reduced (2026-12-21)
+
+The 10 embedded environmental Opus files totalled 12.18 MB (over
+50% of the 24 MiB Windows exe), yet every preset profile works at
+24 kHz (looped, 16-40 dB under the voice) and libopusfile decodes
+to 48 kHz for the existing Downsampler48To24: the stored 48 kHz /
+55-97 kbps content above the 10.2 kHz working cutoff was pure
+weight. Re-encoded all 10 at 24 kHz / 32 kbps mono; the two ~6 min
+takes (forest, strong wind in trees) became 120 s seamless loops
+(equal-power 5 s crossfade, 5 s intro skip). Total: 12.18 MB ->
+3.65 MB (-70%); Windows exe 24 -> 15.7 MB. Profile sha256 /
+asset_size_bytes regenerated (Android verifies them at copy time);
+the seamless-loop preparation preserves FIR history across restarts
+as before. SNR vs the originals decoded at 24 kHz: 6.4-17.3 dB
+(mean 10.0 dB) on the untruncated eight at 32 kbps.
+
+Verified: test_opus_decoder decodes all 10 new files fully;
+test_ambience_stream passes 12 s realtime looped playback on both
+truncated loops and a full-length file (0 underruns);
+test_environment_renderer passes; FLTK --layout-check passes;
+Windows/Cassandra exe starts and renders normally
+(SHA-256 `94509CBAEF652B21B75647FE860CC5912E83865825C83831E4BA23274221A048`).
+Audible validation of the two truncated loops remains a listen-test
+item (they replaced 6 min of continuous recording with a seamless
+120 s loop that the preset already played looped).

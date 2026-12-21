@@ -121,3 +121,6 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] GDI joint gaps at the mic capsule corners closed (extended straight runs + widened arc sweeps); cradle tips approximate Qt round caps; verified by ink maps on Linux + Windows, no other widget changed.
 - [x] Follow-up: primitive stroke replaced by an SDF rasterization of the exact Qt path (99.2% of Qt ink, IoU 0.73); identical on GDI/X11.
 
+## Phase-2 continuation 13 (ambience asset reduction — see phase2-report.md Addendum 20)
+- [x] Environmental Opus re-encoded to the 24 kHz working rate (32 kbps mono, two 6-min takes as 120 s seamless loops): 12.18 MB -> 3.65 MB, Windows exe 24 -> 15.7 MB; profile hashes regenerated.
+
