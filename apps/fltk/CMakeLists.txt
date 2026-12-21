@@ -303,8 +303,8 @@ add_custom_command(OUTPUT ${VORACLE_ENV_HEADER}
  COMMENT "embed environmental profiles")
 add_custom_target(voracle_env_assets DEPENDS ${VORACLE_ENV_HEADER} ${VORACLE_ENV_TUS})
 
-find_package(PkgConfig REQUIRED)
 if(UNIX AND NOT APPLE)
+ find_package(PkgConfig REQUIRED)
  pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
 endif()
 add_library(voracle_fltk_ui STATIC ${VORACLE_ENV_TUS})
