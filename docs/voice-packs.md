@@ -13,7 +13,12 @@ For a practical walkthrough, see [Create your own voice pack](create-voice-pack.
 
 ## Pack format
 
-A pack is a ZIP with files at the root (not inside a wrapper directory):
+A pack is a ZIP with files at the root. As a convenience, a single
+wrapper folder around the whole pack is also accepted (compressing the
+pack folder in Explorer/Finder yields `pack.json` inside a folder
+instead of at the root); nothing else may sit outside that folder
+except OS junk entries (`__MACOSX/` resource forks, `.DS_Store`),
+which are ignored:
 
 ```text
 pack.json
@@ -81,10 +86,12 @@ rejected.
 
 Both platforms apply the same validation before anything is installed:
 
-- Strict ZIP entry checks: no absolute paths, no `..`, no backslashes or
-  drive letters, no duplicate entries, no symlinks, at most 4096 entries
-  and 2 GiB uncompressed. Only `pack.json`, `voice-catalog.json`,
-  `icon.png`, `icons/<voice_id>.png` and `models/*.weights` are allowed.
+- Strict ZIP entry checks: no absolute paths, no `..`, no drive letters,
+  no duplicate entries, no symlinks, at most 4096 entries and 2 GiB
+  uncompressed. Backslashes in entry names are normalized to `/` before
+  validation, so archives created by Windows tools import the same as
+  POSIX ones. Only `pack.json`, `voice-catalog.json`, `icon.png`,
+  `icons/<voice_id>.png` and `models/*.weights` are allowed.
 - Exact model set and sizes; unexpected or missing files are rejected.
 - Metadata (`pack.json`, `voice-catalog.json`) is size-capped (16 MiB);
   icons are capped at 1 MiB and header-validated as above.
@@ -96,8 +103,13 @@ Both platforms apply the same validation before anything is installed:
 
 - Android: `filesDir/voice-packs/<pack_id>/` — survives restarts and app
   updates, removed with the app data.
-- Desktop (Qt): `<AppDataLocation>/voice-packs/<pack_id>/`
-  (e.g. `~/.local/share/Voracle/voice-packs/` on Linux).
+- Desktop (Qt and FLTK share the directory): `<AppDataLocation>/voice-packs/<pack_id>/`.
+  Because no application name is set, Qt derives the app subfolder from
+  the executable name: `~/.local/share/voracle-desktop/voice-packs/`
+  on Linux and `%APPDATA%\voracle-desktop\voice-packs\` on Windows.
+  The FLTK build uses the identical roots, so packs imported by either
+  frontend are visible in the other. (Packs imported by older FLTK
+  builds under `Voracle/voice-packs` are still listed and removable.)
 
 Each pack is loaded from its own `models/` directory, so a pack voice
 never reuses files from the built-in set or from another pack.

@@ -73,7 +73,15 @@ int main(int argc, char **argv) {
     expectReject([&] { store.importZip(zip(QStringLiteral("iconghost.zip"))); }, "icon for unknown voice rejected");
 
     expectReject([&] { store.importZip(zip(QStringLiteral("badsize.zip"))); }, "wrong model size rejected");
-    expectReject([&] { store.importZip(zip(QStringLiteral("nested.zip"))); }, "nested layout rejected");
+    // A pack zipped inside its folder (the common "compress the folder"
+    // shape) imports; version equals the installed one, so this also
+    // exercises same-version replacement.
+    PackInfo nested = store.importZip(zip(QStringLiteral("nested.zip")));
+    check(nested.packId == "mypack" && nested.version == "1.0.0", "folder-wrapped pack imports");
+    PackInfo macjunk = store.importZip(zip(QStringLiteral("macjunk.zip")));
+    check(macjunk.packId == "mypack", "macOS junk entries tolerated");
+    check(store.remove("mypack"), "cleanup after wrapper imports");
+    store.importZip(zip(QStringLiteral("valid.zip")));  // restore for downgrade checks below
     expectReject([&] { store.importZip(zip(QStringLiteral("evil.zip"))); }, "traversal rejected");
     check(!QFileInfo::exists(work + "/evil.weights"), "no traversal write");
 

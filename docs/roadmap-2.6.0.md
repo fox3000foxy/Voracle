@@ -112,3 +112,8 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Native OS file chooser for pack import (localized title + zip filter), titled/localized import & delete dialogs, busy cursor.
 - [x] Pack rows: 40px icon, readable palette text, Delete aligned; verified on Linux + Windows captures.
 
+## Phase-2 continuation 11 (pack import works end-to-end — see phase2-report.md Addendum 17)
+- [x] FLTK imports into the measured Qt packs root (`voracle-desktop` on Linux/Windows); legacy FLTK root kept visible/deletable.
+- [x] Shared core accepts a single wrapper folder and ignores macOS junk entries (directories included); traversal/duplicate/size rules unchanged.
+- [x] GUI import proven end-to-end on Linux and Windows (folder-wrapped ZIP -> success dialog -> restart -> pack row).
+

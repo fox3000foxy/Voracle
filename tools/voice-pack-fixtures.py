@@ -168,6 +168,18 @@ def fixtures():
 
     out["nested.zip"] = zip_bytes(pack_entries(prefix="inner/"))
 
+    # Valid pack plus macOS Finder junk (__MACOSX resource forks and a
+    # .DS_Store): tolerated, not installed.
+    macjunk = pack_entries()
+    macjunk += [
+        ("__MACOSX/", b""),
+        ("__MACOSX/._pack.json", b"junk"),
+        ("__MACOSX/models/._phone.weights", b"junk"),
+        (".DS_Store", b"junk"),
+        ("models/.DS_Store", b"junk"),
+    ]
+    out["macjunk.zip"] = zip_bytes(macjunk)
+
     out["evil.zip"] = zip_bytes(
         pack_entries(extras=[("../evil.weights", b"x")])
     )

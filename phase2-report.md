@@ -1326,3 +1326,55 @@ reserved-scrollbar viewport.
 
 Corrected exe: `C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-packui\voracle-fltk.exe`
 (SHA-256 `F40D91298B955EA4619CB24A37D440C7FD2A49833D3DA697D403732C2A60BE8B`).
+
+## Addendum 17 — Pack import actually works (2026-12-21)
+
+User report after the interface round: "the packs don't seem to
+import". Diagnosis showed three separate causes, all fixed; the
+fully-valid root layout from `tools/create-voice-pack.py` keeps
+working unchanged (full-size real-model pack verified end-to-end).
+
+- **Wrong packs root (FLTK).** `packsRoot()` used `$HOME/.local/share/
+  Voracle/voice-packs` on every platform. Measured against the real
+  Qt binary (`voracle-desktop`, no application name ever set, so
+  `QStandardPaths::AppDataLocation` derives its subfolder from the
+  executable name): Linux uses `~/.local/share/voracle-desktop/
+  voice-packs/` (honoring `XDG_DATA_HOME`), Windows uses
+  `%APPDATA%\voracle-desktop\voice-packs\`. FLTK now imports into
+  exactly those roots; packs installed under the old FLTK root stay
+  visible (read-only merge, canonical wins on duplicates) and
+  deletable. Qt-imported packs are now visible in FLTK and vice versa.
+- **Folder-wrapped ZIPs rejected.** Compressing the pack folder
+  (Explorer/Finder) yields `<folder>/pack.json`; the importer
+  reported "Missing pack.json (files must be at ZIP root)". The
+  shared core now strips exactly one wrapper level when every
+  non-junk entry sits under it (a second wrapper level, or wrapped
+  plus stray files, is still rejected).
+- **macOS junk directories rejected.** A `__MACOSX/` directory entry
+  (or `models/.DS_Store`) abort­ed the import with "Unexpected
+  directory in ZIP" before the junk filter ran. Junk entries
+  (directories included) are now skipped during entry processing;
+  traversal/duplicate/size rules still apply to them.
+
+Also: backslash entry names are normalized to `/` in the ZIP parser
+(Windows-created archives), and a chooser error (`shown < 0`) is now
+reported in a titled "Import failed" dialog instead of silently
+returning.
+
+Verification: `voice-packs-test` passes (nested.zip and the new
+macjunk.zip fixtures now import; all 13 malformed fixtures still
+rejected, traversal blocked). End-to-end GUI import of a
+folder-wrapped pack proven on Linux (GTK chooser -> "Pack imported"
+-> restart -> pack row, installed under
+`voracle-desktop/voice-packs/`) and on Windows/Cassandra
+(`C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-import2\voracle-fltk.exe`,
+SHA-256 `6125BF51EDBF68972F0361B4C9B8229873ABB99B477B4D6EB935A90561D4DF02`:
+native dialog -> import -> restart handshake with new PID ->
+"My Pack · v1.0.0" row visible; synthetic typing into the scheduled
+-task Explorer dialog remains unreliable, the successful run used
+the real mouse path with posted `WM_CHAR` input).
+
+Screenshots: `docs/parity-screenshots/pack-import-folder-wrapped-linux.png`,
+`linimp7-after.png` (Linux success dialog), `linimp8-restarted.png`
+(Linux restart), `e2e9-80-ok.png` / `e2e9-90-manifest-packrow.png`
+(Windows success dialog and restarted window).

@@ -563,6 +563,12 @@ std::vector<ZipEntry> parseZip(const unsigned char *data, std::size_t total, con
         e.localOffset = le32(p + 42);
         fail.require(p + 46 + nameLen + extraLen + commentLen <= cdEnd, "Invalid ZIP file");
         e.name.assign(reinterpret_cast<const char *>(p + 46), nameLen);
+        // Archives created by Windows tools often use backslashes as
+        // separators; normalize to '/' so entry validation (which
+        // rejects backslashes as unsafe) sees the same canonical names
+        // regardless of the producing tool.
+        for (char &c : e.name)
+            if (c == '\\') c = '/';
         e.directory = !e.name.empty() && e.name.back() == '/';
         entries.push_back(std::move(e));
         p += 46 + nameLen + extraLen + commentLen;
@@ -749,12 +755,57 @@ PackInfo PackStore::importZip(const std::string &zipPath) {
     auto raw = parseZip(zip.data, zip.size, fail);
     fail.require(raw.size() <= std::size_t(kMaxEntries), "Too many ZIP entries");
 
+    // Canonicalize names first (strip leading "./"), then tolerate the
+    // two shapes real-world archivers produce: a single wrapper folder
+    // around the pack (compressing the pack folder in Explorer/Finder
+    // yields "<folder>/pack.json" instead of a root pack.json) and OS
+    // junk entries (__MACOSX/ resource forks, .DS_Store). A pack whose
+    // files already sit at the root is used as-is. Sibling junk outside
+    // the wrapper (Finder adds __MACOSX/ next to the folder) is ignored.
+    struct NamedEntry {
+        std::string name;
+        const ZipEntry *entry;
+        bool directory;
+    };
+    std::vector<NamedEntry> named;
+    named.reserve(raw.size());
+    for (const auto &entry : raw)
+        named.push_back({stripDotSlash(entry.name), &entry, entry.directory});
+
+    std::string prefix;
+    bool packAtRoot = false;
+    for (const auto &item : named)
+        if (!item.directory && item.name == "pack.json") packAtRoot = true;
+    if (!packAtRoot) {
+        std::set<std::string> wrappers;
+        for (const auto &item : named) {
+            if (item.directory || isJunkEntry(item.name)) continue;
+            const std::size_t slash = item.name.find('/');
+            if (slash == std::string::npos || slash == 0) continue;
+            if (item.name.compare(slash + 1, std::string::npos, "pack.json") != 0) continue;
+            const std::string comp = item.name.substr(0, slash);
+            if (isSafeEntryName(comp)) wrappers.insert(comp);
+        }
+        if (wrappers.size() == 1) {
+            const std::string cand = *wrappers.begin() + "/";
+            bool allUnder = true;
+            for (const auto &item : named) {
+                if (isJunkEntry(item.name)) continue;
+                if (item.name.rfind(cand, 0) != 0) { allUnder = false; break; }
+            }
+            if (allUnder) prefix = cand;
+        }
+    }
+
     std::map<std::string, ZipEntry> entries;
     std::set<std::string> seen;
     std::int64_t totalUncompressed = 0;
-    for (const auto &entry : raw) {
-        std::string name = entry.name;
-        if (entry.directory) {
+    for (const auto &item : named) {
+        std::string name = item.name;
+        if (!prefix.empty() && name.rfind(prefix, 0) == 0) name.erase(0, prefix.size());
+        const bool junk = isJunkEntry(name) || isJunkEntry(item.name);
+        if (item.directory) {
+            if (junk) continue;
             std::string dir = name;
             while (!dir.empty() && dir.back() == '/') dir.pop_back();
             dir = stripDotSlash(dir);
@@ -766,10 +817,10 @@ PackInfo PackStore::importZip(const std::string &zipPath) {
         fail.require(isSafeEntryName(name), "Unsafe ZIP path");
         fail.require(!seen.count(name), "Duplicate ZIP entry");
         seen.insert(name);
-        totalUncompressed += std::int64_t(entry.size);
+        totalUncompressed += std::int64_t(item.entry->size);
         fail.require(totalUncompressed <= kMaxTotalUncompressed, "Pack exceeds 2 GiB");
-        if (isJunkEntry(name)) continue;
-        ZipEntry normalized = entry;
+        if (junk) continue;
+        ZipEntry normalized = *item.entry;
         normalized.name = name;
         entries[name] = normalized;
     }
