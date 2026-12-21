@@ -1,0 +1,18 @@
+# Embed a binary catalog as a C array header.
+# Inputs: BIN, OUT, NAME (all passed via -D from add_custom_command).
+file(READ ${BIN} DATAHEX HEX)
+string(LENGTH ${DATAHEX} _len)
+math(EXPR _count "${_len} / 2")
+set(_bytes "")
+if(_count GREATER 0)
+  math(EXPR _last "${_count} - 1")
+  foreach(_i RANGE ${_last})
+    math(EXPR _off "${_i} * 2")
+    string(SUBSTRING ${DATAHEX} ${_off} 2 _pair)
+    string(APPEND _bytes "0x${_pair},")
+  endforeach()
+endif()
+set(_content "#pragma once\n")
+string(APPEND _content "static const unsigned char ${NAME}[] = {${_bytes}};\n")
+string(APPEND _content "static const unsigned int ${NAME}_len = ${_count};\n")
+file(WRITE ${OUT} "${_content}")
