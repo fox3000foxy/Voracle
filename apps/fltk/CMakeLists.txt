@@ -19,27 +19,70 @@ if(NOT FLTK_ROOT)
  endif()
 endif()
 set(FLTK_INCLUDE_DIR ${FLTK_ROOT}/include)
-set(FLTK_LIBRARY ${FLTK_ROOT}/lib/libfltk.a)
-set(FLTK_IMAGES_LIBRARY ${FLTK_ROOT}/lib/libfltk_images.a)
-# FLTK 1.4.5 splits image codec support: Fl_PNG_Image (in
-# libfltk_images.a) needs fltk_png_error from libfltk_png.a, which in
-# turn needs the renamed fltk_z_* zlib from libfltk_z.a. Link all three
-# when present (self-contained; no clash with the system zlib).
-foreach(_fltk_img png z jpeg)
- if(EXISTS ${FLTK_ROOT}/lib/libfltk_${_fltk_img}.a)
-  list(APPEND FLTK_IMAGES_LIBRARY ${FLTK_ROOT}/lib/libfltk_${_fltk_img}.a)
+# Prefer FLTK's own imported targets when the install provides a CMake
+# package (MSVC installs fltk.lib; MinGW/GNU installs libfltk.a -- the
+# exported targets carry the right codec/system dependencies either way).
+set(_voracle_fltk_imported OFF)
+if(FLTK_ROOT)
+ find_package(FLTK CONFIG QUIET HINTS ${FLTK_ROOT}
+  PATH_SUFFIXES CMake lib/cmake/fltk lib/cmake share/fltk share)
+endif()
+if(TARGET fltk::fltk AND TARGET fltk::images)
+ set(_voracle_fltk_imported ON)
+ set(FLTK_LIBRARY fltk::fltk)
+ set(FLTK_IMAGES_LIBRARY fltk::images)
+else()
+ # File fallback: GNU installs libfltk.a, MSVC installs fltk.lib, each
+ # either flat under lib/ or in a per-config lib/<config>/ subdir.
+ file(GLOB _fltk_core ${FLTK_ROOT}/lib/libfltk.a ${FLTK_ROOT}/lib/fltk.lib
+      ${FLTK_ROOT}/lib/*/libfltk.a ${FLTK_ROOT}/lib/*/fltk.lib)
+ file(GLOB _fltk_images ${FLTK_ROOT}/lib/libfltk_images.a ${FLTK_ROOT}/lib/fltk_images.lib
+      ${FLTK_ROOT}/lib/*/libfltk_images.a ${FLTK_ROOT}/lib/*/fltk_images.lib)
+ if(_fltk_core)
+  list(GET _fltk_core 0 FLTK_LIBRARY)
+ else()
+  set(FLTK_LIBRARY ${FLTK_ROOT}/lib/libfltk.a)
  endif()
-endforeach()
-if(NOT EXISTS ${FLTK_LIBRARY} OR NOT EXISTS ${FLTK_INCLUDE_DIR}/FL/Fl.H)
- message(FATAL_ERROR "FLTK static install not found at ${FLTK_ROOT}; build FLTK 1.4.5 static or set -DFLTK_ROOT=")
+ if(_fltk_images)
+  list(GET _fltk_images 0 FLTK_IMAGES_LIBRARY)
+ else()
+  set(FLTK_IMAGES_LIBRARY ${FLTK_ROOT}/lib/libfltk_images.a)
+ endif()
+ # FLTK 1.4.5 splits image codec support: Fl_PNG_Image (in the images
+ # lib) needs fltk_png_error from the png lib, which in turn needs the
+ # renamed fltk_z_* zlib; jpeg is separate. Link all present
+ # (self-contained; no clash with the system zlib).
+ foreach(_fltk_img png z jpeg)
+  file(GLOB _fltk_codec ${FLTK_ROOT}/lib/libfltk_${_fltk_img}.a ${FLTK_ROOT}/lib/fltk_${_fltk_img}.lib
+       ${FLTK_ROOT}/lib/*/libfltk_${_fltk_img}.a ${FLTK_ROOT}/lib/*/fltk_${_fltk_img}.lib)
+  if(_fltk_codec)
+   list(GET _fltk_codec 0 _fltk_codec_lib)
+   list(APPEND FLTK_IMAGES_LIBRARY ${_fltk_codec_lib})
+  endif()
+ endforeach()
+endif()
+if(NOT EXISTS ${FLTK_INCLUDE_DIR}/FL/Fl.H)
+ message(FATAL_ERROR "FLTK headers not found at ${FLTK_INCLUDE_DIR}; build FLTK 1.4.5 static or set -DFLTK_ROOT=")
+endif()
+if(NOT _voracle_fltk_imported AND NOT EXISTS ${FLTK_LIBRARY})
+ message(FATAL_ERROR "FLTK static library not found under ${FLTK_ROOT}/lib; build FLTK 1.4.5 static or set -DFLTK_ROOT=")
 endif()
 
 # Text shaping deps (HarfBuzz/FriBidi/FreeType): point VORACLE_DEPS_TEXT
 # at the headers/libs prefix.
 set(VORACLE_DEPS_TEXT "" CACHE PATH "HarfBuzz/FriBidi/FreeType/fontconfig headers prefix")
 set(VORACLE_HAS_SHAPING OFF)
-if(NOT WIN32 AND EXISTS ${VORACLE_DEPS_TEXT}/harfbuzz/hb.h AND EXISTS ${VORACLE_DEPS_TEXT}/fribidi/fribidi.h)
- set(VORACLE_HAS_SHAPING ON)
+# Accept an include root directly (deps-text style), a sysroot prefix
+# (…/include suffix), or the system include dir (CI: -dev packages).
+set(_voracle_text_include_root ${VORACLE_DEPS_TEXT})
+if(NOT WIN32)
+ foreach(_cand ${VORACLE_DEPS_TEXT} ${VORACLE_DEPS_TEXT}/include /usr/include /usr/local/include)
+  if(EXISTS ${_cand}/harfbuzz/hb.h AND EXISTS ${_cand}/fribidi/fribidi.h)
+   set(VORACLE_HAS_SHAPING ON)
+   set(_voracle_text_include_root ${_cand})
+   break()
+  endif()
+ endforeach()
 elseif(WIN32)
  # Windows shaping deps (harfbuzz/fribidi/freetype/fontconfig) may not
  # be present in the Windows toolchain; the frontend then falls back
@@ -164,8 +207,8 @@ add_library(voracle_shaping STATIC ${VORACLE_CORE_DIR}/shaping.cpp)
 target_include_directories(voracle_shaping PUBLIC ${VORACLE_CORE_DIR})
 if(VORACLE_HAS_SHAPING)
  target_compile_definitions(voracle_shaping PRIVATE VORACLE_HAS_SHAPING=1)
- target_include_directories(voracle_shaping PRIVATE ${VORACLE_DEPS_TEXT})
- target_include_directories(voracle_shaping PUBLIC ${VORACLE_DEPS_TEXT} ${VORACLE_DEPS_TEXT}/harfbuzz ${VORACLE_DEPS_TEXT}/fribidi ${VORACLE_DEPS_TEXT}/freetype2)
+ target_include_directories(voracle_shaping PRIVATE ${_voracle_text_include_root})
+ target_include_directories(voracle_shaping PUBLIC ${_voracle_text_include_root} ${_voracle_text_include_root}/harfbuzz ${_voracle_text_include_root}/fribidi ${_voracle_text_include_root}/freetype2)
 # Link the versioned runtime libs by path (isolated builds and CI both
 # have the runtime libs; -dev packages only add the unversioned links).
 # Glob only the target arch dir (a loose /lib/*/ glob would happily
@@ -308,6 +351,13 @@ else()
   target_compile_definitions(voracle_fltk_ui PUBLIC VORACLE_LINUX_ALSA=1)
  else()
   target_link_libraries(voracle_fltk_ui PUBLIC PkgConfig::PULSE PkgConfig::SAMPLERATE)
+ endif()
+ # main.cpp uses FontConfig directly on Linux (__has_include), even when
+ # shaping itself is off: link its versioned runtime lib explicitly.
+ file(GLOB _voracle_fontconfig_lib /lib/${CMAKE_LIBRARY_ARCHITECTURE}/libfontconfig.so.* /usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/libfontconfig.so.*)
+ if(_voracle_fontconfig_lib)
+  list(GET _voracle_fontconfig_lib 0 _voracle_fontconfig_lib)
+  target_link_libraries(voracle_fltk_ui PUBLIC ${_voracle_fontconfig_lib})
  endif()
  target_link_libraries(voracle_fltk_ui PUBLIC X11 Xcursor Xfixes Xrender Xinerama Xext)
 endif()

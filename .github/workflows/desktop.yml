@@ -44,7 +44,7 @@ jobs:
             --catalog-out android/app/src/main/assets/voice-catalog.json \
             --models-dir android/app/src/main/assets/beatrice-native
           test "$(find android/app/src/main/assets/beatrice-native -maxdepth 1 -name '*.weights' -type f | wc -l)" -eq 18
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_BUILD_FLTK=ON -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DFLTK_ROOT="$RUNNER_TEMP/fltk-install" -DVORACLE_DEPS_TEXT=/usr -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_BUILD_FLTK=ON -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DFLTK_ROOT="$RUNNER_TEMP/fltk-install" -DVORACLE_DEPS_TEXT=/usr/include -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - run: cmake --build build --parallel 2
       - run: cmake -S tests -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - run: cmake --build build-tests --parallel 2
