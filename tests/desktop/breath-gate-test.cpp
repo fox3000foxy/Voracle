@@ -13,8 +13,8 @@
 #include <chrono>
 #include <vector>
 
-#include "../engine/silero-vad/breath_gate.hpp"
-#include "../engine/silero-vad/silero_vad.hpp"
+#include "breath_gate.hpp"
+#include "silero_vad.hpp"
 
 static int failures = 0;
 #define CHECK(cond, ...)                                       \

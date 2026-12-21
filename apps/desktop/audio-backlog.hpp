@@ -20,7 +20,7 @@
 //    instead of letting it grow to seconds.
 //
 // The policy is pure logic (like audio-recovery.hpp) with no Qt or device
-// types, so desktop/audio-backlog-test.cpp can drive it through synthetic
+// types, so tests/desktop/audio-backlog-test.cpp can drive it through synthetic
 // overload/recovery sequences without audio hardware.
 #include <cstdint>
 

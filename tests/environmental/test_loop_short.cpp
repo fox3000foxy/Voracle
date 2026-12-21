@@ -1,4 +1,4 @@
-#include "../ambience_stream.h"
+#include "ambience_stream.h"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif

@@ -1,45 +1,44 @@
 cmake_minimum_required(VERSION 3.22)
 project(voracle_android LANGUAGES C CXX)
 
-if(NOT EXISTS "${RNNOISE_ROOT}/src/rnnoise_data.c")
-    message(FATAL_ERROR "Set -PrnnoiseRoot to the prepared RNNoise source tree")
-endif()
-add_library(rnnoise STATIC)
-foreach(source denoise rnn pitch kiss_fft celt_lpc nnet nnet_default parse_lpcnet_weights rnnoise_data rnnoise_tables)
-    target_sources(rnnoise PRIVATE "${RNNOISE_ROOT}/src/${source}.c")
-endforeach()
-target_include_directories(rnnoise PUBLIC "${RNNOISE_ROOT}/include" PRIVATE "${RNNOISE_ROOT}/src")
-target_compile_definitions(rnnoise PRIVATE RNNOISE_BUILD)
-set_target_properties(rnnoise PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# Shared native cores (2.5.0 architecture refactor, phase 1): Beatrice,
+# Silero VAD and RNNoise are defined once in cmake/VoracleNative.cmake (the
+# same module the desktop build uses) and linked into the JNI libraries
+# below. Library file names are unchanged (libvoracle_beatrice.so,
+# libvoracle_silero.so, libvoracle_noise.so, libvoracle_environment.so);
+# -O3 and PIC are applied exactly as before.
+set(VORACLE_NATIVE_PIC ON)
+get_filename_component(VORACLE_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." ABSOLUTE)
+include("${VORACLE_REPO_ROOT}/cmake/VoracleNative.cmake")
 
-target_compile_options(rnnoise PRIVATE -O3)
+# RNNoise: in-tree third_party/rnnoise by default; -DRNNOISE_ROOT (Gradle
+# -PrnnoiseRoot) still accepted for historical compatibility.
+voracle_add_rnnoise_core()
+target_compile_options(voracle_rnnoise_core PRIVATE -O3)
 
 # Beatrice 20k RNNoise JNI (com.fox3000foxy.voracle.audio.RnNoise).
-# Reuses the rnnoise static target above; no engine/ changes.
 add_library(voracle_noise SHARED noise_jni.cpp)
-target_link_libraries(voracle_noise PRIVATE rnnoise)
+target_link_libraries(voracle_noise PRIVATE voracle_rnnoise_core)
 
-# Environmental audio DSP and local Opus decoder (shared engine; see
-# engine/audio_post_processing). Same relative style as BEATRICE_ROOT below.
+# Environmental audio DSP and local Opus decoder (shared effects; see
+# effects/environmental).
 set(VORACLE_ENABLE_OPUS ON CACHE BOOL "Build local Ogg Opus decoder" FORCE)
-get_filename_component(AUDIO_POST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../engine/audio_post_processing" ABSOLUTE)
+get_filename_component(AUDIO_POST_ROOT "${VORACLE_REPO_ROOT}/effects/environmental" ABSOLUTE)
 add_subdirectory("${AUDIO_POST_ROOT}" "${CMAKE_BINARY_DIR}/audio_post_processing")
 add_library(voracle_environment SHARED "${AUDIO_POST_ROOT}/environment_jni.cpp")
 target_link_libraries(voracle_environment PRIVATE voracle_environment_renderer)
 
-# Silero VAD breath gate (shared engine; see engine/silero-vad). No ONNX Runtime.
-get_filename_component(SILERO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../engine/silero-vad" ABSOLUTE)
-add_library(voracle_silero SHARED silero_jni.cpp "${SILERO_ROOT}/silero_vad.cpp" "${SILERO_ROOT}/silero_weights.cpp" "${SILERO_ROOT}/breath_gate.cpp")
-target_include_directories(voracle_silero PRIVATE "${SILERO_ROOT}")
-target_compile_features(voracle_silero PRIVATE cxx_std_17)
-target_compile_options(voracle_silero PRIVATE -O3)
+# Silero VAD breath gate (shared core; see effects/silero-vad). No ONNX Runtime.
+voracle_add_silero_core()
+target_compile_options(voracle_silero_core PRIVATE -O3)
+add_library(voracle_silero SHARED silero_jni.cpp)
+target_link_libraries(voracle_silero PRIVATE voracle_silero_core)
 
 # Shared desktop/mobile Beatrice engine.
-get_filename_component(BEATRICE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../engine/beatrice" ABSOLUTE)
 if(NOT EXISTS "${POCKETFFT_ROOT}/pocketfft_hdronly.h")
     message(FATAL_ERROR "Set -PpocketfftRoot to the pocketfft header directory")
 endif()
-add_library(voracle_beatrice SHARED beatrice_jni.cpp "${BEATRICE_ROOT}/stream.cpp")
-target_include_directories(voracle_beatrice PRIVATE "${BEATRICE_ROOT}" "${POCKETFFT_ROOT}")
-target_compile_features(voracle_beatrice PRIVATE cxx_std_17)
-target_compile_options(voracle_beatrice PRIVATE -O3)
+voracle_add_beatrice_core()
+target_compile_options(voracle_beatrice_core PRIVATE -O3)
+add_library(voracle_beatrice SHARED beatrice_jni.cpp)
+target_link_libraries(voracle_beatrice PRIVATE voracle_beatrice_core)

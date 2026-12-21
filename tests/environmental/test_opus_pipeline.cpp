@@ -1,6 +1,6 @@
-#include "../opus_decoder.h"
-#include "../resampler.h"
-#include "../mixer.h"
+#include "opus_decoder.h"
+#include "resampler.h"
+#include "mixer.h"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif

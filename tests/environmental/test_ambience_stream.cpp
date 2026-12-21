@@ -1,5 +1,5 @@
-#include "../spsc_audio_ring.h"
-#include "../ambience_stream.h"
+#include "spsc_audio_ring.h"
+#include "ambience_stream.h"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif

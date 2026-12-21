@@ -1,4 +1,4 @@
-#include "../environment_renderer.h"
+#include "environment_renderer.h"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif

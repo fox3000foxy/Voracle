@@ -6,7 +6,7 @@
 // and, on the affected machine, costs seconds (mostly in audioInputs(): Qt
 // activates an IAudioClient and probes formats for every device). The raw
 // MMDevice calls take milliseconds. Capture/playback are native WASAPI too
-// now (desktop/windows-wasapi.hpp); this header provides *enumeration*,
+// now (platform/windows/windows-wasapi.hpp); this header provides *enumeration*,
 // *presence checks* and the RAII COM helpers they share, whose results are
 // byte-compatible with what Qt reports (the optional Qt cross-check licence
 // below):

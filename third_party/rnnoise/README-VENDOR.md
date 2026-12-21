@@ -1,4 +1,4 @@
-# vendor/rnnoise — provenance de l'arbre RNNoise préparé
+# third_party/rnnoise — provenance de l'arbre RNNoise préparé
 
 Arbre RNNoise 0.2 préparé pour le build Android (arm64-v8a), assemblé le
 09/12/2026. Voir `MODELS.md` (section RNNoise) pour le détail complet et

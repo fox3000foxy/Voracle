@@ -4,7 +4,7 @@ import com.fox3000foxy.voracle.hook.StreamResampler
 
 /**
  * Post-Beatrice breath gate (optional, default OFF): delegates the DSP to the
- * shared C++ engine (engine/silero-vad) via JNI and feeds it the output
+ * shared C++ engine (effects/silero-vad) via JNI and feeds it the output
  * downsampled to 16 kHz. Mirrors the desktop gate exactly (hysteresis,
  * lookahead, hangover, adjustable floor).
  *

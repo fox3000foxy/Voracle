@@ -1,5 +1,8 @@
 # Unified native Voracle roadmap
 
+> **2.5.0 phase 1 (this refactor):** directories reorganized — `core/beatrice`, `effects/silero-vad`, `effects/environmental`, `third_party/{rnnoise,codecs}`, `platform/windows`, `apps/desktop`, `tests/{desktop,beatrice,environmental}`, shared `cmake/VoracleNative.cmake` + root `CMakeLists.txt`. Historical entries below keep the paths as written at the time. See `/partitions/donnees/builds/voracle-250/report.md` (outside the repo) and `docs/technical-debt.md`.
+
+
 The public repository is the shared source of truth for Android, Windows and Linux.
 Private voice assets, branding and artifacts remain outside this repository.
 

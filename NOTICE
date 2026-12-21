@@ -4,7 +4,7 @@ Copyright 2026 Foxy (fox3000foxy) and contributors
 The original Voracle source code is licensed under the Apache License,
 Version 2.0.
 
-Voracle uses Beatrice, RNNoise, PocketFFT, Opus, Ogg and Silero VAD (weights reimplemented in engine/silero-vad, MIT, Copyright (c) 2020-present Silero Team; see engine/silero-vad/LICENSE). Third-party components retain their respective licenses
+Voracle uses Beatrice, RNNoise, PocketFFT, Opus, Ogg and Silero VAD (weights reimplemented in effects/silero-vad, MIT, Copyright (c) 2020-present Silero Team; see effects/silero-vad/LICENSE). Third-party components retain their respective licenses
 and copyright notices. See docs/legacy/model-licenses/NOTICE for model
 attributions and licensing details.
 

@@ -18,7 +18,7 @@ Prepare the public native weights as described in the root README.
 From this directory:
 
 ```bash
-gradle :app:assembleDebug -PpocketfftRoot=/path/to/pocketfft -PrnnoiseRoot="$(realpath ../vendor/rnnoise)"
+gradle :app:assembleDebug -PpocketfftRoot=/path/to/pocketfft -PrnnoiseRoot="$(realpath ../third_party/rnnoise)"
 ```
 
 The APK bundles shared FP32 weights and fifteen speaker conditioning records.

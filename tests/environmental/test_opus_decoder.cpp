@@ -1,4 +1,4 @@
-#include "../opus_decoder.h"
+#include "opus_decoder.h"
 #include <cmath>
 #include <cstdio>
 #include <vector>

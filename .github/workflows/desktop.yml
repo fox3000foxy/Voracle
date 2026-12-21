@@ -1,10 +1,10 @@
 name: Desktop build
 on:
   push:
-    paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
+    paths: ['apps/desktop/**', 'core/**', 'effects/**', 'platform/**', 'tests/**', 'third_party/**', 'cmake/**', 'CMakeLists.txt', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
     tags: ['v2.4.9-ci-*', 'v2.4.9']
   pull_request:
-    paths: ['desktop/**', 'engine/**', 'vendor/**', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
+    paths: ['apps/desktop/**', 'core/**', 'effects/**', 'platform/**', 'tests/**', 'third_party/**', 'cmake/**', 'CMakeLists.txt', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
   workflow_dispatch:
 jobs:
   linux:
@@ -39,7 +39,7 @@ jobs:
             --catalog-out android/app/src/main/assets/voice-catalog.json \
             --models-dir android/app/src/main/assets/beatrice-native
           test "$(find android/app/src/main/assets/beatrice-native -maxdepth 1 -name '*.weights' -type f | wc -l)" -eq 18
-      - run: cmake -S desktop -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - run: cmake --build build --parallel 2
       - name: Package Linux
         run: |
@@ -52,7 +52,7 @@ jobs:
           build/audio-backlog-test
           build/windows-wasapi-test
           build/startup-timing-test
-          python3 desktop/single-instance-test.py build/single-instance-test
+          python3 tests/desktop/single-instance-test.py build/single-instance-test
           build/device-refresh-test
           build/breath-gate-test
           python3 tools/voice-pack-fixtures.py "$RUNNER_TEMP/voice-pack-fixtures"
@@ -100,7 +100,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $count = (Get-ChildItem android/app/src/main/assets/beatrice-native/*.weights | Measure-Object).Count
           if ($count -ne 18) { throw "Expected 18 staged model files, got $count" }
-      - run: cmake -S desktop -B build -A ${{ matrix.platform }} -DVORACLE_SIMD=${{ matrix.simd }} -DVCPKG_TARGET_TRIPLET=${{ matrix.arch }}-windows "-DPOCKETFFT_ROOT=$env:GITHUB_WORKSPACE/pocketfft" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+      - run: cmake -S . -B build -A ${{ matrix.platform }} -DVORACLE_SIMD=${{ matrix.simd }} -DVCPKG_TARGET_TRIPLET=${{ matrix.arch }}-windows "-DPOCKETFFT_ROOT=$env:GITHUB_WORKSPACE/pocketfft" "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
       - run: cmake --build build --config Release --parallel 2
       - name: Package Windows
         shell: pwsh
@@ -123,7 +123,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/startup-timing-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python desktop/single-instance-test.py build/Release/single-instance-test.exe
+          python tests/desktop/single-instance-test.py build/Release/single-instance-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & build/Release/device-refresh-test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

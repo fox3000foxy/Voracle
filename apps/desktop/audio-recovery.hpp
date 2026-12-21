@@ -6,7 +6,7 @@
 // thread influences it indirectly through the worker's stop flag and the
 // device-available wakeup. The controller itself is pure logic (like
 // locale.hpp) so the retry policy is unit-testable without audio devices:
-// desktop/audio-recovery-test.cpp drives it through every transition.
+// tests/desktop/audio-recovery-test.cpp drives it through every transition.
 //
 // Recovery only engages while the user intends capture to keep running
 // (`wantsCapture`, set by startRequested() and cleared by stopRequested(),

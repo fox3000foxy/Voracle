@@ -16,7 +16,7 @@ import java.security.MessageDigest
  *
  * JNI contract: class `com.fox3000foxy.voracle.EnvironmentalEffects` and its
  * five `native*` methods are bound by name/descriptor from
- * `engine/audio_post_processing/environment_jni.cpp`; keep them unchanged.
+ * `effects/environmental/environment_jni.cpp`; keep them unchanged.
  */
 class EnvironmentalEffects private constructor(private var handle: Long) : AutoCloseable {
     class Choice(@JvmField val id: String, @JvmField val label: String)

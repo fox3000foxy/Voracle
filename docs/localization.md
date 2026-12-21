@@ -17,17 +17,17 @@ fallback language everywhere.
   `res/xml/locales_config.xml` declares all sixteen for the per-app language
   picker on Android 13+.
 - **Qt desktop (Windows/Linux)**: Qt translation catalogs.
-  `desktop/translations/voracle_<lang>.ts` (117 messages per catalog in the
+  `apps/desktop/translations/voracle_<lang>.ts` (117 messages per catalog in the
   `Window`, `AudioWorker` and `VoicePackStore` contexts,
   172 keys on Android) are compiled to
   `.qm` at build time with `qt_add_translations` and embedded in the binary
   under `:/voracle/translations/`, so no external translation files are
-  needed in the Windows or Linux packages. `desktop/locale.hpp` normalizes
+  needed in the Windows or Linux packages. `apps/desktop/locale.hpp` normalizes
   the system locale (`QLocale::system()`) and selects: exact match, then bare
   language (`fr_CA` → `fr`, `zh_TW` → `zh`, `ar_EG` → `ar`), then English.
   A key missing from a catalog falls back to the English source string; a
   missing catalog falls back to English too. The supported list lives in
-  `desktop/CMakeLists.txt` (`VORACLE_LANGS`) and `desktop/main.cpp`.
+  `apps/desktop/CMakeLists.txt` (`VORACLE_LANGS`) and `apps/desktop/main.cpp`.
 - **Arabic (RTL)**: Android mirrors the layout automatically for `ar`
   locales. The desktop build sets `Qt::RightToLeft` layout direction when
   the resolved language is `ar`. Android heading letter-spacing is disabled
@@ -58,9 +58,9 @@ externalized on both platforms; log output stays in English. The obsolete
 
 - Android: add `res/values-<lang>/strings.xml` with the same keys, and add
   `<locale android:name="<lang>"/>` to `res/xml/locales_config.xml`.
-- Desktop: add `desktop/translations/voracle_<lang>.ts`, add `<lang>` to
-  `VORACLE_LANGS` in `desktop/CMakeLists.txt`, and to the supported list in
-  `desktop/main.cpp`.
+- Desktop: add `apps/desktop/translations/voracle_<lang>.ts`, add `<lang>` to
+  `VORACLE_LANGS` in `apps/desktop/CMakeLists.txt`, and to the supported list in
+  `apps/desktop/main.cpp`.
 
 ## Tests
 

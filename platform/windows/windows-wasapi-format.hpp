@@ -4,7 +4,7 @@
 //
 // The code in this header has no Win32/COM dependency at all (only <cstdint>
 // and friends), so it compiles and is unit-tested on every platform
-// (desktop/windows-wasapi-test.cpp). The WASAPI backend feeds it the fields
+// (tests/desktop/windows-wasapi-test.cpp). The WASAPI backend feeds it the fields
 // of the endpoint mix format returned by IAudioClient::GetMixFormat and asks
 // it to decode capture packets to mono float and to encode mono float render
 // frames back into the endpoint's sample format. Nothing here ever invents a

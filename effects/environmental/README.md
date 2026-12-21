@@ -8,7 +8,7 @@ Sample rate is provided by the caller (tested 24/48 kHz).
 Build and test on Stella:
 
 ```sh
-cmake -S engine/audio_post_processing -B /tmp/voracle-audio-dsp-build
+cmake -S effects/environmental -B /tmp/voracle-audio-dsp-build
 cmake --build /tmp/voracle-audio-dsp-build -j2
 ctest --test-dir /tmp/voracle-audio-dsp-build --output-on-failure
 ```
@@ -38,7 +38,7 @@ Opus/Ogg decoding always runs on a separate worker, not inside the audio path.
 Host build with codecs:
 
 ```sh
-cmake -S engine/audio_post_processing -B /tmp/voracle-audio-codecs-build -DVORACLE_ENABLE_OPUS=ON
+cmake -S effects/environmental -B /tmp/voracle-audio-codecs-build -DVORACLE_ENABLE_OPUS=ON
 cmake --build /tmp/voracle-audio-codecs-build -j3
 ctest --test-dir /tmp/voracle-audio-codecs-build --output-on-failure
 /tmp/voracle-audio-codecs-build/test_opus_pipeline path/to/foret-lisiere.opus
@@ -91,7 +91,7 @@ Android SDK platforms and the NDK are not installed (only platform-tools).
 ## Voracle Private Android integration
 
 The module is integrated into the `feature/private-public-alignment`
-worktree under `engine/audio_post_processing` (moved there from the
+worktree under `effects/environmental` (moved there from the
 Android-specific path in 2.4.4 phase 1; both CMake consumers updated). Its JNI
 entry point uses `com.fox3000foxy.voracle.EnvironmentalEffects`; it is not the
 Beatrice reference app bridge.

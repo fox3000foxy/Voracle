@@ -6,7 +6,7 @@ the safe Android extensions made from it. No version bump, no model/device
 hot-swaps. This tree is the 2.4.4-derived desktop-recovery worktree
 (recovery/tray work preserved); the pilot (`voracle-breath-test/REPORT.md`)
 inspected an older private tree plus the public pack, and its pipeline
-description was re-verified against this tree's `desktop/live.hpp` before
+description was re-verified against this tree's `apps/desktop/live.hpp` before
 implementation (same stage order and defaults; the recovery loop and tray are
 additions around the same `liveAudio` core).
 
@@ -71,7 +71,7 @@ vowel recording was available locally to check (the local `Record*.wav`
 clips are ~10 s speech, used below only as a loud-window sanity check),
 so do not claim the defect was reproduced on real sustained vowels.
 
-Fix (shared `engine/silero-vad/breath_gate.*`, same code on desktop and
+Fix (shared `effects/silero-vad/breath_gate.*`, same code on desktop and
 Android via JNI; no new model or dependency, fixed-size state only, no
 allocation/lock in the callback, 70 ms ring and bit-exact bypass
 unchanged): a voicing analysis of the 16 kHz side signal every 10 ms over
@@ -140,7 +140,7 @@ closes).
 
 The pinned model is Silero VAD v5.1.2 ONNX, SHA-256
 `2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f`
-(MIT, Silero Team; license in `engine/silero-vad/LICENSE`). Runtime options
+(MIT, Silero Team; license in `effects/silero-vad/LICENSE`). Runtime options
 were inspected before choosing:
 
 - System `libonnxruntime.so.1.21` on the build host: 16 MiB shared library,
@@ -153,7 +153,7 @@ were inspected before choosing:
   (reflect-pad, basis correlation, 4 frames) -> 4 encoder convolutions ->
   one LSTM step -> sigmoid decoder. Parity is bit-close: max probability
   error 4.5e-07 across silence/sine/burst/noise golden sequences (see
-  `desktop/breath-gate-test.cpp`). The shipped `engine/silero-vad/` core is
+  `tests/desktop/breath-gate-test.cpp`). The shipped `effects/silero-vad/` core is
   that implementation; `generate_weights.py` re-extracts the weights from the
   pinned ONNX and refuses any other file hash. No ONNX Runtime dependency
   remains on either platform (weights are compiled in; the desktop binary
@@ -165,7 +165,7 @@ is the fixed 70 ms ring; zero when bypassed.
 
 ## Hot (live) settings
 
-Desktop settings live in `LiveSettings` (`desktop/live-settings.hpp`):
+Desktop settings live in `LiveSettings` (`apps/desktop/live-settings.hpp`):
 UI-thread relaxed atomic stores, audio-thread per-frame loads with clamping
 and click-free ramps (gain/mix/strength interpolated across each 10 ms
 frame). No locks, no per-frame allocation, no capture restart. Verified with
@@ -199,7 +199,7 @@ a 300 ms hot-writer hammer (16M reads, also clean under ThreadSanitizer).
 - **Gain smoothing.** Input/output gains ramp per 20 ms block instead of
   jumping; steady-state values (including the gain==1 exact case) unchanged.
 - **Breath gate.** `audio/BreathGate.kt` + `voracle_silero` JNI library built
-  from the same `engine/silero-vad` sources. Settings keys `breathGate`
+  from the same `effects/silero-vad` sources. Settings keys `breathGate`
   (default false) and `breathAttenuation` (default 16) are read per block,
   so both are hot; the advanced page gained the section, toggle and slider
   in all 16 locales.

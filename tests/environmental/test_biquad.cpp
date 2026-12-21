@@ -1,4 +1,4 @@
-#include "../equalizer.h"
+#include "equalizer.h"
 #include <algorithm>
 #ifdef NDEBUG
 #undef NDEBUG

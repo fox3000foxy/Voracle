@@ -1,5 +1,5 @@
-#include "../resampler.h"
-#include "../mixer.h"
+#include "resampler.h"
+#include "mixer.h"
 #include <algorithm>
 #ifdef NDEBUG
 #undef NDEBUG

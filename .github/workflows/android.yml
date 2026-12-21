@@ -12,16 +12,18 @@ on:
     tags: ['v2.4.9-ci-*', 'v2.4.9']
     paths:
       - 'android/**'
-      - 'engine/**'
-      - 'vendor/rnnoise/**'
+      - 'core/**'
+      - 'effects/**'
+      - 'third_party/**'
       - 'tools/official-flamingo-pack.py'
       - 'tools/voice-pack-fixtures.py'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
       - 'android/**'
-      - 'engine/**'
-      - 'vendor/rnnoise/**'
+      - 'core/**'
+      - 'effects/**'
+      - 'third_party/**'
       - 'tools/official-flamingo-pack.py'
       - 'tools/voice-pack-fixtures.py'
       - '.github/workflows/android.yml'
@@ -74,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
-            if gradle :app:testDebugUnitTest :app:assembleRelease --console=plain --no-daemon -PrnnoiseRoot="$GITHUB_WORKSPACE/vendor/rnnoise" -PpocketfftRoot="$RUNNER_TEMP/pocketfft" 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
+            if gradle :app:testDebugUnitTest :app:assembleRelease --console=plain --no-daemon -PrnnoiseRoot="$GITHUB_WORKSPACE/third_party/rnnoise" -PpocketfftRoot="$RUNNER_TEMP/pocketfft" 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"; then
               exit 0
             fi
             if [[ "$attempt" == 3 ]] || ! grep -Eq '429.*Too Many Requests|Too Many Requests.*429' "$RUNNER_TEMP/gradle-build.log"; then
