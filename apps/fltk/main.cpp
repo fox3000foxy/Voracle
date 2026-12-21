@@ -45,7 +45,9 @@
 #include <FL/Fl_Native_File_Chooser.H>
 #include <FL/fl_ask.H>
 #include <FL/Fl_File_Chooser.H>
-#include <unistd.h>
+#ifndef _WIN32
+#include <unistd.h>  // readlink("/proc/self/exe") below (POSIX path only)
+#endif
 
 #include <atomic>
 #include <chrono>
