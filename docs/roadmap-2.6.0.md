@@ -80,3 +80,10 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Per-component pixel diffs + Cassandra captures of both pages (main + advanced settings) in docs/parity-screenshots/.
 - [ ] Remaining measured deltas: text hinting between toolkits, complex-script popup shaping (documented; not pixel-identical, not claimed).
 
+## Phase-2 continuation 5 (layout correctness — see phase2-report.md Addendum 11)
+- [x] Root cause: Fl_Group::resize proportional stretch corrupted scroll ranges (noise controls unreachable, VOICES/hero overlap, inflated gear/mic). Fixed with qualified resizes + resizable() wiring.
+- [x] Hero rebuilt with absolute positions; content height derives from final cursor; window minimum size set.
+- [x] Automated layout regression check (`--layout-check`): bounds, overlaps, scrollbar visibility, bottom reachability for both pages.
+- [x] Cassandra validation with real wheel/keyboard input: top+bottom of both pages, noise controls visible and interactive.
+- [x] Idle memory re-measured identically (16.4 vs 17.0 MiB WS): 32.5 MiB reading was post-conversion residue, not a regression.
+

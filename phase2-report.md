@@ -1086,3 +1086,70 @@ Validated live on Cassandra: idle WS 32.5 MiB / private 3.55 MiB
 (session 2, model unloaded), both pages render, gear navigates to
 settings, Back returns. Qt frontend, audio engine and optimizations
 untouched; isolated Release build, ≤2 workers; no push, no version bump.
+
+## Addendum 11 — Layout correctness round (2026-12-21): proportional resize corruption
+
+Manual acceptance of `9f18d4c` reported: noise controls invisible,
+scrollbar not scrolling, VOICES header overlapping the hero, mic/gear
+still differing. Root cause found and fixed — all four symptoms share
+one mechanism:
+
+**`Fl_Group::resize()` stretches children proportionally.**
+`Fl_Group` defaults `resizable_ = this` (Fl_Group.cxx:357). Its
+Part-2 resize path rescales every child between the resizable's
+bounds. Every `size()` call on an inner group therefore silently
+rescaled/moved all children. Concretely, at the measured
+`dpiScale=1.0421` on this host:
+
+- `mainInner->size(viewW, ...)` stretched children x1.22 vertically
+  (hero 61→73 px) while the declared height stayed 767 vs a real
+  content bottom of 872 px: the last ~105 px (noise panels) lay
+  outside the scrollable range entirely — unreachable at any scroll
+  position (verified live: max scroll stopped at the NOISE REDUCTION
+  label).
+- The hero's cumulative advances ended 17 px above its 59 px panel
+  bottom, so VOICES overlapped the hero border.
+- Gear/mic widgets were inflated by the same stretch (32→40 px,
+  mic ink overflow), compounding their apparent mismatch.
+
+Fixes (all in `apps/fltk/main.cpp`, audio untouched):
+
+- All bounds-only resizes now use qualified
+  `Fl_Widget::resize(...)` (inner groups, env panel, settings inner,
+  hero regrow) — no child propagation.
+- `resizable()` wiring: page groups stretch their `Fl_Scroll`, the
+  scroll areas stretch nothing, so window growth never rescales
+  content.
+- Hero block rewritten with explicit absolute positions from the
+  panel top (panel 59 px; mic 40x40 at (+9,+8); info column at +57;
+  cursor resumes at panel bottom + 6). Content height is now set
+  from the final cursor and equals the sum of advances.
+- Window minimum size (`size_range(350,420)`, Qt `minimumWidth(350)`).
+
+Automated regression test: `voracle-fltk --layout-check` asserts for
+both pages: children inside declared bounds, no sibling overlaps
+(panel containment allowed), scrollbar visible when content overflows,
+and bottom reachable after max scroll (`App::layoutCheck`). It failed
+with 7 violations on the broken layout and passes now; `--smoke`
+still passes.
+
+Validation (Cassandra, session 2, real wheel + keyboard input):
+top and bottom of the main page captured before/after scrolling
+(`fltk-layout-*.png`, `fltk-win-layout-*.png`): noise panels visible
+and reachable; keyboard Tab reaches the Start/Stop button at the
+bottom (`fltk-win-layout-interactive.png` shows "Stop" after
+activation). Settings page top/bottom likewise scroll correctly
+(layout check covers it; Linux captures in this round).
+
+Memory note (idle WS 15.23 → 32.5 MiB claim): re-measured under
+identical conditions (same session 2, isolated profiles, 7 s settle):
+previous build 16.44 MiB WS / 3.29 MiB private; corrected build
+16.99 / 3.43 MiB — identical within noise. The 32.5 MiB reading was
+taken immediately after a conversion run (models/effect resident,
+working set not yet trimmed). No memory regression from the layout
+changes.
+
+Corrected exe for manual acceptance:
+`C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-layout\voracle-fltk.exe`
+(SHA-256 `EBB0ABD5137B3816CC08A2E1157D3ED155451EB3E4625BFFFEF806CAE73E7BDF`).
+Qt frontend and audio engine untouched; no push, no version bump.

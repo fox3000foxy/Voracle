@@ -687,6 +687,9 @@ struct App {
     struct Fl_WidgetTag {};
     Fl_Widget *heroPanel_ = nullptr;
     Fl_Group *mainInner_ = nullptr;
+    Fl_Group *settingsInner_ = nullptr;
+    Fl_Scroll *mainScroll_ = nullptr;
+    Fl_Scroll *settingsScroll_ = nullptr;
     int heroBottom0_ = 0;
     int statusBoxW_ = 0;
     int heroLines_ = 1;
@@ -785,10 +788,82 @@ struct App {
                     if (c && c != heroPanel_ && c->y() >= heroBottom0_)
                         c->position(c->x(), c->y() + delta);
                 }
-                mainInner_->size(mainInner_->w(), mainInner_->h() + delta);
+                mainInner_->Fl_Widget::resize(mainInner_->x(), mainInner_->y(),
+                                               mainInner_->w(), mainInner_->h() + delta);
                 if (status) status->redraw();
             }
         }
+    }
+
+    // Layout regression check (run by --layout-check): every child of
+    // each scroll page must fit the declared content bounds, must not
+    // overlap siblings (containment by panels is allowed), and the
+    // last row must be reachable by scrolling to the very bottom.
+    // Returns the number of violations found (0 = pass).
+    int layoutCheck() {
+        int fails = 0;
+        auto inside = [](int ax, int ay, int aw, int ah,
+                         int bx, int by, int bw, int bh) {
+            return ax <= bx && ay <= by && bx + bw <= ax + aw && by + bh <= ay + ah;
+        };
+        struct Page { Fl_Group *inner; Fl_Scroll *scroll; const char *name; };
+        const Page pages[] = {{mainInner_, mainScroll_, "main"},
+                              {settingsInner_, settingsScroll_, "settings"}};
+        for (const auto &pg : pages) {
+            if (!pg.inner || !pg.scroll) { ++fails; continue; }
+            int bottom = 0;
+            for (int i = 0; i < pg.inner->children(); ++i) {
+                Fl_Widget *c = pg.inner->child(i);
+                bottom = std::max(bottom, c->y() + c->h());
+                if (c->x() < 0 || c->x() + c->w() > pg.inner->w()) {
+                    std::printf("[layout] FAIL %s child %d x-range %d..%d exceeds width %d\n",
+                                pg.name, i, c->x(), c->x() + c->w(), pg.inner->w());
+                    ++fails;
+                }
+            }
+            if (bottom > pg.inner->h() + 1) {
+                std::printf("[layout] FAIL %s content bottom %d exceeds declared height %d "
+                            "(unreachable tail)\n", pg.name, bottom, pg.inner->h());
+                ++fails;
+            }
+            for (int i = 0; i < pg.inner->children(); ++i) {
+                const Fl_Widget *a = pg.inner->child(i);
+                for (int j = i + 1; j < pg.inner->children(); ++j) {
+                    const Fl_Widget *b = pg.inner->child(j);
+                    const bool overlap = a->x() < b->x() + b->w() && b->x() < a->x() + a->w() &&
+                                         a->y() < b->y() + b->h() && b->y() < a->y() + a->h();
+                    if (!overlap) continue;
+                    if (inside(a->x(), a->y(), a->w(), a->h(), b->x(), b->y(), b->w(), b->h()) ||
+                        inside(b->x(), b->y(), b->w(), b->h(), a->x(), a->y(), a->w(), a->h()))
+                        continue;  // panel containing its controls
+                    std::printf("[layout] FAIL %s overlap child %d (%d,%d,%dx%d) x child %d (%d,%d,%dx%d)\n",
+                                pg.name, i, a->x(), a->y(), a->w(), a->h(),
+                                j, b->x(), b->y(), b->w(), b->h());
+                    ++fails;
+                }
+            }
+            // Scrollbar sanity: a taller-than-viewport page must have a
+            // visible scrollbar; scrolling to the bottom must bring the
+            // content bottom inside the viewport.
+            if (pg.inner->h() > pg.scroll->h() && !pg.scroll->scrollbar.visible()) {
+                std::printf("[layout] FAIL %s scrollbar hidden despite overflowing content\n", pg.name);
+                ++fails;
+            }
+            pg.scroll->scroll_to(0, 1 << 20);
+            Fl::wait(0.05);
+            Fl::wait(0.05);
+            const int viewBottom = pg.scroll->y() + pg.scroll->h();
+            const int contentScreenBottom = bottom + pg.inner->y();
+            if (contentScreenBottom > viewBottom + 2) {
+                std::printf("[layout] FAIL %s bottom unreachable: content bottom %d > viewport bottom %d after max scroll\n",
+                            pg.name, contentScreenBottom, viewBottom);
+                ++fails;
+            }
+            pg.scroll->scroll_to(0, 0);
+            Fl::wait(0.05);
+        }
+        std::printf("[layout] %s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
+        return fails;
     }
 
     // Qt objectName roles from the stylesheet.
@@ -938,7 +1013,7 @@ struct App {
         panel->clear();
         panel->begin();
         if (envId_ == "off") {
-            panel->size(w, 0);
+            panel->Fl_Widget::resize(panel->x(), panel->y(), w, 0);
             panel->end();
             panel->redraw();
             return;
@@ -999,7 +1074,7 @@ struct App {
             },
             this);
         panel->add(reset);
-        panel->size(w, (nextY - y) + S(32));
+        panel->Fl_Widget::resize(panel->x(), panel->y(), w, (nextY - y) + S(32));
         panel->end();
         panel->redraw();
     }
@@ -1609,6 +1684,7 @@ int main(int argc, char **argv) {
     Fl::scrollbar_size(app.S(13));
     const int W = app.S(390), H = app.S(620);
     auto *win = new Fl_Window(W, H, "Voracle");
+    win->size_range(app.S(350), app.S(420));  // Qt minimumWidth(350) + usable height
     win->color(fl_rgb_color(0x0d, 0x11, 0x19));
     app.window = win;
     win->begin();
@@ -1632,6 +1708,11 @@ int main(int argc, char **argv) {
     mainScroll->scrollbar.slider_size(0.6f);
     auto *mainInner = new Fl_Group(0, 0, viewW, H);
     app.mainInner_ = mainInner;
+    app.mainScroll_ = mainScroll;
+    // Window growth must stretch the scroll area, never its content:
+    // Fl_Group::resize otherwise rescales children proportionally.
+    mainPage->resizable(mainScroll);
+    mainScroll->resizable(nullptr);
     mainPage->begin();
     mainScroll->begin();
     mainInner->begin();
@@ -1656,41 +1737,45 @@ int main(int argc, char **argv) {
     mainInner->add(settingsBtn);
     app.settingsButton = settingsBtn;
 
-    // Qt hero panel: contents margins ~10px, 40x40 Mic, info layout
-    // spacing 2 between subheading (15px) and status word-wrap label.
-    // Qt panel(): QFrame#panel contents margins (9,8,9,8); hero height
-    // = 8+40+8 = 56 + 1px borders = 58, but the subheading(15px bold,
-    // ~22px line) + spacing 2 + status line (~18px) stack is 42px, so
-    // the measured Qt hero is 59px tall. Mic at content origin (9,8).
-    auto *hero = new ShapedBox(margin, y, contentW, app.S(59), "", app.rtl);
+    // Qt hero panel(): QFrame#panel contents margins (9,8,9,8). Content
+    // height is max(Mic 40, subheading 22 + spacing 2 + status 18) = 42,
+    // so the panel is 8 + 42 + 8 = 58 (+1px borders = 59 tall). All
+    // children are positioned from the panel top explicitly; the cursor
+    // resumes below the panel (the previous cumulative advances ended
+    // 17px above the panel bottom and overlapped the next section).
+    const int heroY = y;
+    const int heroH = app.S(59);
+    auto *hero = new ShapedBox(margin, heroY, contentW, heroH, "", app.rtl);
     hero->panelRadius(app.S(16));
     hero->box(FL_NO_BOX);
     hero->color(palette::panel());
     hero->align(FL_ALIGN_INSIDE);
     mainInner->add(hero);
     app.heroPanel_ = hero;
-    auto *mic = new MicGlyph(margin + app.S(9), y + app.S(8), app.S(64), app.S(64));
+    // Mic widget is 40x40 logical (Qt setFixedSize); ink is painted at
+    // 1.6x inside it and stays within the widget bounds.
+    auto *mic = new MicGlyph(margin + app.S(9), heroY + app.S(8), app.S(40), app.S(40));
     mainInner->add(mic);
-    // Qt: Mic(40) + spacing 4 + info column; info x = origin+9+40+4.
-    auto *sub = new ShapedBox(margin + app.S(45), y + app.S(8), contentW - app.S(54), app.S(22),
+    // Info column: right of the Mic widget (9 + 40 + 8 spacing).
+    const int infoX = margin + app.S(57);
+    auto *sub = new ShapedBox(infoX, heroY + app.S(8), contentW - app.S(66), app.S(22),
                                 app.tr("Virtual microphone").c_str(), app.rtl);
     sub->labelsize(app.S(15));
     sub->labelfont(FL_HELVETICA_BOLD);
     sub->labelcolor(palette::text());
     sub->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     mainInner->add(sub);
-    y += app.S(24);  // subheading line (22) + info spacing 2
     // One line by default (Qt word-wrap grows the hero when the report
     // wraps; setStatus relayouts). 18px line at 13px bold.
-    app.status = new ShapedBox(margin + app.S(45), y, contentW - app.S(54), app.S(18),
+    app.status = new ShapedBox(infoX, heroY + app.S(32), contentW - app.S(66), app.S(18),
                                  app.tr("Audio engine not connected").c_str(), app.rtl);
     app.status->align((app.rtl ? FL_ALIGN_RIGHT : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     app.status->labelcolor(palette::accent());
     app.status->labelfont(FL_HELVETICA_BOLD);
-    app.statusBoxW_ = contentW - app.S(54);
+    app.statusBoxW_ = contentW - app.S(66);
     mainInner->add(app.status);
-    y += app.S(18);
-    app.heroBottom0_ = y;
+    y = heroY + heroH + app.S(6);
+    app.heroBottom0_ = heroY + heroH;
     (void)hero;
 
     // Catalog + packs (lazy: scan happens before first show, like Qt).
@@ -1957,7 +2042,11 @@ int main(int argc, char **argv) {
         y += panelH + app.S(6);
     }
 
-    mainInner->size(viewW, y + app.S(10));
+    // Qualified resize: Fl_Group::resize() stretches children
+    // proportionally (resizable_ defaults to `this`), which corrupted
+    // every child position and made the tail of the page unreachable.
+    // Only the group's own bounds may change here.
+    mainInner->Fl_Widget::resize(mainInner->x(), mainInner->y(), viewW, y + app.S(10));
     mainInner->end();
     mainScroll->add(mainInner);
     mainScroll->end();
@@ -1986,6 +2075,10 @@ int main(int argc, char **argv) {
     settingsScroll->scrollbar.selection_color(palette::panel());
     settingsScroll->scrollbar.slider_size(0.6f);
     auto *settingsInner = new Fl_Group(0, 0, viewW, H);
+    app.settingsInner_ = settingsInner;
+    app.settingsScroll_ = settingsScroll;
+    settingsPage->resizable(settingsScroll);
+    settingsScroll->resizable(nullptr);
     settingsPage->begin();
     settingsScroll->begin();
     settingsInner->begin();
@@ -2174,13 +2267,15 @@ int main(int argc, char **argv) {
                 self->populateEnvironment(self->envPanelGroup, self->S(12), self->envPanelY, self->envPanelW);
                 if (Fl_Widget *par = self->envPanelGroup->parent()) {
                     const int need = self->envPanelY + self->envPanelGroup->h() + self->S(16);
-                    if (need > par->h()) par->size(par->w(), need);
+                    if (need > par->h())
+                        par->Fl_Widget::resize(par->x(), par->y(), par->w(), need);
                 }
                 if (self->capturing.load()) self->syncEnvControls();
             },
             &app);
     }
-    settingsInner->size(viewW, y + app.envPanelGroup->h() + app.S(16));
+    settingsInner->Fl_Widget::resize(settingsInner->x(), settingsInner->y(),
+                                     viewW, y + app.envPanelGroup->h() + app.S(16));
     settingsInner->end();
     settingsScroll->add(settingsInner);
     settingsScroll->end();
@@ -2299,6 +2394,17 @@ int main(int argc, char **argv) {
         static_cast<voracle::startup::Timer *>(data)->mark("first-loop-turn");
     }, &startupTimer);
     if (smoke) Fl::add_timeout(0.1, [](void *) { Fl::first_window()->hide(); });
+
+    // Automated layout regression check: geometry invariants for both
+    // scroll pages (see App::layoutCheck). Exits before Fl::run().
+    const bool layoutCheckMode = argc > 1 && std::strcmp(argv[1], "--layout-check") == 0;
+    if (layoutCheckMode) {
+        Fl::wait(0.1);
+        Fl::wait(0.1);
+        const int fails = app.layoutCheck();
+        instance.stopServerThread();
+        return fails ? 1 : 0;
+    }
 
     // Kick enumeration after first show (lazy like Qt's Window ctor kick,
     // but off-thread so startup stays <200 ms).
