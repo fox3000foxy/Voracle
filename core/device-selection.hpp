@@ -4,7 +4,7 @@
 // Pure value logic: refresh coalescing plus selection restore. Device
 // ids are std::string (UTF-8 backend ids; empty = system default).
 // No Qt types cross this boundary; the Qt enumeration (pactl / MMDevice)
-// stays in apps/desktop/device-enumeration.hpp and fills these structs,
+// stays in the frontend enumeration layer and fills these structs,
 // so every frontend shares the same selection policy.
 #include <cstdint>
 #include <string>

@@ -1548,3 +1548,34 @@ re-baselined oracle plus acoustic validation as a separate effort.
 Windows exe SHA-256
 `66550CE831026BDAB0492857DD377B94F0F160BF44A7F0D521B77552A539F1F6`
 (Cassandra start verified, pack row visible).
+
+## Addendum 23 — Qt removed; shipped name stays voracle-desktop (2026-12-21)
+
+Per maintainer decision, Qt is removed before release and FLTK is the
+sole desktop frontend. The shipped executable keeps the 2.5 name
+(`voracle-desktop` / `voracle-desktop.exe`) via CMake `OUTPUT_NAME`
+(the target keeps its internal name), so packs roots, single-instance
+identity, shortcuts and the Linux .desktop entry are unchanged; the
+.desktop Exec/StartupWMClass now point at voracle-desktop.
+
+Surgery: shared headers (live, live-pipewire, audio-queue,
+audio-backlog, startup-timing, tray-policy, voice-catalog-embedded)
+moved apps/desktop -> core/; translations moved to i18n/translations/;
+tests moved tests/desktop -> tests/core with a dedicated tests/
+CMake entry point (14 ctest tests, Qt-free). Deleted: the Qt frontend
+(main.cpp, single-instance Qt, voice-packs Qt wrapper, locale.hpp,
+device-enumeration.hpp, assets.qrc) and the Qt-only tests (locale,
+device-refresh, single-instance Qt, windows-mmdevice). Ported tests
+(tray-policy, startup-timing, audio-recovery were QCoreApplication-only;
+voice-packs rewritten directly on core::PackStore). CI desktop.yml
+rewritten for FLTK (builds FLTK 1.4.5 static from source; no Qt, no
+windeployqt; tags v2.6.0-ci-* / v2.6.0).
+
+Verified: tests/ ctest 14/14; voice-packs-test ALL OK; bench oracle
+SHA-256 unchanged (10dd2bfd...); FLTK smoke/layout-check pass;
+Windows exe `voracle-desktop.exe` SHA-256
+`6FC54044D0231FA977E3A0C2DF3973D8AACAF39371927065550696F8BA0C6F71`
+deployed on Cassandra and captured (pack row from the shared packs
+root visible). One formerly-dead corner is now simply gone: the
+Qt Multimedia cross-check tests (the native WASAPI path was already
+exercised by windows-wasapi-format tests on every platform).

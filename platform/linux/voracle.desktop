@@ -2,8 +2,8 @@
 Type=Application
 Name=Voracle
 Comment=Real-time voice conversion
-Exec=voracle-fltk
+Exec=voracle-desktop
 Icon=voracle
 Terminal=false
 Categories=Audio;AudioVideo;
-StartupWMClass=voracle-fltk
+StartupWMClass=voracle-desktop

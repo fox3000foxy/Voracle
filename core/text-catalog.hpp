@@ -1,7 +1,7 @@
 #pragma once
 // GUI-independent UI text catalog.
 //
-// The shipped translations in apps/desktop/translations/voracle_<lang>.ts
+// The shipped translations in i18n/translations/voracle_<lang>.ts
 // are the single source for every frontend. At build time CMake compiles
 // each .ts into a compact binary catalog (see tools/ts2catalog.cpp) that
 // this header reads: key = source string, value = translation, with the

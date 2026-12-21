@@ -211,8 +211,8 @@ foreach(lang IN LISTS VORACLE_LANGS)
  add_custom_command(OUTPUT ${bin}
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/catalogs
   COMMAND ${VORACLE_TS2CATALOG}
-    ${CMAKE_CURRENT_SOURCE_DIR}/../desktop/translations/voracle_${lang}.ts ${bin}
-  DEPENDS ts2catalog ${CMAKE_CURRENT_SOURCE_DIR}/../desktop/translations/voracle_${lang}.ts
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../i18n/translations/voracle_${lang}.ts ${bin}
+  DEPENDS ts2catalog ${CMAKE_CURRENT_SOURCE_DIR}/../../i18n/translations/voracle_${lang}.ts
   COMMENT "catalog ${lang}")
  # Embed as a C array header (portable on Windows too, unlike rcc/xxd).
  add_custom_command(OUTPUT ${hdr}
@@ -262,8 +262,7 @@ add_library(voracle_fltk_ui STATIC ${VORACLE_ENV_TUS})
 # view as this library; the headless test gets it too (harmless).
 target_include_directories(voracle_fltk_ui PUBLIC
   ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_BINARY_DIR}/env-assets
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop
-  ${VORACLE_WINDOWS_DIR})  # apps/desktop carries voice-catalog-embedded.h
+  ${VORACLE_WINDOWS_DIR})
 target_compile_definitions(voracle_fltk_ui PUBLIC VORACLE_AUDIO)
 if(VORACLE_R8BRAIN)
  target_compile_definitions(voracle_fltk_ui PUBLIC VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
@@ -316,6 +315,12 @@ add_dependencies(voracle_fltk_ui voracle_catalogs voracle_env_assets)
 # executable; the ui library supplies everything else. The headless
 # test binary links the library only (its own test_main provides main).
 add_executable(voracle-fltk main.cpp tray.cpp)
+# Shipped name: identical to the Qt build's executable name in every
+# release so far (voracle-desktop / voracle-desktop.exe), so installs,
+# shortcuts, the single-instance identity and the packs root all stay
+# stable whichever frontend a user runs. The CMake target keeps its
+# voracle-fltk name; only the output file is renamed.
+set_target_properties(voracle-fltk PROPERTIES OUTPUT_NAME "voracle-desktop")
 # (Backend/Win32 compile definitions are PUBLIC on the ui library, so
 # this executable's main.cpp/tray.cpp see the same view.)
 target_link_libraries(voracle-fltk PRIVATE voracle_fltk_ui)
@@ -342,13 +347,13 @@ if(WIN32)
  # Strip the installed exe in Release builds only. Debug builds keep
  # their symbols (stripping them would destroy the debug info the build
  # type exists to provide). Opt-out with -DVORACLE_WINDOWS_STRIP_EXE=OFF.
- option(VORACLE_WINDOWS_STRIP_EXE "Strip voracle-fltk.exe after linking (Release only)" ON)
+ option(VORACLE_WINDOWS_STRIP_EXE "Strip voracle-desktop.exe after linking (Release only)" ON)
  if(VORACLE_WINDOWS_STRIP_EXE AND CMAKE_BUILD_TYPE STREQUAL "Release")
   find_program(VORACLE_STRIP NAMES strip x86_64-w64-mingw32-strip)
   if(VORACLE_STRIP)
    add_custom_command(TARGET voracle-fltk POST_BUILD
     COMMAND ${VORACLE_STRIP} "$<TARGET_FILE:voracle-fltk>"
-    COMMENT "strip voracle-fltk.exe (Release)")
+    COMMENT "strip voracle-desktop.exe (Release)")
   endif()
  endif()
 endif()
@@ -357,10 +362,10 @@ endif()
 if(UNIX AND NOT APPLE)
  # Strip the installed exe in Release builds, like the Windows rule
  # below (Debug keeps symbols). Saves the .symtab (~1-3 MB).
- option(VORACLE_LINUX_STRIP_EXE "Strip voracle-fltk at install time (Release only)" ON)
+ option(VORACLE_LINUX_STRIP_EXE "Strip voracle-desktop at install time (Release only)" ON)
  if(VORACLE_LINUX_STRIP_EXE AND CMAKE_BUILD_TYPE STREQUAL "Release")
   install(CODE "
-   execute_process(COMMAND strip \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/voracle-fltk\" ERROR_QUIET)" COMPONENT Runtime)
+   execute_process(COMMAND strip \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/voracle-desktop\" ERROR_QUIET)" COMPONENT Runtime)
  endif()
  install(TARGETS voracle-fltk RUNTIME DESTINATION bin)
  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/linux/voracle.desktop

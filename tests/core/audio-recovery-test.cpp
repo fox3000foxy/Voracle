@@ -6,7 +6,6 @@
 // callbacks after stop/exhaustion are ignored. No audio device needed.
 // Usage: audio-recovery-test
 #include "audio-recovery.hpp"
-#include <QCoreApplication>
 #include <iostream>
 #include <string>
 
@@ -37,8 +36,7 @@ static void failOnce(CaptureController &c) {
     c.failed(Failure::DeviceError);
 }
 
-int main(int argc, char **argv) {
-    QCoreApplication app(argc, argv);
+int main() {
     const std::string mic = "mic-usb";
 
     // Backoff policy: exponential, capped.

@@ -9,7 +9,7 @@
 // Windows path is implemented behind the same interface).
 //
 // The close-to-tray policy itself is the GUI-independent logic in
-// apps/desktop/tray.hpp (voracle::tray::closeAction), shared verbatim.
+// core/tray-policy.hpp (voracle::tray::closeAction), shared verbatim.
 #include <functional>
 #include <string>
 

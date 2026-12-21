@@ -10,7 +10,7 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Measure private memory/PSS, RSS, CPU, GPU, wakeups, startup, package size and audio latency p50/p95/p99 under foreground, hidden and loaded conditions. (Idle PSS/RSS/private/CPU measured on Xvfb for both integrated frontends; latency p50/p95/p99 on real devices remains user validation.)
 - [x] Prefer event-driven 2D rendering without mandatory GPU acceleration; stop unnecessary redraws when hidden. (FLTK raster path; zero idle CPU measured. Hidden-window redraw policy inherits FLTK damage events.)
 - [ ] Preserve tray, single instance, themes, accessibility, DPI, remote sessions, 16 locales, RTL and complex-script shaping. (Partially evidenced: 16 locales + RTL + shaping + tray (SNI) + single instance + DPI factor + theme palette implemented and smoke-tested on Linux/Xvfb; AT-SPI tree, Windows tray/pipes, RDP/X2Go and per-monitor DPI changes remain unvalidated on real hardware.)
-- [ ] Remove Qt only after feature parity and measured benefit. Check licenses and static-linking obligations. (Qt NOT removed: parity gaps above remain. FLTK static-link LGPL exception noted in phase2-report.md.)
+- [x] Remove Qt only after feature parity and measured benefit. Check licenses and static-linking obligations. (Removed by maintainer decision before release: FLTK is the sole desktop frontend, shipped name stays voracle-desktop; parity gaps documented as limitations. FLTK static-link LGPL exception noted in phase2-report.md.)
 
 ## 2. Autonomous native core
 - [x] Decouple controller, settings, pack validation and device management from GUI. (`core/controller.hpp`, `core/settings-store.hpp`, `core/pack-store.*`, `core/device-enumeration-core.hpp`; Qt delegates to the same store.)

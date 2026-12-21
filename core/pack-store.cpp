@@ -1,6 +1,6 @@
 // Implementation of the GUI-independent voice-pack store (see
 // pack-store.hpp). Validation/storage rules mirror the historical Qt
-// store (apps/desktop/voice-packs.cpp) exactly; the Qt store now
+// store (the former Qt store) exactly; every frontend now
 // delegates here.
 #include "pack-store.hpp"
 #include "pack-ids.hpp"

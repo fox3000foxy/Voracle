@@ -5,7 +5,7 @@
 // located next to the executable or under the per-user config dir): the
 // Qt build's QSettings file is never touched by this code, and this file
 // is never read by Qt, so the two frontends cannot corrupt each other's
-// settings. Keys and defaults mirror apps/desktop/main.cpp exactly
+// settings. Keys and defaults mirror the former Qt frontend exactly
 // (range/noise/toggleRow helpers and applyPrefsToLive), so behavior is
 // identical whichever frontend the user runs.
 //

@@ -4,7 +4,7 @@
 Qt loads profiles from <exe>/environmental/profiles/*.json with audio under
 <exe>/environmental/ambiences/*.opus; a standalone exe copied alone (the
 Cassandra manual test) therefore showed an empty effects list. Like the
-voice catalog (apps/desktop/voice-catalog-embedded.h), the FLTK build now
+voice catalog (core/voice-catalog-embedded.h), the FLTK build now
 also embeds every shipped profile and opus asset; external files next to
 the exe still win when present (see apps/fltk/main.cpp discovery order).
 

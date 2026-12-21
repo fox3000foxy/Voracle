@@ -5,7 +5,6 @@
 // --smoke runs in the report; here we cover the pure pieces.
 // Usage: startup-timing-test
 #include "startup-timing.hpp"
-#include <QCoreApplication>
 #include <iostream>
 #include <thread>
 
@@ -19,8 +18,7 @@ static void check(bool cond, const char *what) {
     }
 }
 
-int main(int argc, char **argv) {
-    QCoreApplication app(argc, argv);
+int main() {
     using namespace voracle::startup;
 
     check(!enabledFromValue(nullptr), "unset env -> timing disabled");

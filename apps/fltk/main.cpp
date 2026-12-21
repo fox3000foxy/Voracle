@@ -1,5 +1,5 @@
 // Voracle FLTK frontend: full control parity with the Qt
-// desktop (apps/desktop/main.cpp) at a fraction of the footprint.
+// desktop (the retired Qt frontend) at a fraction of the footprint.
 //
 // Every control, callback and policy mirrors the Qt window:
 //   heading/status, voice combo, import button, enhance toggle, pitch
@@ -74,10 +74,10 @@
 #include "shaping.hpp"
 #include "single-instance-core.hpp"
 #include "text-catalog.hpp"
-#include "voice-catalog-embedded.h"  // built-in catalog (Qt resource parity)
+#include "voice-catalog-embedded.h"  // built-in catalog, embedded
 #include "builtin-icon.h"  // :/voracle/icon.png equivalent
 #include "tray.hpp"
-#include "../desktop/tray.hpp"  // close-to-tray policy (voracle::tray)
+#include "tray-policy.hpp"  // close-to-tray policy (voracle::tray)
 #include <map>
 #include <set>
 #include <utility>
@@ -192,7 +192,7 @@ static int dpiChangeHandler(int event) {
 }
 float g_dpiScale = 1.f;
 
-// Qt Fusion palette (apps/desktop/main.cpp stylesheet), single source.
+// Qt Fusion palette (the former Qt frontend stylesheet), single source.
 namespace palette {
 inline Fl_Color bg() { return fl_rgb_color(0x0d, 0x11, 0x19); }
 inline Fl_Color panel() { return fl_rgb_color(0x16, 0x1b, 0x22); }
@@ -1074,7 +1074,7 @@ struct App {
         // Popup row pitch = measured content height (16px icon / 13px
         // text) + linespacing; Qt popup rows are 26px logical.
         Fl::menu_linespacing(S(10));
-        // Qt Fusion stylesheet palette (apps/desktop/main.cpp):
+        // Qt Fusion stylesheet palette:
         // bg #0d1119, panel #161b22, border #26363e, accent #00c9b0.
         auto rgb = [](int r, int g, int b) { return fl_rgb_color(r, g, b); };
         Fl::background(0x0d, 0x11, 0x19);
@@ -1513,7 +1513,7 @@ struct App {
     // WaitingDevice without consuming the retry budget, interruptible
     // backoff (stop flag / device hint generation), started() on the
     // first report of each attempt. liveAudio itself is shared code
-    // (apps/desktop/live.hpp), unmodified.
+    // (core/live.hpp), unmodified.
     bool devicePresent(const std::string &id, bool isInput) {
         if (id.empty()) return true;  // system default always present
         return voracle::core::linuxDevicePresent(id, isInput);

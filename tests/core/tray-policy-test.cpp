@@ -1,11 +1,10 @@
-// Headless tests for the close-to-tray lifecycle policy (tray.hpp).
+// Headless tests for the close-to-tray lifecycle policy (core/tray-policy.hpp).
 // The real QSystemTrayIcon availability depends on the desktop host
 // (absent under the offscreen/headless platform, where the window must
 // close normally), so this covers the decision the window acts on:
 // hide to tray only with a tray present and no explicit quit underway.
 // Usage: tray-test
-#include "tray.hpp"
-#include <QCoreApplication>
+#include "tray-policy.hpp"
 #include <iostream>
 
 static int failures = 0;
@@ -21,8 +20,7 @@ static void check(bool cond, const char *what) {
 using voracle::tray::CloseAction;
 using voracle::tray::closeAction;
 
-int main(int argc, char **argv) {
-    QCoreApplication app(argc, argv);
+int main() {
     check(closeAction(true, false) == CloseAction::HideToTray,
           "close with tray and no quit -> hide to tray (audio keeps running)");
     check(closeAction(true, true) == CloseAction::Close,

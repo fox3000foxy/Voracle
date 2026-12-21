@@ -9,7 +9,7 @@
 // IAudioCaptureClient and writes with IAudioRenderClient. Exclusive mode is
 // never requested.
 //
-// Contracts the live loop (apps/desktop/live.hpp) relies on:
+// Contracts the live loop (core/live.hpp) relies on:
 //  * No silent wrong-endpoint fallback: a named endpoint id that is absent,
 //    or a friendly-name selection that matches no active endpoint, fails with
 //    an exception carrying the failure. An empty selection means the system

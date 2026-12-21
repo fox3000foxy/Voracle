@@ -1,7 +1,7 @@
 #pragma once
 // GUI-independent single-instance guard.
 //
-// Same protocol as apps/desktop/single-instance.hpp, without Qt:
+// Same protocol as the former Qt single-instance, without Qt:
 //   * an exclusive advisory lock (flock on Linux, where the Qt build uses
 //     QLockFile on the same convention) in a private per-user directory;
 //   * a unix-domain socket in that directory carrying one request,
