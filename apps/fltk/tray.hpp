@@ -1,5 +1,5 @@
 #pragma once
-// Native system tray for the FLTK frontend (2.6.0 phase 2).
+// Native system tray for the FLTK frontend.
 //
 // Linux: StatusNotifierItem (SNI) over D-Bus — the modern tray protocol
 // used by GNOME (via AppIndicator), KDE and XFCE — with the legacy
@@ -9,7 +9,7 @@
 // Windows path is implemented behind the same interface).
 //
 // The close-to-tray policy itself is the GUI-independent logic in
-// apps/desktop/tray.hpp (voracle::tray::closeAction), reused verbatim.
+// apps/desktop/tray.hpp (voracle::tray::closeAction), shared verbatim.
 #include <functional>
 #include <string>
 

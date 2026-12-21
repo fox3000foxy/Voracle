@@ -11,18 +11,18 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets LinguistTools Network)
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
 set(POCKETFFT_ROOT "" CACHE PATH "Directory containing pocketfft_hdronly.h")
-# Shared native cores (2.5.0 phase 1): Beatrice, Silero VAD and RNNoise are
+# Shared native cores: Beatrice, Silero VAD and RNNoise are
 # defined once in cmake/VoracleNative.cmake and shared with Android. The
 # historical desktop target names are kept as aliases.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/VoracleNative.cmake)
 set(VORACLE_WINDOWS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/windows)
-# GUI-independent core headers (2.6.0 phase-1 extraction): live-settings,
+# GUI-independent core headers (core/): live-settings,
 # audio-recovery, device-selection, pack-ids. Header-only, no Qt types.
 set(VORACLE_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../core)
 # App headers (live.hpp, voice-packs.hpp, ...) and the Windows backend
-# headers live outside this directory since the 2.5.0 reorganization.
+# headers live outside this directory (shared with other frontends).
 include_directories(${CMAKE_CURRENT_SOURCE_DIR} ${VORACLE_WINDOWS_DIR} ${VORACLE_CORE_DIR})
-option(VORACLE_R8BRAIN "Use r8brain for fixed internal resampling stages (measured: 4-12x less CPU, +3ms/stage latency; see phase2-report Addendum 6)" ON)
+option(VORACLE_R8BRAIN "Use r8brain for fixed internal resampling stages (several times less CPU, +3ms/stage latency)" ON)
 set(VORACLE_SIMD "auto" CACHE STRING "auto, avx2, sse2 or neon")
 if(VORACLE_SIMD STREQUAL "auto")
  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
@@ -58,7 +58,7 @@ add_library(silero-vad ALIAS voracle_silero_core)
 target_compile_options(voracle_silero_core PRIVATE ${VORACLE_OPT})
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOMOC ON)
-# GUI-independent pack store (2.6.0 phase 2): validation/storage shared by
+# GUI-independent pack store: validation/storage shared by
 # the Qt frontend, the FLTK frontend, the CLI and headless runs.
 add_library(voracle_pack_store STATIC ${VORACLE_CORE_DIR}/pack-store.cpp)
 target_include_directories(voracle_pack_store PUBLIC ${VORACLE_CORE_DIR})
@@ -122,15 +122,15 @@ if(VORACLE_PYTHON3)
 endif()
 add_executable(windows-wasapi-test ${VORACLE_TESTS_DIR}/windows-wasapi-test.cpp)
 target_link_libraries(windows-wasapi-test PRIVATE Qt6::Core)
-# GUI-independent core tests (2.6.0 phase-1 extraction): no Qt needed.
+# GUI-independent core tests: no Qt needed.
 add_executable(core-interfaces-test ${VORACLE_TESTS_DIR}/core-interfaces-test.cpp)
 target_include_directories(core-interfaces-test PRIVATE ${VORACLE_CORE_DIR})
-# Controller event queue / recovery wiring (FLTK status-freeze regression).
+# Controller event queue / recovery wiring.
 add_executable(controller-test ${VORACLE_TESTS_DIR}/controller-test.cpp)
 target_include_directories(controller-test PRIVATE ${VORACLE_CORE_DIR})
 target_link_libraries(controller-test PRIVATE Threads::Threads)
 add_test(NAME controller COMMAND $<TARGET_FILE:controller-test>)
-# 2.6.0 phase-2 foundations: locale/catalog/settings/single-instance-core.
+# Core foundations: locale/catalog/settings/single-instance tests.
 add_executable(core-foundation-test ${VORACLE_TESTS_DIR}/core-foundation-test.cpp)
 target_include_directories(core-foundation-test PRIVATE ${VORACLE_CORE_DIR})
 target_link_libraries(core-foundation-test PRIVATE Threads::Threads voracle_pack_store)

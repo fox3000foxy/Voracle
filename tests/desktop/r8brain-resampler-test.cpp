@@ -1,7 +1,6 @@
 // Equivalence test for the r8brain AudioResampler wrapper
 // (apps/desktop/audio-queue.hpp, VORACLE_R8BRAIN_FIXED build) at the
-// measured live-path configurations. Checks the numbers claimed in
-// phase2-report.md Addendum 6 so a future filter/version change fails
+// tuned live-path configurations, so a future filter/version change fails
 // loudly instead of silently degrading audio:
 //   * first output within the first frame (latency <= 144 in-samples @48k
 //     for 48->16k, i.e. no multi-frame startup stall);
@@ -64,7 +63,7 @@ int main() {
             if (off / 480 == 100) steadyMade = out.size() - before;
         }
         check(firstFrame == 0, "r8 down: first output in frame 0");
-        // Frame 0 is filter priming (112/160 measured upstream); steady
+        // Frame 0 is filter priming (112 of 160 output samples); steady
         // state must be exactly 160 out per 480 in.
         check(steadyMade == 160, "r8 down: steady state 160 out / 480 in");
         const double aliasDb = goertzelDb(out, 4000, 16000, 4800, 4800);
@@ -75,7 +74,7 @@ int main() {
             worst = std::max(worst, std::abs(double(out[i + 1]) - 2 * double(out[i]) + double(out[i - 1])));
         check(worst < 0.05, "r8 down: no seam clicks in steady state");
         // reset() must restore priming behavior (112 out on frame 0 for
-        // this configuration, measured upstream), not steady-state 160.
+        // this configuration), not steady-state 160.
         rs.reset();
         std::vector<float> out2;
         rs.push(in.data(), 480, out2);
@@ -88,7 +87,7 @@ int main() {
         const auto in = tone(3000, 24000, 24000 * 2);
         std::vector<float> out;
         rs.push(in.data(), 480, out);
-        // Frame 0 is priming (779/960 measured upstream).
+        // Frame 0 is priming (779 of 960 output samples).
         check(out.size() == 779, "r8 up: frame 0 priming produces 779 out");
         for (std::size_t off = 480; off < in.size(); off += 480) rs.push(in.data() + off, 480, out);
         const double imgDb = goertzelDb(out, 21000, 48000, 4800, 4800);

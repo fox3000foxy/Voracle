@@ -27,7 +27,7 @@ struct Entry {
 };
 
 int main(int argc, char **argv) {
-    const char *zipPath = argc > 1 ? argv[1] : "/partitions/donnees/builds/voracle-245/release/Official-Flamingo-Pack.zip";
+    const char *zipPath = argc > 1 ? argv[1] : "Official-Flamingo-Pack.zip";
     // Local-header scan for the big entries (test harness convenience;
     // sizes verified against central directory by the caller script).
     std::FILE *f = std::fopen(zipPath, "rb");

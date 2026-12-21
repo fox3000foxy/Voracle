@@ -87,3 +87,9 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Cassandra validation with real wheel/keyboard input: top+bottom of both pages, noise controls visible and interactive.
 - [x] Idle memory re-measured identically (16.4 vs 17.0 MiB WS): 32.5 MiB reading was post-conversion residue, not a regression.
 
+## Phase-2 continuation 6 (source hygiene — see phase2-report.md Addendum 12)
+- [x] Production comments cleaned: no hostnames, local paths, phase labels, acceptance history or report references in source/CMake/tests; technical rationale preserved in timeless form. Vendored code untouched.
+- [x] Hardcoded build-machine defaults removed from CMake (FLTK_ROOT / VORACLE_DEPS_TEXT resolve via cache, env or find_package).
+- [x] Separate functional fix committed first: enum worker wakeup on shutdown (join hang).
+- [x] Tests re-run after cleanup (controller, core-foundation, audio-recovery, single-instance; FLTK smoke + layout-check). No runtime behavior change from the cleanup itself.
+

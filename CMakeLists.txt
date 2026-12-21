@@ -16,13 +16,13 @@ cmake_minimum_required(VERSION 3.20)
 project(Voracle LANGUAGES C CXX)
 
 option(VORACLE_BUILD_DESKTOP "Build the Qt desktop application" ON)
-# 2.6.0 phase 2: FLTK frontend and headless CLI are opt-in so the default
+# The FLTK frontend and headless CLI are opt-in so the default
 # Qt build is unchanged. They define the same voracle_*_core targets as
 # apps/desktop, so exactly one frontend may be enabled per configure:
 #   cmake -S . -DVORACLE_BUILD_DESKTOP=OFF -DVORACLE_BUILD_FLTK=ON
 #   cmake -S . -DVORACLE_BUILD_DESKTOP=OFF -DVORACLE_BUILD_CLI=ON
-option(VORACLE_BUILD_FLTK "Build the FLTK desktop application (2.6.0)" OFF)
-option(VORACLE_BUILD_CLI "Build the headless CLI (2.6.0)" OFF)
+option(VORACLE_BUILD_FLTK "Build the FLTK desktop application" OFF)
+option(VORACLE_BUILD_CLI "Build the headless CLI" OFF)
 
 enable_testing()
 

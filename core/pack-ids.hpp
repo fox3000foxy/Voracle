@@ -1,9 +1,8 @@
 #pragma once
 // GUI-independent voice-pack identifier rules.
 //
-// Pure string validation (extracted from apps/desktop/voice-packs.hpp in
-// the 2.6.0 phase-1 extraction; rules kept byte-identical so the Qt store
-// and any future frontend/CLI/headless consumer validate identically).
+// Pure string validation, shared by every frontend and the CLI so all
+// validate pack ids identically.
 // Ids are plain std::string. A pack id is refused when it is the shipped
 // built-in Flamingo pack, when its shape is invalid, or when its first
 // dot-segment is a reserved Windows device name (con/prn/aux/nul/comN/

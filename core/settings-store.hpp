@@ -1,5 +1,5 @@
 #pragma once
-// GUI-independent settings store (2.6.0 phase 2).
+// GUI-independent settings store.
 //
 // One plain INI file shared by every frontend (`voracle.ini` by default,
 // located next to the executable or under the per-user config dir): the

@@ -1,5 +1,5 @@
 #pragma once
-// GUI-independent UI text catalog (2.6.0 phase 2).
+// GUI-independent UI text catalog.
 //
 // The shipped translations in apps/desktop/translations/voracle_<lang>.ts
 // are the single source for every frontend. At build time CMake compiles

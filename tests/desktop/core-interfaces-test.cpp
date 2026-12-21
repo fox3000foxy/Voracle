@@ -1,4 +1,4 @@
-// GUI-independent core interface tests (2.6.0 phase-1 extraction).
+// GUI-independent core interface tests.
 //
 // Exercises the extracted headers without Qt: live settings + ramps
 // (core/live-settings.hpp), the capture-recovery controller

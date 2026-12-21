@@ -1,8 +1,7 @@
 #pragma once
 // Automatic microphone-capture recovery state machine.
 //
-// GUI-independent (moved from apps/desktop in the 2.6.0 phase-1 extraction):
-// device ids are plain UTF-8 std::string (backend ids are already UTF-8 on
+// Device ids are plain UTF-8 std::string (backend ids are already UTF-8 on
 // Windows/Linux; the Qt frontend converts with toStdString()).
 //
 // The AudioWorker thread (see main.cpp) owns one instance for the lifetime

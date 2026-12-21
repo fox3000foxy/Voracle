@@ -1,12 +1,11 @@
 #pragma once
 // GUI-independent device selection logic for the desktop live path.
 //
-// Pure value logic (moved from apps/desktop/device-enumeration.hpp in the
-// 2.6.0 phase-1 extraction): refresh coalescing plus selection restore.
-// Device ids are std::string (UTF-8 backend ids; empty = system default on
-// Linux). No Qt types cross this boundary; the Qt enumeration (pactl /
-// MMDevice) stays in apps/desktop/device-enumeration.hpp and fills these
-// structs, so a future non-Qt frontend reuses the same policy verbatim.
+// Pure value logic: refresh coalescing plus selection restore. Device
+// ids are std::string (UTF-8 backend ids; empty = system default).
+// No Qt types cross this boundary; the Qt enumeration (pactl / MMDevice)
+// stays in apps/desktop/device-enumeration.hpp and fills these structs,
+// so every frontend shares the same selection policy.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -82,7 +81,7 @@ struct Restore {
     bool appendUnavailable = false;  // index == entries.size(): append disabled entry
 };
 
-// Pure selection restore (mirrors the previous in-widget logic).
+// Pure selection restore.
 inline Restore restoreSelection(const std::vector<Entry> &entries, const std::string &previousId,
                                 bool havePrevious, const std::string &defaultId) {
     Restore restore;

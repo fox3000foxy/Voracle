@@ -1,11 +1,10 @@
 #pragma once
-// Shared, GUI-independent audio-frame helpers (2.6.0 phase 2).
+// Shared, GUI-independent audio-frame helpers.
 //
-// Extracted verbatim from apps/desktop/live.hpp so the Qt frontend, the
-// FLTK frontend and the CLI run byte-identical per-frame math (gains,
-// enhancement mix, AGC, RNNoise blend). live.hpp now calls these; the
-// equivalence is covered by tests/desktop/audio-pipeline-test.cpp against
-// a reference implementation of the original inline code.
+// The Qt frontend, the FLTK frontend and the CLI all run this
+// per-frame math (gains, enhancement mix, AGC, RNNoise blend), keeping
+// their audio output identical. Equivalence with the reference
+// implementation is covered by tests/desktop/audio-pipeline-test.cpp.
 //
 // All functions are allocation-free and lock-free (single audio thread);
 // disabled-effect bypass is explicit: callers skip rnnoise/enhance/AGC

@@ -5,12 +5,18 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-# FLTK frontend (2.6.0 phase 2): full-parity alternative to the Qt desktop.
+# FLTK frontend: full-parity alternative to the Qt desktop.
 # FLTK is consumed from an isolated static install (no system packages);
 # set FLTK_ROOT to its prefix, or use the default build-dir location.
 set(FLTK_ROOT "" CACHE PATH "Isolated FLTK install prefix (static)")
+if(NOT FLTK_ROOT AND DEFINED ENV{FLTK_ROOT})
+ set(FLTK_ROOT $ENV{FLTK_ROOT})
+endif()
 if(NOT FLTK_ROOT)
- set(FLTK_ROOT "/partitions/donnees/builds/voracle-260/toolkit-bench/deps/fltk145-install")
+ find_package(FLTK QUIET)
+ if(FLTK_FOUND)
+  set(FLTK_ROOT ${FLTK_INCLUDE_DIRS}/..)
+ endif()
 endif()
 set(FLTK_INCLUDE_DIR ${FLTK_ROOT}/include)
 set(FLTK_LIBRARY ${FLTK_ROOT}/lib/libfltk.a)
@@ -28,16 +34,16 @@ if(NOT EXISTS ${FLTK_LIBRARY} OR NOT EXISTS ${FLTK_INCLUDE_DIR}/FL/Fl.H)
  message(FATAL_ERROR "FLTK static install not found at ${FLTK_ROOT}; build FLTK 1.4.5 static or set -DFLTK_ROOT=")
 endif()
 
-# Text shaping deps (HarfBuzz/FriBidi/FreeType): isolated dev headers were
-# extracted under ../../deps-text; runtime libs are system shared libs.
-set(VORACLE_DEPS_TEXT "/partitions/donnees/builds/voracle-260/deps-text" CACHE PATH "Isolated harfbuzz/fribidi/freetype/fontconfig headers")
+# Text shaping deps (HarfBuzz/FriBidi/FreeType): point VORACLE_DEPS_TEXT
+# at the headers/libs prefix.
+set(VORACLE_DEPS_TEXT "" CACHE PATH "HarfBuzz/FriBidi/FreeType/fontconfig headers prefix")
 set(VORACLE_HAS_SHAPING OFF)
 if(NOT WIN32 AND EXISTS ${VORACLE_DEPS_TEXT}/harfbuzz/hb.h AND EXISTS ${VORACLE_DEPS_TEXT}/fribidi/fribidi.h)
  set(VORACLE_HAS_SHAPING ON)
 elseif(WIN32)
- # Windows shaping deps (harfbuzz/fribidi/freetype/fontconfig) are not yet
- # provided by the Windows toolchain used for the Cassandra build; the
- # frontend falls back to FLTK's native text path (Latin-correct, complex
+ # Windows shaping deps (harfbuzz/fribidi/freetype/fontconfig) may not
+ # be present in the Windows toolchain; the frontend then falls back
+ # to FLTK's native text path (Latin-correct, complex
  # scripts degraded) exactly as core/shaping.hpp documents. Re-enable by
  # pointing VORACLE_DEPS_TEXT at Windows-native headers/libs.
  message(STATUS "VORACLE_HAS_SHAPING=OFF on WIN32 (no Windows text deps yet; native fallback)")
@@ -86,9 +92,9 @@ else()
   target_include_directories(voracle_samplerate_win PUBLIC ${VORACLE_SAMPLERATE_SRC_DIR}/include)
   # src_get_version() uses PACKAGE/VERSION (upstream CMake defines them);
   # common.h needs HAVE_STDBOOL_H for <stdbool.h> (upstream check_include_file).
-  # ENABLE_SINC_* are required too: without them psrc_set_converter rejects
-  # every sinc converter ("Bad converter number" at runtime, observed on
-  # Cassandra) because upstream generates them via its config.h. The sinc
+  # ENABLE_SINC_* are required too: without them src_set_converter rejects
+  # every sinc converter ("Bad converter number" at runtime) because
+  # upstream generates them via its config.h. The sinc
   # coefficients ship in src/, so defining them is sufficient.
   target_compile_definitions(voracle_samplerate_win PRIVATE PACKAGE="libvoracle-samplerate" VERSION="0.2.2" HAVE_STDBOOL_H=1 ENABLE_SINC_BEST_CONVERTER=1 ENABLE_SINC_MEDIUM_CONVERTER=1 ENABLE_SINC_FAST_CONVERTER=1)
   set_target_properties(voracle_samplerate_win PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
@@ -112,7 +118,7 @@ set(VORACLE_CORE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../core)
 set(VORACLE_WINDOWS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/windows)
 option(VORACLE_LINUX_ALSA "Use ALSA instead of PulseAudio on Linux (opt-in; default PulseAudio)" OFF)
 option(VORACLE_LINUX_PIPEWIRE "Use native PipeWire on Linux (opt-in; default PulseAudio, mutually exclusive with ALSA)" OFF)
-option(VORACLE_R8BRAIN "Use r8brain for fixed internal resampling stages (measured: 4-12x less CPU, +3ms/stage latency; see phase2-report Addendum 6)" ON)
+option(VORACLE_R8BRAIN "Use r8brain for fixed internal resampling stages (several times less CPU, +3ms/stage latency)" ON)
 set(VORACLE_SIMD "auto" CACHE STRING "auto, avx2, sse2 or neon")
 if(VORACLE_SIMD STREQUAL "auto")
  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" OR CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
@@ -220,8 +226,7 @@ add_custom_target(voracle_catalogs DEPENDS ${VORACLE_CAT_HEADERS})
 
 # Environmental ambience assets: embedded like the voice catalog so a
 # standalone exe copied alone still lists and plays every post-treatment
-# effect (root cause of the empty effects list in the Cassandra manual
-# test). External files beside the exe keep precedence at runtime
+# effect. External files beside the exe keep precedence at runtime
 # (discovery order in main.cpp, mirroring Qt's <exe>/environmental/).
 set(VORACLE_ENV_ASSETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../android/app/src/main/assets/environmental)
 file(GLOB _env_opus_files ${VORACLE_ENV_ASSETS_DIR}/ambiences/*.opus)
@@ -338,7 +343,7 @@ if(WIN32)
  set_target_properties(voracle-fltk PROPERTIES WIN32_EXECUTABLE TRUE)
  # App icon/version resource, same file the Qt desktop embeds.
  target_sources(voracle-fltk PRIVATE ${VORACLE_WINDOWS_DIR}/voracle.rc)
- # Packaging (validated on Cassandra, see phase2-report.md Addendum 5):
+ # Packaging:
  # fully static MinGW runtime = one exe, 9.64 MiB stripped (vs 36.27 MiB
  # shared deployment). Default ON for MinGW cross builds; MSVC builds use
  # the CRT choice of their toolchain and ignore this.

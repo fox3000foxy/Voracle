@@ -1,8 +1,7 @@
 #pragma once
 // Thread-safe live settings for the desktop audio worker.
 //
-// GUI-independent (moved from apps/desktop in the 2.6.0 phase-1 extraction;
-// the Qt frontend and any future frontend write these atomics).
+// Written by any frontend; GUI-independent.
 //
 // The UI thread stores into these atomics (typically from slider/toggle
 // handlers, so stores happen hundreds of times per second while dragging);

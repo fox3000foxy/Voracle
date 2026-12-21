@@ -1,4 +1,4 @@
-// Headless tests for the 2.6.0 phase-2 foundations: locale resolution,
+// Headless tests for the core foundations: locale resolution,
 // text catalog, settings store, single-instance core (multi-process via
 // fork is exercised by single-instance-test.py-style helpers separately;
 // here we test paths + a real primary/duplicate pair in-process via two
@@ -61,7 +61,7 @@ int main() {
     check(bad.empty() && bad.tr("Hello") == "Hello", "malformed catalog -> source fallback");
 
     // Settings store: defaults, clamps, roundtrip, atomic save.
-    const std::string path = "/tmp/opencode/voracle-core-test.ini";
+    const std::string path = "/tmp/voracle-core-test.ini";
     std::remove(path.c_str());
     {
         SettingsStore s(path);
@@ -92,15 +92,15 @@ int main() {
         const Catalog c = loadCatalog(
             "{\"default_voice\":\"a\",\"schema_version\":1,\"voices\":[{\"id\":\"a\","
             "\"label\":\"A\",\"pitch\":-6,\"speaker\":0}]}",
-            "/tmp/opencode/voracle-core-test-packs");
+            "/tmp/voracle-core-test-packs");
         check(c.voices.size() == 1 && c.voices[0].pitch == -6 && c.voices[0].speaker == 0,
               "catalog JSON parses numbers before commas (locale-safe)");
     }
 
-    // Windows pipe-name parity with Qt 2.5.0 windowsServerNameForHome():
+    // Windows pipe-name parity with the Qt build's windowsServerNameForHome():
     // "voracle-" + hex(first 8 bytes of SHA-256(home UTF-8)). Vectors were
-    // produced by the actual Qt QCryptographicHash (see phase2-report.md
-    // addendum); the pure function must match on every platform.
+    // produced by Qt's QCryptographicHash(Sha256); the pure function
+    // must match on every platform.
     using namespace voracle::instance;
     check(windowsPipeNameForHome("") == "voracle-e3b0c44298fc1c14", "win pipe: empty home");
     check(windowsPipeNameForHome("C:\\Users\\alice") == "voracle-e79c60e7d95fd88c",
@@ -132,7 +132,7 @@ int main() {
     // In-process the server thread is not started, so the contender
     // times out to Failed — still proving no second primary is granted.
     {
-        const std::string dir = "/tmp/opencode/voracle-si-test";
+        const std::string dir = "/tmp/voracle-si-test";
         std::string cmd = "rm -rf " + dir + " && mkdir -p " + dir;
         (void)std::system(cmd.c_str());
         using namespace voracle::instance;

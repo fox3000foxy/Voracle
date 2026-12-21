@@ -5,7 +5,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-# Headless CLI (2.6.0 phase 2): shared native cores + pack store, no GUI.
+# Headless CLI: shared native cores + pack store, no GUI.
 # Build: cmake -S apps/cli -B <build> && cmake --build <build>
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)

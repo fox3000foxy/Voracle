@@ -1,5 +1,5 @@
 #pragma once
-// GUI-independent session controller (2.6.0 phase 2).
+// GUI-independent session controller.
 //
 // Owns everything a frontend needs to drive a conversion session without
 // duplicating policy: the capture-recovery state machine (core/
@@ -188,9 +188,9 @@ public:
 
     // --- events (frontend thread) -----------------------------------------
     // Ordered queue: a single overwriting slot loses transitions that
-    // arrive inside one frontend poll (observed: StageChanged(1) was
-    // replaced by StateChanged before the FLTK poll read it, leaving the
-    // status stuck on the previous stage). Consecutive duplicates are
+    // arrive inside one frontend poll (a single-slot design silently
+    // lost transitions, e.g. StageChanged(1) overwritten by the next
+    // StateChanged before the frontend read it). Consecutive duplicates are
     // coalesced (events carry no payload; handlers re-read snapshots),
     // and the queue is bounded by dropping the oldest beyond the cap.
     ControllerEvent takeEvent() {

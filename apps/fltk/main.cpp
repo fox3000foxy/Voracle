@@ -1,4 +1,4 @@
-// Voracle FLTK frontend (2.6.0 phase 2): full control parity with the Qt
+// Voracle FLTK frontend: full control parity with the Qt
 // desktop (apps/desktop/main.cpp) at a fraction of the footprint.
 //
 // Every control, callback and policy mirrors the Qt window:
@@ -9,13 +9,13 @@
 //   toggle+attenuation), environment panel (profile combo + 5 sliders +
 //   reset), pack rows with icons/delete, tray, single instance.
 //
-// Differences are only where the roadmap demands them:
+// Implementation notes:
 //   * text goes through HarfBuzz/FriBidi shaping (core/shaping) so
 //     Arabic joining / Devanagari conjuncts / RTL runs render correctly;
 //     RTL (`ar`) mirrors the layout exactly like Qt::RightToLeft;
 //   * accessibility: every interactive widget carries an accessible name
-//     (stored here and exported over AT-SPI when libatspi is present;
-//     keyboard focus + visible focus ring mirror the Qt Toggle widget);
+//     (stored as its tooltip); keyboard focus + visible focus ring
+//     mirror the Qt Toggle widget. A full AT-SPI/UIA tree is future work;
 //   * DPI: widget geometry scales by the screen DPI factor captured at
 //     start (and re-queried on FLTK's DPI-change path), like Qt's
 //     per-monitor handling within one process lifetime;
@@ -243,7 +243,8 @@ static bool g_rtlLayout = false;
 // joining/bidi) or FLTK's native path as fallback. RTL paragraphs are
 // drawn right-to-left from the block's right edge: HarfBuzz returns
 // glyphs in visual order, so sequential left-to-right placement would
-// mirror Latin words ("Voracle" -> "elcaroV", observed on Cassandra).
+// mirror Latin words in an RTL paragraph. Run-aware placement below
+// avoids that.
 static void drawShapedText(const char *txt, int x, int y, int w, int h, int align,
                            bool rtl, Fl_Color color, int textSize, bool centerV = false) {
     if (!txt || !*txt) return;
@@ -271,15 +272,15 @@ static void drawShapedText(const char *txt, int x, int y, int w, int h, int alig
         baseline = float(y + 4) + shaped.ascent;
     fl_color(color);
 
-    // Placement (measured against HarfBuzz 1.4 with FriBidi strong-char
+    // Placement (validated against HarfBuzz with FriBidi strong-char
     // run directions): glyphs arrive grouped by bidi run, runs in
     // paragraph-scan order, advances positive. Draw runs in sequence
     // order with the pen always advancing left-to-right. Within a run
     // matching the paragraph direction the sequence is already visual;
     // opposite-direction runs (Latin/digits in RTL text and vice versa)
-    // arrive reversed and are drawn reversed. Verified by probes:
-    // "Voracle" (RTL para), "CPU <arabic>", "<arabic> 100%", pure Arabic,
-    // pure LTR (all screenshot-checked).
+    // arrive reversed and are drawn reversed. This covers: "Voracle" in
+    // an RTL paragraph, "CPU <arabic>", "<arabic> 100%", pure Arabic and
+    // pure LTR text.
     const bool paraRtl = shaped.rtl;
     struct Run { std::size_t begin, end; int dir; float width; };
     std::vector<Run> runs;
@@ -391,7 +392,7 @@ public:
         drawShapedText(txt, textX, y(), textW, h(), align, g_rtlLayout, col, labelsize(), true);
         // Fusion drop button: 1px separator 36px from the edge and a
         // filled 10x5 down chevron centered in the button zone
-        // (measured from the Qt rendering; gray #9aabb5 family).
+        // (gray #9aabb5 family, matching the Fusion drop button).
         const int sepX = g_rtlLayout ? x() + 36 : x() + w() - 36;
         fl_color(palette::border());
         fl_line(sepX, y() + 3, sepX, y() + h() - 4);
@@ -408,8 +409,8 @@ private:
 
 // Owned-label factories. Fl_Widget::label(const char*) does NOT copy the
 // string; constructing widgets with temporaries (app.tr(...).c_str())
-// leaves dangling pointers that later show heap garbage (the corrupted
-// labels on Cassandra). These factories copy_label() immediately.
+// leaves dangling pointers that later show heap garbage. These
+// factories copy_label() immediately.
 inline Fl_Button *ownedButton(int x, int y, int w, int h, const std::string &text) {
     auto *b = new ShapedButton(x, y, w, h);
     b->copy_label(text.c_str());
@@ -477,8 +478,8 @@ public:
 // Qt Fusion checkbox indicator (the "Source signal enhancement"
 // control is a plain QCheckBox in Qt, NOT a Toggle): 18px box, 1px
 // border, transparent fill (window bg shows through), white check
-// polyline when checked. Geometry/colors measured from the Qt 2.5.0
-// rendering on this host (border #3e464e, indicator 18px, text +8px).
+// polyline when checked (Fusion indicator: 18px box, #3e464e border,
+// transparent fill, text +8px).
 class QtCheckWidget : public Fl_Check_Button {
 public:
     QtCheckWidget(int x, int y, int w, int h) : Fl_Check_Button(x, y, w, h, "") {
@@ -560,7 +561,7 @@ public:
 
 // Microphone glyph ported 1:1 from the Qt Mic widget. Qt fixes the
 // widget at 40x40 logical and paints with scale(1.6): device ink ends
-// up 41x34 px (measured) -- capsule rounded rect at device
+// up 41x34 px -- capsule rounded rect at device
 // (14.4,3.2) size (9.6,20.8) r4.8, cradle arc bbox (8,6.4) 22.4x22.4
 // lower half, stem x19.2 y28.8..35.2, base y35.2 x12.8..25.6, pen
 // 2.4px RoundCap accent. The FLTK widget is sized 64 device px so the
@@ -1003,8 +1004,8 @@ struct App {
     }
 
     // (Re)build the ten-plus-five environment controls exactly like the Qt
-    // populate() lambda: five profile sliders plus Reset. The previous
-    // widgets are destroyed by Fl_Group::clear(); envRanges is cleared
+    // populate() lambda: five profile sliders plus Reset. Widgets are
+    // destroyed by Fl_Group::clear(); envRanges is cleared
     // first because its entries point at the widgets being deleted.
     void populateEnvironment(Fl_Group *panel, int x, int y, int w) {
         envRanges.clear();
@@ -1143,9 +1144,8 @@ struct App {
     }
     void enumLoop() {
         // The worker enumerates only when the GUI thread requests it
-        // (enumRequested). It never re-requests on its own: the previous
-        // version called refresh.request() here, which always succeeded
-        // once idle and spun pactl enumerations back-to-back (~13% CPU).
+        // (enumRequested). It never re-requests on its own: re-requesting
+        // here would spin pactl enumerations back-to-back while idle.
         while (!enumStop.load()) {
             {
                 std::unique_lock<std::mutex> lock(enumWakeMutex);
@@ -1187,8 +1187,8 @@ struct App {
         styleMenuItems(outputChoice);
         // Test hook (documented): VORACLE_FORCE_INPUT / VORACLE_FORCE_OUTPUT
         // select a device by id-prefix or label substring on first apply.
-        // Needed on Cassandra's RDP session where the default endpoints
-        // are suspended remote-audio devices that never deliver packets.
+        // Needed where the default endpoints are suspended remote-audio
+        // devices that never deliver packets (e.g. RDP sessions).
         if (!forcedDevicesApplied_) {
             forcedDevicesApplied_ = true;
             auto forceSelect = [](Fl_Choice *choice, const std::vector<std::string> &ids,
@@ -1401,7 +1401,7 @@ struct App {
         cfg.bufferMs = settings->bufferMs();
         // Qt parity: built-in voices fall back to <exe>/models; when the
         // weights are missing there, ask for the models folder instead of
-        // failing the session (observed on Cassandra's isolated dir).
+        // failing the session.
         if (!std::filesystem::exists(cfg.modelsDir + "/phone.weights")) {
             Fl_Native_File_Chooser chooser;
             chooser.title(tr("Models folder").c_str());
@@ -1694,10 +1694,8 @@ int main(int argc, char **argv) {
     // --- main page ---------------------------------------------------------
     // Qt paginate with a QScrollArea + fixed footer (Start). Mirror that:
     // content scrolls inside, Start stays pinned at the bottom.
-    // Qt layout constants (measured from the 2.5.0 rendering at 390px):
-    // page margins 12, scrollbar 13px reserved OUTSIDE the content (the
-    // previous negative-width inner group squeezed the right margin and
-    // let the FLTK scrollbar overlay/crowd the content edge).
+    // Qt layout constants (measured at 390px window width):
+    // page margins 12, scrollbar 13px reserved OUTSIDE the content).
     const int sbW = app.S(13);
     const int viewW = W - sbW;
     auto *mainPage = new Fl_Group(0, 0, W, H);
@@ -1743,8 +1741,7 @@ int main(int argc, char **argv) {
     // height is max(Mic 40, subheading 22 + spacing 2 + status 18) = 42,
     // so the panel is 8 + 42 + 8 = 58 (+1px borders = 59 tall). All
     // children are positioned from the panel top explicitly; the cursor
-    // resumes below the panel (the previous cumulative advances ended
-    // 17px above the panel bottom and overlapped the next section).
+    // resumes below the panel.
     const int heroY = y;
     const int heroH = app.S(59);
     auto *hero = new ShapedBox(margin, heroY, contentW, heroH, "", app.rtl);
@@ -1841,11 +1838,10 @@ int main(int argc, char **argv) {
                                                 v.label});
             }
             app.voiceChoice->add(display.c_str());
-            // add() does not copy the label: own it for the menu lifetime
-            // (same dangling-label bug class fixed earlier). Items are
-            // patched in a second pass below: mutating a menu item's
+            // add() does not copy the label: own it for the menu lifetime.
+            // Items are patched in a second pass below: mutating a menu item's
             // label type while Fl_Menu_::add() inserts the next item
-            // corrupts its internal array growth (observed segfault in
+            // corrupts its internal array growth (segfault in the
             // array_insert memcpy).
             app.voiceLabelStorage_.push_back(strdup(display.c_str()));
             if (v.id == selected) selectedIndex = int(i);
@@ -2359,10 +2355,9 @@ int main(int argc, char **argv) {
     instance.startServerThread();
     startupTimer.mark("instance-primary");
 
-    // Single self-rearming 250 ms poll on the GUI thread. The previous
-    // code re-armed a *different* lambda that never re-armed itself, so
-    // the poll died after ~500 ms and the status froze on "Opening audio
-    // devices..." while conversion ran (user-reported acceptance failure).
+    // Single self-rearming 250 ms poll on the GUI thread. The handler
+    // must re-arm *itself* (same callback): re-arming a different
+    // lambda kills the chain after one tick and freezes the status.
     // Worker callbacks only queue controller events / Fl::awake(); all
     // widget work happens here, on the GUI thread.
     struct UiPoll {
@@ -2414,7 +2409,7 @@ int main(int argc, char **argv) {
 
     const int rc = Fl::run();
     app.enumStop.store(true);
-    app.enumWakeCv.notify_all();  // wake: enumLoop waits on this CV
+    app.enumWakeCv.notify_all();  // wake cast: enumLoop waits on this CV
     app.stopCapture();
     if (app.captureThread.joinable()) app.captureThread.join();
     if (app.enumThread.joinable()) app.enumThread.join();

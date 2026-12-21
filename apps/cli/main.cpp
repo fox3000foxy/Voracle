@@ -1,4 +1,4 @@
-// Voracle CLI / headless front end (2.6.0 phase 2).
+// Voracle CLI / headless front end.
 //
 // Commands:
 //   voracle-cli list-voices [--packs-root DIR] [--models-dir DIR]

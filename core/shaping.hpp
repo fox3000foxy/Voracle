@@ -1,6 +1,6 @@
 #pragma once
-// Complex-script text shaping and bidi reordering for the FLTK frontend
-// (2.6.0 phase 2). FLTK 1.3/1.4 draws glyph-by-glyph without HarfBuzz or
+// Complex-script text shaping and bidi reordering for the FLTK frontend.
+// FLTK draws glyph-by-glyph without HarfBuzz or
 // FriBidi, so Arabic joining, Devanagari conjuncts and RTL runs break
 // visibly in non-English locales. This layer shapes text with HarfBuzz
 // (system font via fontconfig + FreeType rasterization) into glyph

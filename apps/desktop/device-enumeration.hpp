@@ -15,7 +15,7 @@
 // RefreshController,Restore,restoreSelection,selectionPresent} with
 // std::string ids). This header keeps the Qt-facing surface: QList/QByteArray
 // Entry/Enumeration (queued signal payload), pactl subprocess enumeration,
-// and conversions to/from the core structs. Semantics are unchanged:
+// and conversions to/from the core structs. Semantics:
 // restore by id, a previously selected but now-absent device stays as a
 // disabled "unavailable" entry (never silently replaced), otherwise the
 // system default, otherwise the first entry. Linux always prepends the
@@ -83,7 +83,7 @@ inline Enumeration fromCoreEnumeration(const ::voracle::core::Enumeration &core)
     return qt;
 }
 
-// Selection policy moved to core/device-selection.hpp (voracle::core).
+// Selection policy lives in core/device-selection.hpp (voracle::core).
 using RefreshController = ::voracle::core::RefreshController;
 using Restore = ::voracle::core::Restore;
 

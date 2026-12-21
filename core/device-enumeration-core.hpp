@@ -1,12 +1,11 @@
 #pragma once
-// GUI-independent device enumeration (2.6.0 phase 2).
+// GUI-independent device enumeration.
 //
-// Linux: runs `pactl list short sources|sinks` (same parsing as the Qt
-// build's device-enumeration.hpp: tab-separated, name field doubles as
-// id) with a bounded, cancellable subprocess wait. Windows: MMDevice
-// enumeration stays in platform/windows (COM); this header provides the
-// presence-check contract and the Linux runner used by the FLTK frontend,
-// the CLI and headless runs. The Qt enumeration is untouched.
+// Linux: runs `pactl list short sources|sinks` (tab-separated output;
+// the name field doubles as id) with a bounded, cancellable subprocess
+// wait. Windows: native MMDevice enumeration (platform/windows) with
+// the same id/label contract. Used by the FLTK frontend, the CLI and
+// headless runs.
 #include "device-selection.hpp"
 #include <atomic>
 #include <chrono>

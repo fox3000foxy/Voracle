@@ -2,9 +2,8 @@
 // Runtime voice packs for the Qt desktop build.
 //
 // Qt-facing surface over the GUI-independent store in core/pack-store.hpp
-// (2.6.0 phase 2): all validation/storage logic lives there so the Qt
-// frontend, the FLTK frontend, the CLI and headless runs share identical
-// rules. This header keeps the historical QString/QList types; conversion
+// so the Qt frontend, the FLTK frontend, the CLI and headless runs share identical
+// rules. This header keeps the QString/QList types; conversion
 // happens once at the edge. Rules recap: a pack is a ZIP with pack.json +
 // voice-catalog.json at the root and the native Beatrice weights under
 // models/, strictly validated (exact model set/sizes, contiguous speaker

@@ -1,17 +1,17 @@
 #pragma once
-// GUI-independent voice-pack validation and storage (2.6.0 phase 2).
+// GUI-independent voice-pack validation and storage.
 //
 // A pack is a ZIP with pack.json + voice-catalog.json at the root and the
-// native Beatrice weights under models/. Validation rules are identical
-// to the Qt store they were extracted from (apps/desktop/voice-packs.cpp):
+// native Beatrice weights under models/. Validation rules:
 // exact model set/sizes, contiguous speaker indices, integer pitch in
 // -12..12, unique voice ids, PNG-header-checked icons (<=1 MiB, <=512px),
 // 2 GiB total cap, no ZIP64/encryption/symlinks/unsafe paths. Imports are
 // staged into <root>/.tmp-<id>-<rand>/ and renamed into place only when
 // fully valid, so a failed import never leaves a broken pack behind.
-// Storage layout is unchanged (<root>/<pack_id>/ with pack.json,
-// voice-catalog.json, models/<weights>+manifest.json, optional icons),
-// so packs installed by any frontend (or the Android store) load in all.
+// Storage layout (<root>/<pack_id>/ with pack.json,
+// voice-catalog.json, models/<weights>+manifest.json, optional icons)
+// is shared with the Android store, so packs installed anywhere load
+// in every frontend.
 //
 // Error messages are thrown as English source strings; pass a translator
 // (the Qt store passes QCoreApplication::translate) to localize them.
@@ -74,7 +74,7 @@ public:
     // leftovers (.tmp-*/.old-*) are cleaned up.
     std::vector<PackInfo> scan() const;
     // Validate and install a pack ZIP. Throws std::runtime_error with a
-    // user-presentable message on any problem; the previous install is
+    // user-presentable message on any problem; an existing install is
     // left untouched unless the new pack is fully valid and not older.
     PackInfo importZip(const std::string &zipPath);
     // Removes an imported pack directory. Built-in voices live outside

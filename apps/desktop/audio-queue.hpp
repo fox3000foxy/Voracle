@@ -4,11 +4,10 @@
 // AudioQueue: contiguous append/pop buffer with amortized compaction.
 // AudioResampler: streaming resampler. Two implementations behind one
 // API (push/reset/ratio), selected at compile time:
-//   * libsamplerate SRC_SINC_FASTEST (default, unchanged behavior);
-//   * r8brain CDSPResampler (VORACLE_R8BRAIN): measured 4-12x less CPU
-//     and deeper stopband than libsamplerate at +3ms/stage latency
-//     (min-phase, transition 20%, attenuation 100 dB; see
-//     phase2-report.md Addendum 6). Only the fixed internal stages
+//   * libsamplerate SRC_SINC_FASTEST (default);
+//   * r8brain CDSPResampler (VORACLE_R8BRAIN): several times less CPU
+//     and a deeper stopband than libsamplerate at +3ms/stage latency
+//     (min-phase, transition 20%, attenuation 100 dB). Only the fixed internal stages
 //     (48k->16k down, 24k->48k up, breath 48k->16k) use it by default;
 //     device-rate conversions keep libsamplerate (arbitrary ratios
 //     are where r8brain's filter design is least characterized).
@@ -27,7 +26,7 @@
 
 class AudioResampler {
 #if defined(VORACLE_R8BRAIN_FIXED)
- // Fixed-ratio internal stages use r8brain (measured configurations);
+ // Fixed-ratio internal stages use r8brain (bench-tuned configurations);
  // arbitrary device-rate conversions use libsamplerate, exactly as
  // before. Both engines live behind the same push/reset API.
  std::unique_ptr<r8b::CDSPResampler> resampler_;

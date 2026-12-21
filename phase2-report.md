@@ -1153,3 +1153,31 @@ Corrected exe for manual acceptance:
 `C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-layout\voracle-fltk.exe`
 (SHA-256 `EBB0ABD5137B3816CC08A2E1157D3ED155451EB3E4625BFFFEF806CAE73E7BDF`).
 Qt frontend and audio engine untouched; no push, no version bump.
+
+## Addendum 12 — Source hygiene cleanup (comments only, + one wakeup fix)
+
+Full-tree audit of production comments. Removed/reworded:
+hostname/machine references, absolute local paths (incl. hardcoded
+build-machine defaults in CMake — `FLTK_ROOT`/`VORACLE_DEPS_TEXT` now
+resolve from cache/env/`find_package`), phase/migration labels
+("2.6.0 phase 2", "phase-1 extraction", report addendum references),
+acceptance/screenshot history ("observed on ...", "manual test"),
+regression narratives ("previous ... froze ..."), and redundant
+restatements. Useful technical content was kept and rephrased in
+timeless form (ownership, thread-safety, protocol bytes, shaping
+run rules, resampler trade-offs). Vendored third-party code untouched.
+
+Behavior is unchanged by the cleanup (comments/strings only, verified
+by `git diff` review); the single functional change found during the
+audit is committed separately (`enumWakeCv.notify_all()` at the three
+shutdown sites — without it, `--smoke`/quit hung in `join()` forever).
+Tests after cleanup: controller, core-foundation, audio-recovery,
+single-instance (+ multiprocess) all pass; FLTK `--smoke` and
+`--layout-check` pass; Windows build rebuilds clean.
+
+Corrected exe (includes the layout fix + wakeup fix; comments have no
+runtime effect): 
+`C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-clean\voracle-fltk.exe`
+(SHA-256 `DA27A40BB99060A6AA8591B7BCCB1FA6BD25F57EF6A56489F1C626B07721D664`).
+Cassandra captures of both pages (`fltk-win-clean-*.png`) show the
+layout fix live: full scroll range, noise panels reachable.

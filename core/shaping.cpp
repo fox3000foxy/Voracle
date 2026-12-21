@@ -249,7 +249,7 @@ ShapedText shapeText(const std::string &utf8, float ptSize, bool baseRtl) {
         // direction before any strong char). NOTE: FriBidi *levels* are
         // NOT usable as the run-direction proxy here -- FriBidi assigns
         // level 1 to pure Latin text in an RTL paragraph, which would
-        // group it with Arabic runs and mirror it (measured).
+        // group it with Arabic runs and mirror the text.
         {
             int dir = rtlPara ? 1 : 0;
             if (!chars.empty()) {

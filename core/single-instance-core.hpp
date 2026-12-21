@@ -1,5 +1,5 @@
 #pragma once
-// GUI-independent single-instance guard (2.6.0 phase 2).
+// GUI-independent single-instance guard.
 //
 // Same protocol as apps/desktop/single-instance.hpp, without Qt:
 //   * an exclusive advisory lock (flock on Linux, where the Qt build uses
@@ -14,17 +14,16 @@
 // closed: a contender that cannot decide within the budget reports
 // Failed with a diagnostic instead of running a second instance.
 //
-// Windows (2.6.0 phase 2, ported from Qt 2.5.0 apps/desktop/
-// single-instance.cpp): a named pipe in the machine-global namespace
+// Windows: a named pipe in the machine-global namespace
 // named "voracle-<first 8 bytes of SHA-256(home UTF-8), hex>" (identical
 // to Qt windowsServerNameForHome), the same activation protocol bytes
 // ("voracle-activate-v1\n" / "voracle-activate-ack-v1\n"), and a
 // LockFileEx byte lock on <directory>/voracle.lock instead of QLockFile.
-// A Qt 2.5.0 primary and an FLTK primary therefore exclude each other
+// A Qt primary and an FLTK primary therefore exclude each other
 // exactly as two Qt instances do (same lock file, same pipe name, same
 // request/ack), and the restart handshake (--voracle-restart) works
-// across frontends. Linux is unchanged from phase 2 (flock + unix
-// socket, "activate\n"/'k'): it shares the lock path convention with
+// across frontends. Linux (flock + unix socket, "activate\n"/'k')
+// shares the lock path convention with
 // Qt but not the socket protocol, so on Linux a Qt and an FLTK primary
 // still cannot run twice (lock conflicts are detected, never duplicated,
 // just never cross-notified).
@@ -157,7 +156,7 @@ inline std::string sha256Hex(const std::string &input) {
 }
 }  // namespace si_detail
 
-// Windows pipe name, byte-identical to Qt 2.5.0
+// Windows pipe name, byte-identical to the Qt build's
 // windowsServerNameForHome(): "voracle-" + hex(first 8 bytes of
 // SHA-256(homePath.toUtf8())). Pure function, testable on every platform.
 inline std::string windowsPipeNameForHome(const std::string &homePath) {
@@ -305,7 +304,7 @@ public:
 
 private:
 #ifdef _WIN32
-    // ---- Windows named-pipe transport (Qt 2.5.0 parity) ------------------
+    // ---- Windows named-pipe transport (Qt parity) ------------------------
     // Lock: LockFileEx exclusive lock on byte 0 of <directory>/voracle.lock
     // (QLockFile on Windows locks the same way). Holder pid is written into
     // the first bytes after acquisition for diagnostics; a contender that
@@ -337,8 +336,8 @@ private:
         if (wide.empty()) return;
         // Recursive creation: a fresh profile (or an isolated test dir)
         // may lack every parent; a single-level CreateDirectoryW failed
-        // closed with "could not acquire the lock" forever (observed on
-        // Cassandra). Paths and protocol are unchanged.
+        // closed with "could not acquire the lock" forever when parent
+        // directories did not exist yet.
         std::wstring cur;
         cur.reserve(wide.size());
         for (std::size_t i = 0; i < wide.size(); ++i) {
@@ -405,7 +404,7 @@ private:
             // A peek failure after the peer disconnected (233) is NOT a
             // failure if the ack was already read: the serve loop closes
             // right after writing it. Returning false here discarded a
-            // complete ack and made every duplicate time out (Cassandra).
+            // complete ack and made every duplicate time out.
             if (!::PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr))
                 return !out.empty();
             if (avail > 0) {
@@ -451,11 +450,11 @@ private:
     HANDLE createPipeInstance() {
         // Synchronous instances (no FILE_FLAG_OVERLAPPED): the serve loop
         // blocks in ConnectNamedPipe and stopServerThread() unblocks it
-        // with CancelSynchronousIo. The previous overlapped design treated
+        // with CancelSynchronousIo. An overlapped design would treat
         // ERROR_IO_PENDING (normal "no client yet") as a fatal error,
         // closing/recreating the instance in a tight loop so a duplicate
-        // could never complete the handshake (reproduced on Cassandra:
-        // primary alive, duplicate never exits).
+        // could never complete the handshake (primary alive, duplicate
+        // never exits).
         SECURITY_ATTRIBUTES sa{};
         sa.nLength = sizeof(sa);
         sa.bInheritHandle = FALSE;

@@ -1,12 +1,10 @@
-// Controller event-queue regression test (2.6.0).
+// Controller event-queue tests.
 //
-// The FLTK frontend froze on "Opening audio devices..." while conversion
-// was running audibly: the controller had a single overwriting event
-// slot, so StageChanged(1) was replaced by StateChanged before the
-// 250 ms poll read it, and onReport() never emitted ReportUpdated at
-// all. This test drives the exact worker-callback sequence of a live
-// session and asserts the frontend observes every transition in order,
-// plus the coalescing/bounding contract and recovery-state steps.
+// Drives the worker-callback sequence of a live session and asserts the
+// frontend observes every transition in order through the event queue
+// (a single overwriting slot would lose e.g. StageChanged(1) behind the
+// next StateChanged within one poll), plus the coalescing/bounding
+// contract and recovery-state steps.
 #include "controller.hpp"
 
 #include <atomic>
@@ -47,7 +45,7 @@ int main() {
         c.onReport(0.05, -20.0, -18.0, 0.99, 10, 20, 0);
         c.onReport(0.04, -20.5, -18.5, 1.00, 10, 20, 0);
 
-        // One poll must now observe, in order: StageChanged, StateChanged,
+        // One poll must observe, in order: StageChanged, StateChanged,
         // ReportUpdated (second report coalesced into its neighbour).
         check(c.takeEvent() == ControllerEvent::StageChanged,
               "stage(1) not lost behind state change");

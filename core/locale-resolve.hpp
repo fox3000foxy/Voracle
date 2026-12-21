@@ -1,10 +1,8 @@
 #pragma once
-// GUI-independent UI-language resolution. Pure std::string logic extracted
-// from apps/desktop/locale.hpp (2.6.0 phase 2) so the Qt frontend, the FLTK
-// frontend and the CLI all resolve identically: exact match, then bare
-// language (fr_CA -> fr), then English. The Qt header keeps its QString
-// wrappers for compatibility; behavior is byte-identical (tested in both
-// locale-test and core-interfaces-test).
+// GUI-independent UI-language resolution. Pure std::string logic shared
+// by the Qt frontend, the FLTK frontend and the CLI so all resolve
+// identically: exact match, then bare language (fr_CA -> fr), then
+// English. Covered by locale-test and core-interfaces-test.
 #include <string>
 #include <vector>
 
