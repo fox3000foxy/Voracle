@@ -389,16 +389,16 @@ public:
         }
         const int align = (g_rtlLayout ? FL_ALIGN_RIGHT : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE;
         drawShapedText(txt, textX, y(), textW, h(), align, g_rtlLayout, col, labelsize(), true);
-        // Dropdown arrow (right in LTR, left in RTL like Qt mirroring).
+        // Fusion drop button: 1px separator 36px from the edge and a
+        // filled 10x5 down chevron centered in the button zone
+        // (measured from the Qt rendering; gray #9aabb5 family).
+        const int sepX = g_rtlLayout ? x() + 36 : x() + w() - 36;
+        fl_color(palette::border());
+        fl_line(sepX, y() + 3, sepX, y() + h() - 4);
         const int ay = y() + h() / 2;
-        fl_color(col);
-        if (g_rtlLayout) {
-            const int ax = x() + 4;
-            fl_polygon(ax, ay - 3, ax + 8, ay - 3, ax + 4, ay + 3);
-        } else {
-            const int ax = x() + w() - 12;
-            fl_polygon(ax, ay - 3, ax + 8, ay - 3, ax + 4, ay + 3);
-        }
+        const int cx = g_rtlLayout ? sepX - 18 : sepX + 18;
+        fl_color(active() ? palette::muted() : FL_INACTIVE_COLOR);
+        fl_polygon(cx - 5, ay - 2, cx + 5, ay - 2, cx, ay + 3);
         if (Fl::focus() == this) draw_focus();
     }
 private:
@@ -446,7 +446,11 @@ inline void styleMenuItems(Fl_Choice *c) {
 }
 
 // ---- custom widgets reproducing the Qt stylesheet ----
-// Toggle switch (Qt Toggle: 48x28 track, 20px knob, teal focus ring).
+// Toggle switch ported 1:1 from the Qt Toggle widget paintEvent:
+// rounded rect (0,0,48,28,r=14) filled #285b59/#46525b, filled 20px
+// ellipse at x=24 (on) / x=4 (off), focus ring rounded rect inset 1.
+// The widget IS the 48x28 pill; labels are separate widgets (Qt lays
+// the QCheckBox text beside the indicator, pill right-aligned in rows).
 class ToggleWidget : public Fl_Check_Button {
 public:
     ToggleWidget(int x, int y, int w, int h) : Fl_Check_Button(x, y, w, h, "") {
@@ -454,37 +458,62 @@ public:
         down_box(FL_NO_BOX);
     }
     void draw() override {
-        const float scale = std::max(1.f, h() / 28.0f);
-        const int tw = int(48 * scale), th = int(28 * scale);
-        const int tx = x(), ty = y() + (h() - th) / 2;
-        // Label text right of the track (Qt lays the QCheckBox text out
-        // beside the 48x28 indicator; copy_label alone never drew it).
-        if (label() && *label()) {
-            const int lx = tx + tw + int(8 * scale);
-            drawShapedText(label(), lx, y(), w() - (lx - x()), h(),
-                           FL_ALIGN_LEFT | FL_ALIGN_INSIDE, g_rtlLayout,
-                           palette::text(), 13, true);
-        }
-        fl_color(value() ? palette::trackOn() : palette::groove());
-        fl_pie(tx, ty, tw, th, 0, 360);  // pill: two circles + rect
-        fl_rectf(tx + th / 2, ty, tw - th, th);
-        fl_arc(tx, ty, th, th, 0, 360);
-        fl_arc(tx + tw - th, ty, th, th, 0, 360);
-        const int kd = int(20 * scale);
-        const float kx = value() ? (tx + tw - int(4 * scale) - kd) : (tx + int(4 * scale));
+        const int tw = w(), th = h();
+        fillRoundRect(x(), y(), tw, th, th / 2,
+                      value() ? palette::trackOn() : palette::groove());
+        const int kd = int(20 * float(th) / 28.0f);
+        const int kx = value() ? x() + tw - int(4 * float(tw) / 48.0f) - kd
+                               : x() + int(4 * float(tw) / 48.0f);
+        const int ky = y() + (th - kd) / 2;
         fl_color(value() ? palette::accent() : palette::knobOff());
-        fl_arc(int(kx), ty + (th - kd) / 2, kd, kd, 0, 360);
+        fl_pie(kx, ky, kd, kd, 0, 360);
         if (Fl::focus() == this) {
-            fl_color(palette::accent());
-            fl_line_style(FL_SOLID, 1);
-            fl_rect(tx + 1, ty + 1, tw - 2, th - 2);
-            fl_line_style(FL_SOLID, 0);
+            strokeRoundRect(x() + 1, y() + 1, tw - 2, th - 2,
+                            std::max(0, (th - 2) / 2), palette::accent());
         }
     }
 };
 
-// Horizontal slider matching QSlider stylesheet: 5px groove, teal
-// sub-page, 14px round teal handle, focus ring.
+// Qt Fusion checkbox indicator (the "Source signal enhancement"
+// control is a plain QCheckBox in Qt, NOT a Toggle): 18px box, 1px
+// border, transparent fill (window bg shows through), white check
+// polyline when checked. Geometry/colors measured from the Qt 2.5.0
+// rendering on this host (border #3e464e, indicator 18px, text +8px).
+class QtCheckWidget : public Fl_Check_Button {
+public:
+    QtCheckWidget(int x, int y, int w, int h) : Fl_Check_Button(x, y, w, h, "") {
+        box(FL_NO_BOX);
+        down_box(FL_NO_BOX);
+    }
+    void draw() override {
+        const int ind = std::min(18, h());
+        const int iy = y() + (h() - ind) / 2;
+        fl_color(fl_rgb_color(0x0d, 0x11, 0x19));  // Fusion indicator fill = window bg
+        fl_rectf(x(), iy, ind, ind);
+        fl_color(fl_rgb_color(0x3e, 0x46, 0x4e));
+        fl_rect(x(), iy, ind - 1, ind - 1);
+        if (value()) {
+            fl_color(palette::text());
+            fl_line_style(FL_SOLID, 2);
+            fl_line(x() + ind * 4 / 18, iy + ind * 10 / 18,
+                    x() + ind * 8 / 18, iy + ind * 14 / 18);
+            fl_line(x() + ind * 8 / 18, iy + ind * 14 / 18,
+                    x() + ind * 14 / 18, iy + ind * 5 / 18);
+            fl_line_style(FL_SOLID, 0);
+        }
+        if (label() && *label()) {
+            drawShapedText(label(), x() + ind + 8, y(), w() - ind - 8, h(),
+                           FL_ALIGN_LEFT | FL_ALIGN_INSIDE, g_rtlLayout,
+                           palette::text(), 13, true);
+        }
+        if (Fl::focus() == this) draw_focus();
+    }
+};
+
+// Horizontal slider matching the QSlider stylesheet exactly:
+// 5px groove (radius 2.5), accent sub-page under the handle, 14px
+// filled accent handle whose center travels the full groove width
+// (Qt: groove spans the widget, handle inset = handle radius).
 class StyledSlider : public Fl_Slider {
 public:
     StyledSlider(int x, int y, int w, int h) : Fl_Slider(x, y, w, h) { box(FL_NO_BOX); }
@@ -492,76 +521,65 @@ public:
         const double lo = minimum(), hi = maximum();
         const double frac = hi > lo ? (value() - lo) / (hi - lo) : 0.0;
         const int gy = y() + (h() - 5) / 2;
-        const int gx = x() + 2, gw = w() - 4;
+        const int gw = w();
         if (gw <= 0) return;
         fl_color(palette::groove());
-        fl_pie(gx, gy, 5, 5, 0, 360);
-        fl_rectf(gx + 2, gy, gw - 4, 5);
-        fl_pie(gx + gw - 5, gy, 5, 5, 0, 360);
-        const int fill = int(gw * frac);
-        if (fill > 0) {
-            fl_color(palette::accent());
-            fl_pie(gx, gy, 5, 5, 0, 360);
-            fl_rectf(gx + 2, gy, std::max(0, fill - 2), 5);
-            if (fill >= 5) fl_pie(gx + fill - 5, gy, 5, 5, 0, 360);
-        }
+        fl_pie(x(), gy, 5, 5, 0, 360);
+        fl_rectf(x() + 2, gy, gw - 4, 5);
+        fl_pie(x() + gw - 5, gy, 5, 5, 0, 360);
         const int hd = 14;
-        const int hx = gx + int(frac * (gw - hd));
-        const int hy = y() + (h() - hd) / 2;
-        fl_color(palette::accent());
-        fl_arc(hx, hy, hd, hd, 0, 360);
-        if (Fl::focus() == this) {
+        const int cx = x() + hd / 2 + int(frac * float(gw - hd));
+        const int fillEnd = std::min(x() + gw, cx + hd / 2);
+        if (active() && fillEnd > x()) {
             fl_color(palette::accent());
-            fl_rect(x() + 1, y() + 1, w() - 2, h() - 2);
+            fl_pie(x(), gy, 5, 5, 0, 360);
+            fl_rectf(x() + 2, gy, std::max(0, fillEnd - x() - 2), 5);
+            if (fillEnd - x() >= 5) fl_pie(fillEnd - 5, gy, 5, 5, 0, 360);
         }
+        fl_color(active() ? palette::accent() : palette::muted());
+        const int hy = y() + (h() - hd) / 2;
+        fl_pie(cx - hd / 2, hy, hd, hd, 0, 360);
     }
 };
 
-// Gear button (Qt settings button: "⚙" glyph, panel style).
-class GearButton : public Fl_Button {
+// Settings gear button: Qt uses a plain QPushButton with the text
+// glyph "⚙" (U+2699) at the 13px base font in a 32x32 box -- no custom
+// painting. Reproduce exactly: same radius-12 panel button as every
+// other Qt button, glyph drawn by the shaped-text path.
+class GearButton : public ShapedButton {
 public:
-    GearButton(int x, int y, int w, int h) : Fl_Button(x, y, w, h, "") {
-        box(FL_ROUNDED_BOX);
+    GearButton(int x, int y, int w, int h) : ShapedButton(x, y, w, h) {
+        box(FL_NO_BOX);
         color(palette::panel());
         labelcolor(palette::text());
-    }
-    void draw() override {
-        fillRoundRect(x(), y(), w(), h(), 12, color());
-        strokeRoundRect(x(), y(), w(), h(), 12,
-                        Fl::focus() == this ? palette::accent() : palette::border());
-        const int cx = x() + w() / 2, cy = y() + h() / 2;
-        const int r = std::min(w(), h()) / 3;
-        fl_color(palette::text());
-        fl_line_style(FL_SOLID, std::max(1, r / 3));
-        fl_arc(cx - r, cy - r, 2 * r, 2 * r, 0, 360);
-        for (int k = 0; k < 8; ++k) {
-            const double a = k * M_PI / 4.0;
-            const double c = std::cos(a), sn = std::sin(a);
-            fl_line(int(cx + c * r * 0.9), int(cy + sn * r * 0.9),
-                    int(cx + c * r * 1.5), int(cy + sn * r * 1.5));
-        }
-        fl_line_style(FL_SOLID, 0);
-        fl_pie(cx - r / 3, cy - r / 3, 2 * r / 3 + 1, 2 * r / 3 + 1, 0, 360);
+        labelfont(FL_HELVETICA);
+        labelsize(13);
+        copy_label("\xE2\x9A\x99");  // U+2699 GEAR, as in Qt source
     }
 };
 
-// Microphone glyph (Qt Mic widget: teal capsule + arc + stem).
+// Microphone glyph ported 1:1 from the Qt Mic widget. Qt fixes the
+// widget at 40x40 logical and paints with scale(1.6): device ink ends
+// up 41x34 px (measured) -- capsule rounded rect at device
+// (14.4,3.2) size (9.6,20.8) r4.8, cradle arc bbox (8,6.4) 22.4x22.4
+// lower half, stem x19.2 y28.8..35.2, base y35.2 x12.8..25.6, pen
+// 2.4px RoundCap accent. The FLTK widget is sized 64 device px so the
+// coordinates below are used verbatim.
 class MicGlyph : public Fl_Box {
 public:
     MicGlyph(int x, int y, int w, int h) : Fl_Box(x, y, w, h, "") { box(FL_NO_BOX); }
     void draw() override {
-        const float s = w() / 40.0f;  // Qt Mic logical box is 40x40
-        auto X = [&](float v) { return int(x() + v * s); };
-        auto Y = [&](float v) { return int(y() + v * s); };
+        // Logical (pre-scale) coords from the Qt source; device = *1.6.
+        auto X = [&](float v) { return int(x() + v * 1.6f + 0.5f); };
+        auto Y = [&](float v) { return int(y() + v * 1.6f + 0.5f); };
+        auto Wd = [&](float v) { return std::max(1, int(v * 1.6f + 0.5f)); };
+        const int lw = 2;  // pen 1.5 * 1.6 = 2.4 -> 2px device
+        // capsule: roundedRect(9,2,6,13,r=3) * 1.6
+        strokeRoundRect(X(9), Y(2), Wd(6), Wd(13), Wd(3), palette::accent(), lw);
         fl_color(palette::accent());
-        fl_line_style(FL_SOLID, std::max(1, int(1.5 * s)));
-        // capsule body
-        fl_arc(X(9) - int(3 * s), Y(2), int(6 * s), int(6 * s), 0, 180);
-        fl_line(X(9), Y(5), X(9), Y(12));
-        fl_line(X(15), Y(5), X(15), Y(12));
-        fl_arc(X(9), Y(12), int(6 * s), int(6 * s), 180, 360);
-        // cradle arc + stem
-        fl_arc(X(5), Y(4), int(14 * s), int(14 * s), 180, 360);
+        fl_line_style(FL_SOLID, lw);
+        // cradle: arc(5,4,14,14, lower half) * 1.6 (FLTK 0..180 = E,S,W)
+        fl_arc(X(5), Y(4), Wd(14), Wd(14), 0, 180);
         fl_line(X(12), Y(18), X(12), Y(22));
         fl_line(X(8), Y(22), X(16), Y(22));
         fl_line_style(FL_SOLID, 0);
@@ -663,6 +681,15 @@ struct App {
     bool trayAvailable = false;
     bool quitting = false;
     std::atomic<int> captureStateInt{0};  // voracle::recovery::State mirror
+    // Hero relayout state (status wraps -> hero grows -> content shifts,
+    // exactly like the Qt QVBoxLayout reagion): worst-case offsets are
+    // applied relative to heroBottom0_ inside mainInner_.
+    struct Fl_WidgetTag {};
+    Fl_Widget *heroPanel_ = nullptr;
+    Fl_Group *mainInner_ = nullptr;
+    int heroBottom0_ = 0;
+    int statusBoxW_ = 0;
+    int heroLines_ = 1;
     bool forcedDevicesApplied_ = false;  // VORACLE_FORCE_* test hook, once
     // Voice/pack icon cache (owned; process lifetime). Keys are file
     // paths; the empty key maps to the embedded generic app icon.
@@ -735,6 +762,33 @@ struct App {
         auto *sb = dynamic_cast<ShapedBox *>(status);
         if (sb) sb->setText(s);
         else { status->copy_label(s.c_str()); status->redraw(); }
+        // Hero regrow (Qt word-wrap growth): count lines, shift content.
+        if (status && sb == static_cast<ShapedBox *>(status) && heroPanel_ && mainInner_) {
+            int lines = 1;
+            for (char c : s) if (c == '\n') ++lines;
+            if (statusBoxW_ > 0) {
+                const auto shaped = voracle::text::shapeText(s.c_str(), 13.f, rtl);
+                if (shaped.shaped && shaped.width > 0) {
+                    // Bold 13px status font: small safety factor so the
+                    // wrap estimate never under-grows (clipped text).
+                    const int byWidth = int(std::ceil(shaped.width * 1.08f / float(statusBoxW_)));
+                    lines = std::max(lines, byWidth);
+                }
+            }
+            lines = std::max(1, std::min(lines, 4));
+            if (lines != heroLines_) {
+                const int delta = (lines - heroLines_) * S(18);
+                heroLines_ = lines;
+                heroPanel_->size(heroPanel_->w(), heroPanel_->h() + delta);
+                for (int i = 0; i < mainInner_->children(); ++i) {
+                    Fl_Widget *c = mainInner_->child(i);
+                    if (c && c != heroPanel_ && c->y() >= heroBottom0_)
+                        c->position(c->x(), c->y() + delta);
+                }
+                mainInner_->size(mainInner_->w(), mainInner_->h() + delta);
+                if (status) status->redraw();
+            }
+        }
     }
 
     // Qt objectName roles from the stylesheet.
@@ -798,12 +852,14 @@ struct App {
         if (scriptFam && hasFamily(scriptFam)) {
             Fl::set_font(FL_HELVETICA, scriptFam);
             Fl::set_font(FL_HELVETICA_BOLD, scriptFam);
+        } else if (hasFamily("Noto Sans")) {
+            // Qt resolves its default "sans" to Noto Sans on this
+            // system; DejaVu Sans Book is visibly heavier at 13px.
+            Fl::set_font(FL_HELVETICA, "Noto Sans");
+            Fl::set_font(FL_HELVETICA_BOLD, "Noto Sans:style=Bold");
         } else if (hasFamily("DejaVu Sans")) {
             Fl::set_font(FL_HELVETICA, "DejaVu Sans");
             Fl::set_font(FL_HELVETICA_BOLD, "DejaVu Sans:style=Bold");
-        } else if (hasFamily("Noto Sans")) {
-            Fl::set_font(FL_HELVETICA, "Noto Sans");
-            Fl::set_font(FL_HELVETICA_BOLD, "Noto Sans:style=Bold");
         }
 #endif
         (void)rgb;
@@ -824,11 +880,11 @@ struct App {
                         int step, int &nextY) {
         const RangeSpec *spec = findRangeSpec(key);
         (void)spec;
-        auto *caption = new ShapedBox(x, y, w, S(18), "", rtl);
+        auto *caption = new ShapedBox(x, y, w, S(17), "", rtl);
         caption->labelsize(S(13));
         caption->labelcolor(palette::muted());
         caption->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        auto *slider = new StyledSlider(x, y + S(18), w, S(22));
+        auto *slider = new StyledSlider(x, y + S(23), w, S(28));
         slider->type(FL_HOR_SLIDER);
         slider->minimum(lo);
         slider->maximum(hi);
@@ -840,7 +896,7 @@ struct App {
         ranges.push_back(row);
         g->add(caption);
         g->add(slider);
-        nextY += S(44);
+        nextY += S(57);  // 17 caption + 6 gap + 28 slider + 6 spacing (Qt)
         wireCaption(ranges.back());
         return slider;
     }
@@ -882,6 +938,7 @@ struct App {
         panel->clear();
         panel->begin();
         if (envId_ == "off") {
+            panel->size(w, 0);
             panel->end();
             panel->redraw();
             return;
@@ -899,11 +956,11 @@ struct App {
         for (const auto &spec : specs) {
             const std::string key = k + spec.suffix;
             const std::string label = appTrLabel(spec.label);
-            auto *caption = new ShapedBox(x, nextY, w, S(18), "", rtl);
+            auto *caption = new ShapedBox(x, nextY, w, S(17), "", rtl);
             caption->labelsize(S(13));
             caption->labelcolor(palette::muted());
             caption->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-            auto *slider = new StyledSlider(x, nextY + S(18), w, S(22));
+            auto *slider = new StyledSlider(x, nextY + S(23), w, S(28));
             slider->type(FL_HOR_SLIDER);
             slider->minimum(spec.lo);
             slider->maximum(spec.hi);
@@ -923,11 +980,11 @@ struct App {
                 this);
             panel->add(caption);
             panel->add(slider);
-            nextY += S(44);
+            nextY += S(57);
             wireCaption(envRanges.back());
             (void)label;
         }
-        auto *reset = ownedButton(x, nextY, w, S(30), tr("Reset"));
+        auto *reset = ownedButton(x, nextY, w, S(32), tr("Reset"));
         reset->callback(
             [](Fl_Widget *, void *data) {
                 auto *self = static_cast<App *>(data);
@@ -942,6 +999,7 @@ struct App {
             },
             this);
         panel->add(reset);
+        panel->size(w, (nextY - y) + S(32));
         panel->end();
         panel->redraw();
     }
@@ -955,6 +1013,33 @@ struct App {
 
     std::string appTrLabel(const char *source) const { return tr(source); }
     std::string envId_ = "off";
+
+
+    // Qt toggleRow: QHBoxLayout [ label ... stretch ... Toggle 48x28 ].
+    // Returns the next y (row height 28 + spacing 6). Keys are literals
+    // at every call site, so user_data pointers stay valid.
+    int addToggleRow(Fl_Group *g, int x, int y, int w, const std::string &label,
+                     const std::string &key, bool def) {
+        auto *lab = new ShapedBox(x, y + S(5), w - S(56), S(18), label.c_str(), rtl);
+        lab->labelcolor(palette::text());
+        lab->labelsize(S(13));
+        lab->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        g->add(lab);
+        auto *toggle = new ToggleWidget(x + w - S(48), y, S(48), S(28));
+        toggle->value(settings->boolValue(key, def) ? 1 : 0);
+        accessible(toggle, label);
+        toggle->callback(
+            [](Fl_Widget *wd, void *d) {
+                auto *self = static_cast<App *>(d);
+                self->settings->setBool(static_cast<const char *>(wd->user_data()),
+                                        static_cast<Fl_Check_Button *>(wd)->value() != 0);
+                self->settings->applyTo(self->live);
+            },
+            this);
+        toggle->user_data(const_cast<void *>(static_cast<const void *>(key.c_str())));
+        g->add(toggle);
+        return y + S(34);
+    }
 
     // ---- pages -----------------------------------------------------------
     void showMainPage() {
@@ -1518,6 +1603,10 @@ int main(int argc, char **argv) {
     Fl::add_handler(dpiChangeHandler);
 
     app.applyTheme();
+    // FLTK positions each Fl_Scroll's scrollbar with the GLOBAL size
+    // (Fl_Scroll.cxx:544), not the per-widget setting -- set it here so
+    // the reserved 13px matches the drawn scrollbar (Qt measure).
+    Fl::scrollbar_size(app.S(13));
     const int W = app.S(390), H = app.S(620);
     auto *win = new Fl_Window(W, H, "Voracle");
     win->color(fl_rgb_color(0x0d, 0x11, 0x19));
@@ -1527,20 +1616,29 @@ int main(int argc, char **argv) {
     // --- main page ---------------------------------------------------------
     // Qt paginate with a QScrollArea + fixed footer (Start). Mirror that:
     // content scrolls inside, Start stays pinned at the bottom.
+    // Qt layout constants (measured from the 2.5.0 rendering at 390px):
+    // page margins 12, scrollbar 13px reserved OUTSIDE the content (the
+    // previous negative-width inner group squeezed the right margin and
+    // let the FLTK scrollbar overlay/crowd the content edge).
+    const int sbW = app.S(13);
+    const int viewW = W - sbW;
     auto *mainPage = new Fl_Group(0, 0, W, H);
-    auto *mainScroll = new Fl_Scroll(0, 0, W, H - app.S(52));
+    auto *mainScroll = new Fl_Scroll(0, 0, W, H - app.S(50));
     mainScroll->type(Fl_Scroll::VERTICAL_ALWAYS);
     mainScroll->box(FL_NO_BOX);
+    mainScroll->scrollbar_size(sbW);
     mainScroll->scrollbar.color(palette::groove());
     mainScroll->scrollbar.selection_color(palette::panel());
     mainScroll->scrollbar.slider_size(0.6f);
-    auto *mainInner = new Fl_Group(0, 0, W - app.S(16), H);
+    auto *mainInner = new Fl_Group(0, 0, viewW, H);
+    app.mainInner_ = mainInner;
     mainPage->begin();
     mainScroll->begin();
     mainInner->begin();
+    // Qt page(): contents margins (12,10,12,10), layout spacing 6.
     int y = app.S(10);
     const int margin = app.S(12);
-    const int contentW = W - 2 * margin;
+    const int contentW = viewW - 2 * margin;
     auto *title = new ShapedBox(margin, y, contentW - app.S(40), app.S(26),
                                   app.tr("Voracle").c_str(), app.rtl);
     title->labelsize(app.S(21));
@@ -1548,8 +1646,9 @@ int main(int argc, char **argv) {
     title->labelcolor(palette::text());
     title->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     mainInner->add(title);
-    y += app.S(30);
-    auto *settingsBtn = new GearButton(W - margin - app.S(36), app.S(8), app.S(36), app.S(30));
+    y += app.S(36);  // heading row height (21px font) + 6 spacing
+    // Qt header: heading label + stretch + 32x32 gear QPushButton.
+    auto *settingsBtn = new GearButton(viewW - margin - app.S(32), app.S(10), app.S(32), app.S(32));
     app.accessible(settingsBtn, app.tr("Settings"));
     settingsBtn->callback([](Fl_Widget *, void *d) {
         static_cast<App *>(d)->showSettingsPage();
@@ -1559,31 +1658,39 @@ int main(int argc, char **argv) {
 
     // Qt hero panel: contents margins ~10px, 40x40 Mic, info layout
     // spacing 2 between subheading (15px) and status word-wrap label.
-    auto *hero = new ShapedBox(margin, y, contentW, app.S(64), "", app.rtl);
+    // Qt panel(): QFrame#panel contents margins (9,8,9,8); hero height
+    // = 8+40+8 = 56 + 1px borders = 58, but the subheading(15px bold,
+    // ~22px line) + spacing 2 + status line (~18px) stack is 42px, so
+    // the measured Qt hero is 59px tall. Mic at content origin (9,8).
+    auto *hero = new ShapedBox(margin, y, contentW, app.S(59), "", app.rtl);
     hero->panelRadius(app.S(16));
     hero->box(FL_NO_BOX);
     hero->color(palette::panel());
     hero->align(FL_ALIGN_INSIDE);
     mainInner->add(hero);
-    auto *mic = new MicGlyph(margin + app.S(10), y + app.S(12), app.S(40), app.S(40));
+    app.heroPanel_ = hero;
+    auto *mic = new MicGlyph(margin + app.S(9), y + app.S(8), app.S(64), app.S(64));
     mainInner->add(mic);
-    auto *sub = new ShapedBox(margin + app.S(56), y + app.S(4), contentW - app.S(64), app.S(18),
+    // Qt: Mic(40) + spacing 4 + info column; info x = origin+9+40+4.
+    auto *sub = new ShapedBox(margin + app.S(45), y + app.S(8), contentW - app.S(54), app.S(22),
                                 app.tr("Virtual microphone").c_str(), app.rtl);
     sub->labelsize(app.S(15));
     sub->labelfont(FL_HELVETICA_BOLD);
     sub->labelcolor(palette::text());
     sub->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     mainInner->add(sub);
-    y += app.S(22);
-    // Height fits the two-line wrapped report (Qt grows the hero the
-    // same way via word-wrap); 22px clipped the second line on Cassandra.
-    app.status = new ShapedBox(margin + app.S(56), y, contentW - app.S(64), app.S(36),
+    y += app.S(24);  // subheading line (22) + info spacing 2
+    // One line by default (Qt word-wrap grows the hero when the report
+    // wraps; setStatus relayouts). 18px line at 13px bold.
+    app.status = new ShapedBox(margin + app.S(45), y, contentW - app.S(54), app.S(18),
                                  app.tr("Audio engine not connected").c_str(), app.rtl);
     app.status->align((app.rtl ? FL_ALIGN_RIGHT : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     app.status->labelcolor(palette::accent());
     app.status->labelfont(FL_HELVETICA_BOLD);
+    app.statusBoxW_ = contentW - app.S(54);
     mainInner->add(app.status);
-    y += app.S(42);
+    y += app.S(18);
+    app.heroBottom0_ = y;
     (void)hero;
 
     // Catalog + packs (lazy: scan happens before first show, like Qt).
@@ -1632,7 +1739,7 @@ int main(int argc, char **argv) {
     voicesLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleSection(voicesLabel);
     mainInner->add(voicesLabel);
-    y += app.S(20);
+    y += app.S(24);
     app.voiceChoice = ownedChoice(margin, y, contentW, app.S(28));
     app.accessible(app.voiceChoice, app.tr("Voice"));
     {
@@ -1703,19 +1810,19 @@ int main(int argc, char **argv) {
             &app);
     }
     mainInner->add(app.voiceChoice);
-    y += app.S(32);
+    y += app.S(34);
 
     auto *packsLabel = new ShapedBox(margin, y, contentW, app.S(18),
                                        app.tr("VOICE PACKS").c_str(), app.rtl);
     packsLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleSection(packsLabel);
     mainInner->add(packsLabel);
-    y += app.S(20);
+    y += app.S(24);
     auto *importBtn = ownedButton(margin, y, contentW, app.S(30), app.tr("Import voice pack"));
     importBtn->callback([](Fl_Widget *, void *d) { static_cast<App *>(d)->importPackFlow(); },
                           &app);
     mainInner->add(importBtn);
-    y += app.S(34);
+    y += app.S(38);
     if (app.catalogData.packs.empty()) {
         auto *none = new ShapedBox(margin, y, contentW, app.S(18),
                                      app.tr("No imported packs").c_str(), app.rtl);
@@ -1745,7 +1852,7 @@ int main(int argc, char **argv) {
         y += app.S(28);
     }
 
-    app.enhanceToggle = new ToggleWidget(margin, y, contentW, app.S(24));
+    app.enhanceToggle = new QtCheckWidget(margin, y, contentW, app.S(24));
     app.enhanceToggle->copy_label(app.tr("Source signal enhancement").c_str());
     app.enhanceToggle->value(settings.sourceEnhance() ? 1 : 0);
     app.enhanceToggle->callback(
@@ -1757,7 +1864,7 @@ int main(int argc, char **argv) {
         },
         &app);
     mainInner->add(app.enhanceToggle);
-    y += app.S(26);
+    y += app.S(30);
     app.addRange(mainInner, margin, y, contentW, app.tr("Additional pitch"), "beatricePitch",
                  -12, 12, 0, app.tr(" semitones"), 1, y);
 
@@ -1765,35 +1872,35 @@ int main(int argc, char **argv) {
     devLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleSection(devLabel);
     mainInner->add(devLabel);
-    y += app.S(20);
+    y += app.S(24);
     auto *micLabel = new ShapedBox(margin, y, contentW, app.S(18), app.tr("Microphone").c_str(), app.rtl);
     micLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleMuted(micLabel);
     mainInner->add(micLabel);
-    y += app.S(18);
+    y += app.S(24);
     app.inputChoice = ownedChoice(margin, y, contentW, app.S(28));
     app.accessible(app.inputChoice, app.tr("Microphone"));
     app.inputChoice->deactivate();
     mainInner->add(app.inputChoice);
-    y += app.S(30);
+    y += app.S(34);
     auto *outLabel = new ShapedBox(margin, y, contentW, app.S(18),
                                      app.tr("Output / virtual cable").c_str(), app.rtl);
     outLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleMuted(outLabel);
     mainInner->add(outLabel);
-    y += app.S(18);
+    y += app.S(24);
     app.outputChoice = ownedChoice(margin, y, contentW, app.S(28));
     app.accessible(app.outputChoice, app.tr("Output / virtual cable"));
     app.outputChoice->deactivate();
     mainInner->add(app.outputChoice);
-    y += app.S(32);
+    y += app.S(38);
 
     auto *controlsLabel = new ShapedBox(margin, y, contentW, app.S(18),
                                            app.tr("CONTROLS").c_str(), app.rtl);
     controlsLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleSection(controlsLabel);
     mainInner->add(controlsLabel);
-    y += app.S(20);
+    y += app.S(24);
     app.addRange(mainInner, margin, y, contentW, app.tr("Input volume"), "inputGain", 0, 200,
                  100, "%", 1, y);
     app.addRange(mainInner, margin, y, contentW, app.tr("Output volume"), "volume", 0, 200,
@@ -1804,40 +1911,61 @@ int main(int argc, char **argv) {
     noiseLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleSection(noiseLabel);
     mainInner->add(noiseLabel);
-    y += app.S(20);
-    // Input / output noise toggles with strength sliders (mirrors Qt panels).
-    for (int i = 0; i < 2; ++i) {
-        auto *toggle = new ToggleWidget(margin, y, app.S(160), app.S(24));
-        toggle->copy_label((i ? app.tr("Output") : app.tr("Input")).c_str());
-        const char *key = i ? "rnnoisePost" : "rnnoise";
-        const bool defOn = i != 0;
-        toggle->value(settings.boolValue(key, defOn) ? 1 : 0);
-        app.accessible(toggle, toggle->label());
-        toggle->callback(
-            [](Fl_Widget *w, void *d) {
-                auto *self = static_cast<App *>(d);
-                auto *t = static_cast<Fl_Check_Button *>(w);
-                self->settings->setBool(static_cast<const char *>(t->user_data()), t->value() != 0);
-                self->settings->applyTo(self->live);
-            },
-            &app);
-        // Static literal keys (never dangling); accessible() no longer
-        // clobbers user_data, so this survives.
-        toggle->user_data(const_cast<void *>(static_cast<const void *>(key)));
-        mainInner->add(toggle);
-        y += app.S(26);
-        app.addRange(mainInner, margin, y, contentW, "", i ? "rnnoisePostStrength" : "rnnoiseStrength",
-                     0, 100, i ? 70 : 100, "%", 10, y);
+    y += app.S(24);
+    // Qt NOISE REDUCTION: QHBoxLayout of two QFrame#panel (radius 16,
+    // contents 9/8) side by side, each: Input/Output label + pill
+    // toggle row, then strength slider. Panel height is content sized.
+    {
+        const int panelGap = app.S(6);
+        const int panelW = (contentW - panelGap) / 2;
+        const int panelH = app.S(101);
+        for (int i = 0; i < 2; ++i) {
+            const int px = margin + i * (panelW + panelGap);
+            auto *panel = new ShapedBox(px, y, panelW, panelH, "", app.rtl);
+            panel->panelRadius(app.S(16));
+            panel->box(FL_NO_BOX);
+            panel->color(palette::panel());
+            mainInner->add(panel);
+            const char *key = i ? "rnnoisePost" : "rnnoise";
+            const bool defOn = i != 0;
+            const std::string tlabel = app.tr(i ? "Output" : "Input");
+            int ry = y + app.S(8);
+            auto *lab = new ShapedBox(px + app.S(9), ry + app.S(5), panelW - app.S(65), app.S(18),
+                                      tlabel.c_str(), app.rtl);
+            lab->labelcolor(palette::text());
+            lab->labelsize(app.S(13));
+            lab->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+            mainInner->add(lab);
+            auto *toggle = new ToggleWidget(px + panelW - app.S(57), ry, app.S(48), app.S(28));
+            toggle->value(settings.boolValue(key, defOn) ? 1 : 0);
+            app.accessible(toggle, tlabel);
+            toggle->callback(
+                [](Fl_Widget *w, void *d) {
+                    auto *self = static_cast<App *>(d);
+                    self->settings->setBool(static_cast<const char *>(w->user_data()),
+                                            static_cast<Fl_Check_Button *>(w)->value() != 0);
+                    self->settings->applyTo(self->live);
+                },
+                &app);
+            toggle->user_data(const_cast<void *>(static_cast<const void *>(key)));
+            mainInner->add(toggle);
+            ry += app.S(34);
+            app.addRange(mainInner, px + app.S(9), ry, panelW - app.S(18), "",
+                         i ? "rnnoisePostStrength" : "rnnoiseStrength",
+                         0, 100, i ? 70 : 100, "%", 10, ry);
+        }
+        y += panelH + app.S(6);
     }
 
-    mainInner->size(W - app.S(16), y + app.S(12));
+    mainInner->size(viewW, y + app.S(10));
     mainInner->end();
     mainScroll->add(mainInner);
     mainScroll->end();
     mainPage->add(mainScroll);
     // Footer (pinned, like Qt): constructed now so Fl_Group current is
     // mainPage and the button is born in the footer, not the scroll.
-    app.startButton = ownedButton(margin, H - app.S(52), contentW, app.S(40), app.tr("Start conversion"));
+    // Qt footer: margins (12,6,12,10) + primary button ~40px tall.
+    app.startButton = ownedButton(margin, H - app.S(50), contentW, app.S(40), app.tr("Start conversion"));
     app.startButton->color(palette::accent());
     app.startButton->labelcolor(palette::bg());
     app.accessible(app.startButton, app.tr("Start conversion"));
@@ -1853,10 +1981,11 @@ int main(int argc, char **argv) {
     auto *settingsScroll = new Fl_Scroll(0, 0, W, H);
     settingsScroll->type(Fl_Scroll::VERTICAL_ALWAYS);
     settingsScroll->box(FL_NO_BOX);
+    settingsScroll->scrollbar_size(sbW);
     settingsScroll->scrollbar.color(palette::groove());
     settingsScroll->scrollbar.selection_color(palette::panel());
     settingsScroll->scrollbar.slider_size(0.6f);
-    auto *settingsInner = new Fl_Group(0, 0, W - app.S(16), H);
+    auto *settingsInner = new Fl_Group(0, 0, viewW, H);
     settingsPage->begin();
     settingsScroll->begin();
     settingsInner->begin();
@@ -1877,7 +2006,7 @@ int main(int argc, char **argv) {
     audioLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleSection(audioLabel);
     settingsInner->add(audioLabel);
-    y += app.S(20);
+    y += app.S(28);
     app.addRange(settingsInner, margin, y, contentW, app.tr("Audio buffer"), "bufferMs", 40, 350,
                  350, " ms", 10, y);
     auto *bufferNote = new ShapedBox(margin, y, contentW, app.S(18),
@@ -1885,46 +2014,17 @@ int main(int argc, char **argv) {
     bufferNote->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleMuted(bufferNote);
     settingsInner->add(bufferNote);
-    y += app.S(20);
-    // Output AGC toggle.
-    {
-        auto *toggle = new ToggleWidget(margin, y, contentW, app.S(24));
-        toggle->copy_label(app.tr("Output AGC").c_str());
-        toggle->value(settings.outputAgc() ? 1 : 0);
-        app.accessible(toggle, app.tr("Output AGC"));
-        toggle->callback(
-            [](Fl_Widget *w, void *d) {
-                auto *self = static_cast<App *>(d);
-                self->settings->setBool("outputAgc",
-                                        static_cast<Fl_Check_Button *>(w)->value() != 0);
-                self->settings->applyTo(self->live);
-            },
-            &app);
-        settingsInner->add(toggle);
-        y += app.S(26);
-    }
+    y += app.S(24);
+    y = app.addToggleRow(settingsInner, margin, y, contentW, app.tr("Output AGC"),
+                         "outputAgc", true);
     auto *breathLabel = new ShapedBox(margin, y, contentW, app.S(18),
                                          app.tr("BREATH GATE").c_str(), app.rtl);
     breathLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleSection(breathLabel);
     settingsInner->add(breathLabel);
-    y += app.S(20);
-    {
-        auto *toggle = new ToggleWidget(margin, y, contentW, app.S(24));
-        toggle->copy_label(app.tr("Breath gate").c_str());
-        toggle->value(settings.breathGate() ? 1 : 0);
-        app.accessible(toggle, app.tr("Breath gate"));
-        toggle->callback(
-            [](Fl_Widget *w, void *d) {
-                auto *self = static_cast<App *>(d);
-                self->settings->setBool("breathGate",
-                                        static_cast<Fl_Check_Button *>(w)->value() != 0);
-                self->settings->applyTo(self->live);
-            },
-            &app);
-        settingsInner->add(toggle);
-        y += app.S(26);
-    }
+    y += app.S(28);
+    y = app.addToggleRow(settingsInner, margin, y, contentW, app.tr("Breath gate"),
+                         "breathGate", false);
     app.addRange(settingsInner, margin, y, contentW, app.tr("Breath attenuation"),
                  "breathAttenuation", 0, 40, 16, " dB", 1, y);
     auto *breathNote = new ShapedBox(margin, y, contentW, app.S(18),
@@ -1932,7 +2032,7 @@ int main(int argc, char **argv) {
     breathNote->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleMuted(breathNote);
     settingsInner->add(breathNote);
-    y += app.S(22);
+    y += app.S(24);
 
     // Environment panel (profile combo; sliders rebuilt per profile).
     auto *envLabel = new ShapedBox(margin, y, contentW, app.S(18),
@@ -1940,7 +2040,7 @@ int main(int argc, char **argv) {
     envLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleSection(envLabel);
     settingsInner->add(envLabel);
-    y += app.S(20);
+    y += app.S(28);
     app.envChoice = ownedChoice(margin, y, contentW, app.S(28));
     app.accessible(app.envChoice, app.tr("Post-treatment effect"));
     app.envChoice->add(app.tr("No effect").c_str());
@@ -2039,14 +2139,14 @@ int main(int argc, char **argv) {
     app.envChoice->value(0);
     styleMenuItems(app.envChoice);
     settingsInner->add(app.envChoice);
-    y += app.S(32);
+    y += app.S(34);
     auto *envNote = new ShapedBox(margin, y, contentW, app.S(18),
                                     app.tr("Profile applies at the next start, settings in real time.").c_str(), app.rtl);
     envNote->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     App::roleMuted(envNote);
     settingsInner->add(envNote);
-    y += app.S(20);
-    app.envPanelGroup = new Fl_Group(margin, y, contentW, app.S(230));
+    y += app.S(24);
+    app.envPanelGroup = new Fl_Group(margin, y, contentW, app.S(4));
     app.envPanelGroup->begin();
     app.envPanelGroup->end();
     settingsInner->add(app.envPanelGroup);
@@ -2072,11 +2172,15 @@ int main(int argc, char **argv) {
                 self->settings->save();
                 self->envPath_ = self->envId_ == "off" ? std::string() : self->resolveEnvAsset(self->envId_);
                 self->populateEnvironment(self->envPanelGroup, self->S(12), self->envPanelY, self->envPanelW);
+                if (Fl_Widget *par = self->envPanelGroup->parent()) {
+                    const int need = self->envPanelY + self->envPanelGroup->h() + self->S(16);
+                    if (need > par->h()) par->size(par->w(), need);
+                }
                 if (self->capturing.load()) self->syncEnvControls();
             },
             &app);
     }
-    settingsInner->size(W - app.S(16), y + app.S(260));
+    settingsInner->size(viewW, y + app.envPanelGroup->h() + app.S(16));
     settingsInner->end();
     settingsScroll->add(settingsInner);
     settingsScroll->end();

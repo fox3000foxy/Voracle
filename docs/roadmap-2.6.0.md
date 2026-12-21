@@ -73,3 +73,10 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [ ] UIA / AT-SPI accessibility trees (names + focus only).
 - [ ] Multi-monitor live DPI test; physical hotplug on real hardware.
 
+## Phase-2 continuation 4 (visual parity round 2 — see phase2-report.md Addendum 10)
+- [x] Widget-accurate ports: integer-exact Toggle pill (filled knob), Fusion checkbox, gear text glyph, Mic QPainter path at 1.6 scale, full-width slider groove, Fusion combo separator/chevron.
+- [x] Global layout fix: FLTK global scrollbar size reserved outside content (symmetric 12px margins both pages); hero regrow on status wrap; Qt section pitches; side-by-side noise panels (radius 16).
+- [x] Font family aligned with Qt resolution (Noto Sans preferred in shaping + native fallback).
+- [x] Per-component pixel diffs + Cassandra captures of both pages (main + advanced settings) in docs/parity-screenshots/.
+- [ ] Remaining measured deltas: text hinting between toolkits, complex-script popup shaping (documented; not pixel-identical, not claimed).
+

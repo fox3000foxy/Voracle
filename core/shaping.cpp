@@ -78,7 +78,10 @@ bool loadFaceForText(const std::string &text, float ptSize, FontFace &out) {
     // the generic "sans" alias, which on some systems resolves to a serif
     // italic fallback and made every FLTK label render in a serif face.
     // Charset coverage below still drives script-specific selection.
-    for (const char *fam : {"DejaVu Sans", "Noto Sans", "Liberation Sans", "sans"}) {
+    // Prefer the same family Qt resolves for its default font on this
+    // system ("sans" -> Noto Sans here; DejaVu Sans Book renders
+    // visibly heavier at 13px and shifted every label vs Qt).
+    for (const char *fam : {"Noto Sans", "DejaVu Sans", "Liberation Sans", "sans"}) {
         FcPatternAddString(pat, FC_FAMILY, reinterpret_cast<const FcChar8 *>(fam));
         break;  // first listed existing family wins via FcFontMatch scoring;
                 // the loop is intentionally single-shot (pattern holds one

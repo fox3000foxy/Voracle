@@ -991,3 +991,98 @@ dependency optimizations preserved (only the FLTK frontend, the
 shared controller event plumbing, and one Windows directory-creation
 fix changed); isolated Release builds at ≤2 workers; no changes to
 stable installations; no push, no version bump.
+
+## Addendum 10 — Visual parity round 2 (widget-accurate port, 2026-12-21)
+
+The follow-up manual acceptance test failed the previous round on:
+toggle/enhance switches, gear geometry/artifacts/position, malformed
+microphone, asymmetric horizontal margins, scrollbar crowding content,
+slider/dropdown/border mismatches. All were confirmed in code and fixed
+by porting the Qt 2.5.0 (`4e42a78`) drawing paths and measured geometry
+verbatim. No SVG assets exist in the Qt implementation (gear = text
+glyph U+2699; mic/toggle = QPainter paths) — those exact paths are now
+reproduced stroke-for-stroke in FLTK primitives. Audio engine untouched.
+
+Measured Qt geometry (Xvfb 390x620, LANG=C, identical settings):
+content x 12..363 (page margins 12), scrollbar 377..389 (13px reserved
+outside content), hero panel y48..106 (59px, radius 16), mic ink
+41x34 at hero(+17,+11), gear 32x32 at x332..363 y10..41, voice combo
+34px tall, checkbox indicator 18px, slider groove 5px with 14px handle
+traveling the full width, toggle pill 48x28.
+
+Fixes:
+- **Layout system**: `Fl_Scroll` scrollbar is positioned by FLTK from
+  the *global* `Fl::scrollbar_size()` (Fl_Scroll.cxx:544), not the
+  per-widget setting — the previous attempts set only the latter, so
+  the drawn scrollbar stayed ~20px and overlay-crowded the content
+  while `mainInner` was squeezed to `W-16` (asymmetric margins: 12px
+  left, ~3px right). Now: global size = reserved 13px, inner group =
+  viewport width, margins symmetric 12px both sides on both pages.
+- **ToggleWidget**: was `fl_pie` ellipse track + `fl_arc` *outline*
+  knob (hollow ring). Now the exact Qt paint: pill rounded-rect
+  (48x28, r14) filled from trackOn/groove, *filled* 20px knob ellipse
+  at x=4/x=24, focus = inset rounded ring. Rows rebuilt as Qt
+  `toggleRow`/`noise()`: label left, pill right-aligned in a 28px row.
+- **Enhance control**: Qt uses a plain Fusion QCheckBox here (square
+  18px indicator + check), not the pill Toggle. New `QtCheckWidget`
+  reproduces it (border #3e464e measured, transparent fill, white
+  check polyline, text at +8px).
+- **GearButton**: previous custom vector gear (circle + 8 spokes +
+  hub) produced visible artifacts and wrong size. Qt draws the text
+  glyph "⚙" in a plain 32x32 radius-12 QPushButton — now exactly
+  that, via the shaped-text path at 13px.
+- **MicGlyph**: previous capture was a crude 40px approximation.
+  Qt paints a 40x40 widget at scale 1.6 (64 device px); the FLTK
+  widget is now 64 device px and paints the verbatim path:
+  rounded rect (9,2,6,13,r3), lower cradle arc (5,4,14,14), stem/base
+  lines, pen 2.4. Measured ink: 39x36 @ (+19,+11) vs Qt 41x34 @
+  (+17,+11) — within 2px (line-width rounding).
+- **StyledSlider**: handle was an `fl_arc` ring and the groove was
+  inset 2px. Now: full-width 5px groove (radius 2.5), accent sub-page
+  up to the handle, *filled* 14px handle whose center travels the
+  whole width (Qt behavior). Range rows resized to Qt metrics
+  (caption 17 + 6 + slider 28 + 6 = 57px pitch).
+- **StyledChoice**: dropdown arrow was a bare 8x6 triangle at the
+  edge. Fusion draws a 1px separator 36px from the edge with a filled
+  10x5 chevron centered in the 36px button zone — reproduced.
+- **Hero/sections**: hero 59px with correct internal offsets
+  (subheading 15px bold, status 13px bold accent, spacing 2);
+  status box is one line by default and the hero *regrows* (content
+  below shifts) when the live report wraps to 2+ lines, like Qt
+  word-wrap. Section pitches set to measured Qt values (label 18 +
+  spacing 6); settings-page overlaps found in captures fixed.
+- **Noise panels**: were two stacked full-width rows; Qt lays out two
+  side-by-side `panel()` frames (contents 9/8, radius 16), each with
+  label+pill row and strength slider. Rebuilt exactly.
+- **Font weight**: shaped text preferred DejaVu Sans (heavier at
+  13px) while Qt resolves "sans" to Noto Sans on this system, and the
+  native FLTK fallback did the same. Both now prefer Noto Sans,
+  matching Qt's resolved family.
+- Latent fix while capturing: a menu-item label mutation during
+  `Fl_Menu_::add()` insertions (from the previous round's icon work)
+  could segfault in FLTK's `array_insert`; items are patched in a
+  second pass (already applied; noted here for completeness).
+
+Per-component pixel diffs (Qt vs FLTK, hero-aligned, main page):
+toggle-enhance 14.3% >16, slider-pitch 18.6%, combo-voice 12.4%,
+hero-mic 12.0%, gear 9.8%, scrollbar 13.7%, full page 15.7% (mean abs
+21.3/255). Remaining deltas are text rasterization/hinting between
+toolkits and popup-native rendering — geometry, colors, radii and
+widget structure now match. Evidence:
+`docs/parity-screenshots/comp-*.png` + `comp-*-diff.png`,
+`fltk-win-main-ui2.png` / `fltk-win-settings-ui2.png` (Cassandra,
+real session-2 captures of both pages), `fltk-settings-ui2.png`.
+
+**Not claiming pixel-identical 1:1** — the diffs above are measured
+and attributed; remaining items (font hinting, complex-script popup
+shaping, light-theme parity which is also absent in Qt) are
+documented limitations, not hidden.
+
+Deployment for manual acceptance:
+`C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-ui\voracle-fltk.exe`
+(SHA-256 `A9CE1184E97AA82C4352706B516288B58AF2DC3A86E6BB093F3100F04D47CD5F`,
+isolated profile + models/ beside it, no `environmental/` needed).
+Validated live on Cassandra: idle WS 32.5 MiB / private 3.55 MiB
+(session 2, model unloaded), both pages render, gear navigates to
+settings, Back returns. Qt frontend, audio engine and optimizations
+untouched; isolated Release build, ≤2 workers; no push, no version bump.
