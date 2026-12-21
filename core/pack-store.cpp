@@ -27,7 +27,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #else
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX  // keep std::min/std::max usable after <windows.h>
+#endif
 #include <windows.h>
 #endif
 
