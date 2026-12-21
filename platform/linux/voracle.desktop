@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Voracle
+Comment=Real-time voice conversion
+Exec=voracle-fltk
+Icon=voracle
+Terminal=false
+Categories=Audio;AudioVideo;
+StartupWMClass=voracle-fltk

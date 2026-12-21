@@ -99,3 +99,9 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Microphone cradle arc corrected to the verbatim QPainter path (lower half).
 - [x] Gear focus = accent border only (no generic focus frame); keyboard access preserved.
 
+## Phase-2 continuation 8 (icon + window lifecycle — see phase2-report.md Addendum 14)
+- [x] Window icons set from the embedded app PNG at standard sizes (title bar/taskbar/Alt+Tab/X11 hint); .rc resource verified byte-identical sizes.
+- [x] Linux desktop entry + hicolor icon with install rules.
+- [x] Close semantics match Qt exactly via shared closeAction policy; iconified keep-alive window holds Fl::run() while hidden to tray.
+- [x] Explicit quit: tray removed, capture/enum stopped with bounded joins, all windows hidden, single-instance lock released; no orphaned process (verified on Cassandra + Linux).
+

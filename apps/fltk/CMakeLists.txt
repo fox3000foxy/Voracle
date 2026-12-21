@@ -369,6 +369,15 @@ if(WIN32)
  endif()
 endif()
 
+# Desktop integration (Linux): executable, .desktop entry and icon.
+if(UNIX AND NOT APPLE)
+ install(TARGETS voracle-fltk RUNTIME DESTINATION bin)
+ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/linux/voracle.desktop
+         DESTINATION share/applications)
+ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/linux/voracle.png
+         DESTINATION share/icons/hicolor/128x128/apps RENAME voracle.png)
+endif()
+
 # Headless smoke binary (no display needed beyond Xvfb/Offscreen).
 add_executable(voracle-fltk-test test_main.cpp)
 target_link_libraries(voracle-fltk-test PRIVATE voracle_fltk_ui)

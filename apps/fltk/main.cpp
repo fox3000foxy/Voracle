@@ -40,6 +40,7 @@
 #define VORACLE_HAVE_FONTCONFIG 1
 #endif
 #include <FL/Fl_PNG_Image.H>
+#include <FL/Fl_RGB_Image.H>
 #include <FL/Fl_Multi_Label.H>
 #include <FL/Fl_Native_File_Chooser.H>
 #include <FL/fl_ask.H>
@@ -704,6 +705,13 @@ struct App {
     SettingsStore *settings = nullptr;
 
     Fl_Window *window = nullptr;
+    // Iconified 1x1 window that keeps Fl::run() alive while the main
+    // window is hidden to the tray (Fl::run exits when its last shown
+    // window is hidden, unlike Qt's hidden-window state).
+    Fl_Window *keepAlive_ = nullptr;
+    // Window icon images at standard sizes, decoded from the embedded
+    // app icon PNG (owned for the process lifetime).
+    std::vector<Fl_RGB_Image *> windowIcons_;
     Fl_Group *pageMain = nullptr;
     Fl_Group *pageSettings = nullptr;
     Fl_Box *status = nullptr;
@@ -753,6 +761,28 @@ struct App {
     int statusBoxW_ = 0;
     int heroLines_ = 1;
     bool forcedDevicesApplied_ = false;  // VORACLE_FORCE_* test hook, once
+    std::atomic<bool> captureDone_{false};
+    std::atomic<bool> enumDone_{false};
+
+    // Materialize the embedded app icon PNG once and return its path
+    // (empty on failure). Shared by combo icons and window icons.
+    std::string builtinIconPath() {
+        std::error_code ec;
+        const auto tmpDir = std::filesystem::temp_directory_path(ec) / "voracle-env";
+        if (ec) return {};
+        std::filesystem::create_directories(tmpDir, ec);
+        const auto path = tmpDir / "app-icon.png";
+        const auto cur = std::filesystem::file_size(path, ec);
+        if (ec || cur != kBuiltinAppIconPngLen) {
+            std::ofstream f(path, std::ios::binary | std::ios::trunc);
+            if (!f) return {};
+            f.write(reinterpret_cast<const char *>(kBuiltinAppIconPng),
+                    std::streamsize(kBuiltinAppIconPngLen));
+            if (!f) return {};
+        }
+        return path.string();
+    }
+
     // Voice/pack icon cache (owned; process lifetime). Keys are file
     // paths; the empty key maps to the embedded generic app icon.
     std::map<std::string, Fl_Image *> iconCache_;
@@ -762,20 +792,8 @@ struct App {
         if (it != iconCache_.end()) return it->second;
         Fl_Image *img = nullptr;
         if (path.empty()) {
-            // Materialize the embedded app icon once (same bytes Qt
-            // serves as :/voracle/icon.png).
-            std::error_code ec;
-            const auto tmpDir = std::filesystem::temp_directory_path(ec) / "voracle-env";
-            if (!ec) {
-                std::filesystem::create_directories(tmpDir, ec);
-                const auto p = tmpDir / "app-icon.png";
-                if (!std::filesystem::exists(p, ec)) {
-                    std::ofstream f(p, std::ios::binary | std::ios::trunc);
-                    f.write(reinterpret_cast<const char *>(kBuiltinAppIconPng),
-                            std::streamsize(kBuiltinAppIconPngLen));
-                }
-                img = new Fl_PNG_Image(p.string().c_str());
-            }
+            const std::string p = builtinIconPath();
+            if (!p.empty()) img = new Fl_PNG_Image(p.c_str());
         } else {
             img = new Fl_PNG_Image(path.c_str());
         }
@@ -1225,6 +1243,7 @@ struct App {
         }
         enumWakeCv.notify_one();
         if (!enumThread.joinable()) {
+            enumDone_.store(false);
             enumThread = std::thread([this] { enumLoop(); });
         }
     }
@@ -1248,6 +1267,7 @@ struct App {
             }
             Fl::awake();
         }
+        enumDone_.store(true);
     }
     void applyPendingEnumeration() {
         Enumeration result;
@@ -1370,11 +1390,27 @@ struct App {
         if (capturing.load()) return;
         const SessionConfig &cfg = controller.config();
         capturing.store(true);
+        captureDone_.store(false);
         captureThread = std::thread([this, cfg] { captureLoop(cfg); });
     }
+    // Join a worker thread with a deadline (Qt's worker->wait(2000)
+    // bound): poll the done flag so a backend stuck in a blocking call
+    // cannot hang shutdown forever; on timeout detach instead.
+    static void joinBounded(std::thread &t, const std::atomic<bool> &done, int timeoutMs) {
+        if (!t.joinable()) return;
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeoutMs);
+        while (!done.load() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        if (done.load())
+            t.join();
+        else
+            t.detach();
+    }
+
     void stopCapture() {
         controller.stop();
-        if (captureThread.joinable()) captureThread.join();
+        joinBounded(captureThread, captureDone_, 2000);
         capturing.store(false);
     }
 
@@ -1457,6 +1493,7 @@ struct App {
         if (controller.stopFlag().load()) controller.stop();
 #endif
         capturing.store(false);
+        captureDone_.store(true);
         controller.onFinished();
         Fl::awake();
     }
@@ -1675,7 +1712,11 @@ struct App {
         std::string command = "'" + exe + "' --voracle-restart >/dev/null 2>&1 &";
         (void)std::system(command.c_str());
 #endif
-        window->hide();
+        // Terminal hide: main window plus keep-alive, so Fl::run()
+        // returns and this (old) instance exits, releasing the lock
+        // for the replacement already launched above.
+        if (window) window->hide();
+        if (keepAlive_) keepAlive_->hide();
     }
     std::string packsRoot() {
         const char *home = std::getenv("HOME");
@@ -1700,13 +1741,19 @@ struct App {
         restartSelf();
     }
 
+    // Explicit quit (tray Quit, close without tray, shutdown): remove
+    // the tray icon, stop capture with a bounded join, stop the enum
+    // worker, then hide every window so Fl::run() returns and main()
+    // releases the single-instance lock. No orphaned process remains.
     void quitApp() {
+        if (quitting) return;
         quitting = true;
         tray.hide();
         stopCapture();
         enumStop.store(true);
         enumWakeCv.notify_all();
         if (window) window->hide();
+        if (keepAlive_) keepAlive_->hide();
     }
 
     void showWindow() {
@@ -1766,12 +1813,47 @@ int main(int argc, char **argv) {
     Fl::add_handler(dpiChangeHandler);
 
     app.applyTheme();
+
+    // Window icons at the standard sizes, decoded from the embedded app
+    // icon PNG (the same artwork Qt serves as its window icon). Copies
+    // are owned for the process lifetime; FLTK picks the best size for
+    // the title bar, taskbar/Alt+Tab and the X11 _NET_WM_ICON hint.
+    {
+        const std::string iconPath = app.builtinIconPath();
+        if (!iconPath.empty()) {
+            Fl_Image *src = new Fl_PNG_Image(iconPath.c_str());
+            if (src && src->data() && src->w() > 0) {
+                const int sizes[] = {16, 32, 48, 64, 128};
+                for (int sz : sizes) {
+                    const int want = std::max(1, app.S(sz));
+                    auto *img = static_cast<Fl_RGB_Image *>(
+                        (want == src->data_w() && want == src->data_h())
+                            ? src->copy()
+                            : src->copy(want, want));
+                    app.windowIcons_.push_back(img);
+                }
+            }
+            if (src) src->release();
+            if (!app.windowIcons_.empty()) {
+                const Fl_RGB_Image *arr[8];
+                int n = 0;
+                for (auto *im : app.windowIcons_) if (n < 8) arr[n++] = im;
+                Fl_Window::default_icons(arr, n);
+            }
+        }
+    }
     // FLTK positions each Fl_Scroll's scrollbar with the GLOBAL size
     // (Fl_Scroll.cxx:544), not the per-widget setting -- set it here so
     // the reserved 13px matches the drawn scrollbar (Qt measure).
     Fl::scrollbar_size(app.S(13));
     const int W = app.S(390), H = app.S(620);
     auto *win = new Fl_Window(W, H, "Voracle");
+    if (!app.windowIcons_.empty()) {
+        const Fl_RGB_Image *arr[8];
+        int n = 0;
+        for (auto *im : app.windowIcons_) if (n < 8) arr[n++] = im;
+        win->icons(arr, n);
+    }
     win->size_range(app.S(350), app.S(420));  // Qt minimumWidth(350) + usable height
     win->color(fl_rgb_color(0x0d, 0x11, 0x19));
     app.window = win;
@@ -2423,9 +2505,11 @@ int main(int argc, char **argv) {
     win->callback(
         [](Fl_Widget *, void *d) {
             auto *self = static_cast<App *>(d);
-            if (self->trayAvailable &&
-                voracle::tray::closeAction(true, self->quitting) ==
-                    voracle::tray::CloseAction::HideToTray) {
+            // Same policy as Qt closeEvent: hide to tray only when a
+            // tray icon is actually available and no explicit quit is
+            // underway; otherwise close for real.
+            if (voracle::tray::closeAction(self->trayAvailable, self->quitting) ==
+                voracle::tray::CloseAction::HideToTray) {
                 self->window->hide();
                 return;
             }
@@ -2504,7 +2588,7 @@ int main(int argc, char **argv) {
     Fl::add_timeout(0.0, [](void *data) {
         static_cast<voracle::startup::Timer *>(data)->mark("first-loop-turn");
     }, &startupTimer);
-    if (smoke) Fl::add_timeout(0.1, [](void *) { Fl::first_window()->hide(); });
+    if (smoke) Fl::add_timeout(0.1, [](void *) { Fl::hide_all_windows(); });
 
     // Automated layout regression check: geometry invariants for both
     // scroll pages (see App::layoutCheck). Exits before Fl::run().
@@ -2517,16 +2601,23 @@ int main(int argc, char **argv) {
         return fails ? 1 : 0;
     }
 
+    // Keep-alive window: iconified for the whole process lifetime so
+    // Fl::run() survives the main window being hidden to the tray
+    // (Fl::run exits when its last shown window is hidden). Quit paths
+    // hide it too, which ends the loop without leaving a process behind.
+    app.keepAlive_ = new Fl_Window(1, 1, "Voracle");
+    app.keepAlive_->show();
+    app.keepAlive_->iconize();
+
     // Kick enumeration after first show (lazy like Qt's Window ctor kick,
     // but off-thread so startup stays <200 ms).
     app.requestEnumeration();
 
     const int rc = Fl::run();
     app.enumStop.store(true);
-    app.enumWakeCv.notify_all();  // wake cast: enumLoop waits on this CV
+    app.enumWakeCv.notify_all();  // wake: enumLoop waits on this CV
     app.stopCapture();
-    if (app.captureThread.joinable()) app.captureThread.join();
-    if (app.enumThread.joinable()) app.enumThread.join();
+    App::joinBounded(app.enumThread, app.enumDone_, 2000);
     instance.stopServerThread();
     app.settings->save();
     return rc;

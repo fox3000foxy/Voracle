@@ -1230,3 +1230,42 @@ Corrected exe for manual acceptance:
 `C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-icons2\voracle-fltk.exe`
 (SHA-256 `3F44F11321B42E7E0C5DDE300F0853E3F1812D28219B895AC5E9FE862071C534`).
 No push, no version bump; layout, scrolling and audio untouched.
+
+## Addendum 14 — Application icon and window lifecycle (2026-12-21)
+
+**Icon.** The exe resource was already embedded and byte-identical to
+`platform/windows/voracle.ico` (all five sizes pixel-identical), but
+FLTK created its window class with the generic `IDI_APPLICATION` icon
+and never applied the app icon, so Explorer/title bar showed the
+generic glyph. The window (and FLTK default for future windows) now
+sets icons decoded from the embedded app PNG at 16/32/48/64/128
+(scaled by `S()`), bilinear; the tray keeps loading resource 1.
+Verified on Cassandra: title-bar icon is the Voracle glyph
+(`fltk-win-title-icon.png`); `_NET_WM_ICON` present on X11. Linux
+also gains `platform/linux/voracle.desktop` + `voracle.png` with
+`install()` rules (bin, share/applications, hicolor 128x128);
+`desktop-file-validate` passes and a prefix install was verified.
+
+**Close behavior.** Root cause: FLTK `Fl::run()` exits when its last
+shown window is hidden (`hide_common()` unlinks it), so the previous
+hide-to-tray terminated the process (and with a stuck audio backend,
+the unbounded `join()` could hang shutdown). Qt semantics are now
+reproduced exactly (shared `voracle::tray::closeAction` policy):
+close hides to tray only when a tray is actually available and no
+explicit quit is underway (capture keeps running); a bounded
+iconified keep-alive window holds `Fl::run()` while hidden. Explicit
+quit (tray Quit, close without tray, second-close while quitting)
+removes the tray icon, stops capture with a 2s-bounded join (detach
+on timeout, like Qt's `worker->wait(2000)`), stops the enum worker
+with a bounded join, hides all windows, then `main()` stops the
+server thread and saves settings — no orphaned process.
+
+Validation (Cassandra, session 2, real events): WM_CLOSE →
+process alive, main window hidden (keep-alive iconified); Linux
+WM_DELETE_WINDOW → clean exit, no orphan. Both pages/layout and
+audio untouched. `--smoke`, `--layout-check`, controller/core
+suites pass.
+
+Corrected exe: `C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-icons3\voracle-fltk.exe`
+(SHA-256 `033E8232C8C0FCE6CAD71188994EFD4AFB3C50F29D5B5AF300E802F7D66ECBA2`).
+No push, no version bump.
