@@ -18,12 +18,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libpulse-dev libsamplerate0-dev libfontconfig1-dev libx11-dev libxcursor-dev libxfixes-dev libxrender-dev libxinerama-dev libxext-dev libxft-dev libglu1-mesa-dev libdbus-1-dev ninja-build
+      - run: sudo apt-get update && sudo apt-get install -y libpulse-dev libsamplerate0-dev libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype-dev libx11-dev libxcursor-dev libxfixes-dev libxrender-dev libxinerama-dev libxext-dev libdbus-1-dev ninja-build
       - name: Build FLTK 1.4.5 (static)
         run: |
           set -euo pipefail
           git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git "$RUNNER_TEMP/fltk"
-          cmake -S "$RUNNER_TEMP/fltk" -B "$RUNNER_TEMP/fltk-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fltk-install" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake -S "$RUNNER_TEMP/fltk" -B "$RUNNER_TEMP/fltk-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF -DFLTK_USE_XFT=OFF -DFLTK_USE_SYSTEM_LIBPNG=OFF -DFLTK_USE_SYSTEM_ZLIB=OFF -DFLTK_USE_SYSTEM_LIBJPEG=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/fltk-install" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build "$RUNNER_TEMP/fltk-build" --parallel 2
           cmake --install "$RUNNER_TEMP/fltk-build"
       - run: git clone --depth 1 --branch cpp https://github.com/mreineck/pocketfft.git /tmp/pocketfft
@@ -44,7 +44,7 @@ jobs:
             --catalog-out android/app/src/main/assets/voice-catalog.json \
             --models-dir android/app/src/main/assets/beatrice-native
           test "$(find android/app/src/main/assets/beatrice-native -maxdepth 1 -name '*.weights' -type f | wc -l)" -eq 18
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_BUILD_FLTK=ON -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DFLTK_ROOT="$RUNNER_TEMP/fltk-install" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_BUILD_FLTK=ON -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DFLTK_ROOT="$RUNNER_TEMP/fltk-install" -DVORACLE_DEPS_TEXT=/usr -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - run: cmake --build build --parallel 2
       - run: cmake -S tests -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DVORACLE_SIMD=${{ matrix.simd }} -DPOCKETFFT_ROOT=/tmp/pocketfft -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       - run: cmake --build build-tests --parallel 2
@@ -95,7 +95,7 @@ jobs:
         run: |
           git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git "$env:RUNNER_TEMP/fltk"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake -S "$env:RUNNER_TEMP/fltk" -B "$env:RUNNER_TEMP/fltk-build" -A ${{ matrix.platform }} -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$env:RUNNER_TEMP/fltk-install" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake -S "$env:RUNNER_TEMP/fltk" -B "$env:RUNNER_TEMP/fltk-build" -A ${{ matrix.platform }} -DCMAKE_BUILD_TYPE=Release -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF "-DCMAKE_INSTALL_PREFIX=$env:RUNNER_TEMP/fltk-install" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "$env:RUNNER_TEMP/fltk-build" --config Release --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

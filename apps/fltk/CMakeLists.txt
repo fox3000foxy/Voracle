@@ -25,7 +25,7 @@ set(FLTK_IMAGES_LIBRARY ${FLTK_ROOT}/lib/libfltk_images.a)
 # libfltk_images.a) needs fltk_png_error from libfltk_png.a, which in
 # turn needs the renamed fltk_z_* zlib from libfltk_z.a. Link all three
 # when present (self-contained; no clash with the system zlib).
-foreach(_fltk_img png z)
+foreach(_fltk_img png z jpeg)
  if(EXISTS ${FLTK_ROOT}/lib/libfltk_${_fltk_img}.a)
   list(APPEND FLTK_IMAGES_LIBRARY ${FLTK_ROOT}/lib/libfltk_${_fltk_img}.a)
  endif()
@@ -166,10 +166,15 @@ if(VORACLE_HAS_SHAPING)
  target_compile_definitions(voracle_shaping PRIVATE VORACLE_HAS_SHAPING=1)
  target_include_directories(voracle_shaping PRIVATE ${VORACLE_DEPS_TEXT})
  target_include_directories(voracle_shaping PUBLIC ${VORACLE_DEPS_TEXT} ${VORACLE_DEPS_TEXT}/harfbuzz ${VORACLE_DEPS_TEXT}/fribidi ${VORACLE_DEPS_TEXT}/freetype2)
-# Unversioned -l symlinks exist only with system -dev packages; link the
- # versioned runtime libs by path in isolated builds.
+# Link the versioned runtime libs by path (isolated builds and CI both
+# have the runtime libs; -dev packages only add the unversioned links).
+# Glob only the target arch dir (a loose /lib/*/ glob would happily
+# pick a foreign-arch compat dir first).
  foreach(_lib harfbuzz fribidi freetype fontconfig)
-  file(GLOB _found /lib/x86_64-linux-gnu/lib${_lib}.so.*)
+  file(GLOB _found /lib/${CMAKE_LIBRARY_ARCHITECTURE}/lib${_lib}.so.* /usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/lib${_lib}.so.*)
+  if(NOT _found)
+   message(FATAL_ERROR "voracle_shaping: lib${_lib} not found under /lib/${CMAKE_LIBRARY_ARCHITECTURE}")
+  endif()
   list(GET _found 0 _first)
   target_link_libraries(voracle_shaping PUBLIC ${_first})
  endforeach()
