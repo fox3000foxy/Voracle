@@ -137,7 +137,14 @@ public:
         for (const auto &kv : values_)
             std::fprintf(f, "%s=%s\n", kv.first.c_str(), kv.second.c_str());
         std::fflush(f);
-        const bool ok = std::fclose(f) == 0 && std::rename(tmp.c_str(), path_.c_str()) == 0;
+        bool ok = std::fclose(f) == 0;
+        if (ok) {
+#if defined(_WIN32)
+            // MSVC rename() refuses to replace an existing destination.
+            std::remove(path_.c_str());
+#endif
+            ok = std::rename(tmp.c_str(), path_.c_str()) == 0;
+        }
         if (!ok) std::remove(tmp.c_str());
         return ok;
     }

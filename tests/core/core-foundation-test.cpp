@@ -10,6 +10,7 @@
 #include "pack-store.hpp"
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -61,7 +62,8 @@ int main() {
     check(bad.empty() && bad.tr("Hello") == "Hello", "malformed catalog -> source fallback");
 
     // Settings store: defaults, clamps, roundtrip, atomic save.
-    const std::string path = "/tmp/voracle-core-test.ini";
+    const std::filesystem::path tmpDir = std::filesystem::temp_directory_path();
+    const std::string path = (tmpDir / "voracle-core-test.ini").string();
     std::remove(path.c_str());
     {
         SettingsStore s(path);
@@ -75,6 +77,7 @@ int main() {
         s.setBool("breathGate", true);
         s.setString("selectedVoiceId", "pack:voice");
         check(s.save(), "settings save");
+        check(s.save(), "settings re-save replaces existing file");
     }
     {
         SettingsStore s(path);
@@ -92,7 +95,7 @@ int main() {
         const Catalog c = loadCatalog(
             "{\"default_voice\":\"a\",\"schema_version\":1,\"voices\":[{\"id\":\"a\","
             "\"label\":\"A\",\"pitch\":-6,\"speaker\":0}]}",
-            "/tmp/voracle-core-test-packs");
+            (tmpDir / "voracle-core-test-packs").string());
         check(c.voices.size() == 1 && c.voices[0].pitch == -6 && c.voices[0].speaker == 0,
               "catalog JSON parses numbers before commas (locale-safe)");
     }
@@ -132,9 +135,11 @@ int main() {
     // In-process the server thread is not started, so the contender
     // times out to Failed — still proving no second primary is granted.
     {
-        const std::string dir = "/tmp/voracle-si-test";
-        std::string cmd = "rm -rf " + dir + " && mkdir -p " + dir;
-        (void)std::system(cmd.c_str());
+        const std::filesystem::path dirPath = tmpDir / "voracle-si-test";
+        std::error_code ec;
+        std::filesystem::remove_all(dirPath, ec);
+        std::filesystem::create_directories(dirPath, ec);
+        const std::string dir = dirPath.string();
         using namespace voracle::instance;
         SingleInstanceCore a(makeCorePaths(dir), Options{200, 200, 25, 100, 25});
         auto ra = a.acquire(AcquireMode::ActivatePrimary);
