@@ -1267,11 +1267,26 @@ int main(int argc, char **argv) {
         },
         &app);
 
-    // Single instance (POSIX core): acquire before enumeration starts so
-    // a duplicate exits before doing device work (mirrors Qt ordering).
-    const std::string home = envOr("HOME", "/tmp");
+    // Single instance: acquire before enumeration starts so a duplicate
+    // exits before doing device work (mirrors Qt ordering). On Windows the
+    // core now uses the Qt-identical named pipe (home-derived name) and
+    // LockFileEx lock, so Qt and FLTK primaries exclude each other.
     const bool restartWait = argc > 1 && std::strcmp(argv[1], "--voracle-restart") == 0;
-    voracle::instance::SingleInstanceCore instance(voracle::instance::makeCorePaths(home + "/.local/share/Voracle"));
+#ifdef _WIN32
+    // %LOCALAPPDATA% first (GenericDataLocation equivalent), then
+    // %APPDATA%, then home, then temp — mirroring Qt defaultPaths() order
+    // closely enough that the pipe name (home-derived) always matches.
+    std::string dataDir = envOr("LOCALAPPDATA", "");
+    if (dataDir.empty()) dataDir = envOr("APPDATA", "");
+    std::string homePath = envOr("USERPROFILE", envOr("HOME", "C:\\Temp"));
+    if (dataDir.empty()) dataDir = homePath + "\\AppData\\Local";
+    voracle::instance::SingleInstanceCore instance(
+        voracle::instance::makeCorePaths(dataDir + "\\Voracle", homePath));
+#else
+    const std::string home = envOr("HOME", "/tmp");
+    voracle::instance::SingleInstanceCore instance(
+        voracle::instance::makeCorePaths(home + "/.local/share/Voracle"));
+#endif
     app.instance = &instance;
     const auto result =
         instance.acquire(restartWait ? voracle::instance::AcquireMode::WaitForPrimaryExit

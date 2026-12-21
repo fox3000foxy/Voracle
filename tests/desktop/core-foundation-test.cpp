@@ -97,6 +97,36 @@ int main() {
               "catalog JSON parses numbers before commas (locale-safe)");
     }
 
+    // Windows pipe-name parity with Qt 2.5.0 windowsServerNameForHome():
+    // "voracle-" + hex(first 8 bytes of SHA-256(home UTF-8)). Vectors were
+    // produced by the actual Qt QCryptographicHash (see phase2-report.md
+    // addendum); the pure function must match on every platform.
+    using namespace voracle::instance;
+    check(windowsPipeNameForHome("") == "voracle-e3b0c44298fc1c14", "win pipe: empty home");
+    check(windowsPipeNameForHome("C:\\Users\\alice") == "voracle-e79c60e7d95fd88c",
+          "win pipe: alice");
+    check(windowsPipeNameForHome("C:\\Users\\bob\\Smith") == "voracle-710251bd9d1331cd",
+          "win pipe: bob smith");
+    // UTF-8 home (José): bytes C3 A9 for é, hashed as UTF-8 like Qt.
+    check(windowsPipeNameForHome(std::string("C:\\Users\\Jos\xc3\xa9")) ==
+              "voracle-f594035038d4554d",
+          "win pipe: utf8 home");
+    {
+        const Paths wp = makeCorePaths("C:\\Users\\alice\\AppData\\Local\\Voracle",
+                                       "C:\\Users\\alice");
+#ifdef _WIN32
+        check(wp.lockPath.find("voracle.lock") != std::string::npos &&
+                  wp.socketPath == "voracle-e79c60e7d95fd88c",
+              "win paths: lock + pipe name");
+#else
+        // POSIX: socketPath is the unix-socket path; the pipe name itself
+        // is verified by the pure-function checks above.
+        check(wp.lockPath.find("voracle.lock") != std::string::npos &&
+                  wp.socketPath.find("voracle.sock") != std::string::npos,
+              "posix paths: lock + socket (win pipe name checked above)");
+#endif
+    }
+
     // Single-instance core: primary holds lock; second instance (same dir)
     // is a duplicate when a server answers, or Failed within budget.
     // In-process the server thread is not started, so the contender

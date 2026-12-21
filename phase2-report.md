@@ -179,8 +179,10 @@ no leaks reported by ASan in the tested paths (LeakSanitizer default on).
 
 ## 6. Not verified / remaining (Qt stays for exactly these reasons)
 
-- **Windows**: FLTK tray (`Shell_NotifyIcon`) and single-instance named
-  pipes are stubs returning "unavailable" (close quits, never traps).
+- **Windows**: FLTK tray (`Shell_NotifyIcon`) is still a stub returning
+  "unavailable" (close quits, never traps). Single-instance named pipes
+  are now implemented with Qt-identical naming/protocol (see Addendum)
+  but only cross-compiled here, not executed on Windows.
   SSE2/AVX2/ARM64 Windows builds untested here.
 - **Accessibility**: no AT-SPI tree in FLTK; names via `copy_tooltip`,
   keyboard focus native. Screen-reader parity **not** demonstrated.
@@ -195,6 +197,38 @@ no leaks reported by ASan in the tested paths (LeakSanitizer default on).
 - **LTO/minimal distribution**: evaluated with closures above; no
   packaging recipe changed.
 - Long-session soak, hotplug on real hardware: user validates devices.
+
+## Addendum — Windows single-instance parity (post-phase-2 task)
+
+`core/single-instance-core.hpp` now implements the Windows transport ported
+byte-for-byte from Qt 2.5.0 (`apps/desktop/single-instance.cpp`):
+
+- Pipe name: `voracle-<hex(first 8 bytes of SHA-256(home UTF-8))>`
+  (`windowsPipeNameForHome`), identical to Qt `windowsServerNameForHome`.
+- Protocol bytes identical: request `voracle-activate-v1\n`, ack
+  `voracle-activate-ack-v1\n`; a Qt 2.5.0 primary answers an FLTK duplicate
+  and vice versa (same lock file `voracle.lock`, same pipe name).
+- Lock: `LockFileEx` exclusive byte lock (QLockFile equivalent) with a
+  best-effort holder-pid record for diagnostics; listen retries mirror
+  Qt `listenAttempts` (3, 50 ms apart); failure while holding the lock
+  releases it and fails closed.
+- FLTK `main.cpp` on Windows derives paths from `%LOCALAPPDATA%`/
+  `%APPDATA%`/`%USERPROFILE%` and passes the home string explicitly.
+
+Evidence (this machine, no Wine, no system installs):
+- Pipe-name vectors match the real Qt `QCryptographicHash` output exactly
+  on 4 inputs (empty, `C:\Users\alice`, `C:\Users\bob\Smith`, UTF-8
+  `José`): `e3b0c442…`, `e79c60e7…`, `710251bd…`, `f5940350…`. The pure
+  function is locked in by `core-foundation-test` (see "win pipe:" checks),
+  which runs on every platform.
+- MinGW-w64 cross-compile (isolated `apt-get download` + `dpkg -x` under
+  `/tmp/opencode/mingw`, GCC 14-posix) of a primary+duplicate-stub test
+  against the header succeeds warning-free (282 KiB PE). The PE was
+  **not executed** (no Wine here, and installing one system-wide is out
+  of scope), so live pipe behaviour on real Windows remains user
+  validation, like the tray.
+- Linux unchanged: `core-foundation-test` + Qt `single-instance` /
+  `single-instance-multiprocess` ctests pass (3/3); FLTK `--smoke` exits 0.
 
 ## 7. Decision
 
