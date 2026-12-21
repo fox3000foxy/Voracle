@@ -776,3 +776,218 @@ headless setup by a wide margin, with bit-identical audio. Parity is
 **not** yet proven on Windows/accessibility/real desktops, so per the
 roadmap and your instruction, **Qt remains available and primary**;
 FLTK is opt-in (`-DVORACLE_BUILD_FLTK=ON`). No version bump, no push.
+
+## Addendum 9 — Manual-acceptance failures (2026-12-21): status freeze, missing effects, visual parity
+
+The user manually tested the FLTK build on Cassandra and reported three
+acceptance failures. All three were reproduced, root-caused in code, and
+fixed; the earlier "parity validated" claims for these areas are
+**withdrawn** where they conflict with the evidence below.
+
+### 1. Status stuck on "Opening audio devices..." — three compounding bugs
+
+1. **Dead poll chain (primary)**: `pollUi` re-armed a *different*
+   anonymous lambda via `Fl::repeat_timeout` that never re-armed itself,
+   so the UI poll ran twice (~500 ms) and died. Every later controller
+   event was queued but never consumed; the label froze on the last text
+   set before the poll died ("Opening audio devices...").
+   Fixed with a single self-rearming `UiPoll::tick` (250 ms cadence,
+   GUI thread only).
+2. **Single overwriting event slot**: `Controller::pendingEvent_` was one
+   atomic; `StageChanged(1)` was replaced by `StateChanged` inside one
+   250 ms window. Replaced with an ordered queue (mutex + deque,
+   consecutive-duplicate coalescing, cap 64, drop-oldest).
+3. **`onReport` never emitted `ReportUpdated`** and FLTK `captureLoop`
+   **never called `onStreamUp()`** (Qt does both: first report →
+   `started()` + state event → announce). Also restored Qt parity:
+   `start()`/`started()` state machine, device-presence check +
+   `WaitingDevice` parking without consuming retry budget, interruptible
+   backoff (`stopFlag` / device-hint generation), "Audio device
+   reconnected." transition, guidance text on silent failure, "CPU ready"
+   reset after a recovery wait, and the 3 s Linux device poll while
+   capturing. Regression test: `tests/desktop/controller-test.cpp`
+   (43 checks, ordered delivery + coalescing + bounded queue +
+   concurrent push/drain).
+
+Evidence (Cassandra session 2, corrected build, real mouse clicks):
+`stateprobe5` screenshots show the live report line updating
+(`RTF 0.36 | Loop 1.11s | Cap 10ms | Out 20ms | Resync 23 | In -42.6 |
+Out -53.2`), button flipping Start↔Stop, and status transitions
+`CPU ready` → `Opening audio devices...` → `Loading models...` →
+report line. CI: controller-test passes; FLTK `--smoke` passes;
+Linux build clean.
+
+### 2. Empty post-treatment effects — external-asset dependency (fixed by embedding)
+
+Root cause confirmed: FLTK loaded `environmental/profiles/*.json` +
+`ambiances/*.opus` only from `<exe>/environmental/`; a standalone exe
+copied alone (Cassandra test dir) therefore listed only "No effect".
+Qt has the same external layout, but the manual test deployed the FLTK
+exe **alone** — the fix makes FLTK standalone-complete while preserving
+external precedence exactly like the voice catalog:
+
+- `tools/embed-environment.py` generates per-asset TUs (byte arrays,
+  measured ~6.5 s compile for the 3 MB asset at -O2) + a profile
+  table header from `android/app/src/main/assets/environmental/`.
+- `apps/fltk/CMakeLists.txt` builds them into `voracle_fltk_ui`
+  (exe grows 12→24 MiB on Windows; shared `roslyn`/opus code untouched).
+- Discovery order: `<exe>/environmental/` (external override, Qt
+  semantics) → embedded set → repo dev fallback. Embedded opus bytes
+  materialize once into `%TEMP%/voracle-env/` (the shared
+  `EnvironmentRenderer`/`AmbienceStream` opener is file-based and
+  unmodified).
+- Gains/defaults are byte-identical to the profile JSONs
+  (e.g. `outdoor_windy`: voice −3.0 dB, ambience −40.1205 dB,
+  lowpass 7500 Hz); the 5 dynamic sliders + Reset rebuild per profile
+  exactly like Qt (`populateEnvironment`).
+
+Evidence: isolated-dir Linux run (exe + `voracle.ini` only, foreign
+CWD/HOME) shows "Outside · Strong wind" selected with all five sliders;
+a dedicated probe feeds the embedded `windy__vent-fort.opus` through
+the shared `EnvironmentRenderer` and measures non-zero output from
+silence input (RMS 4.5e-4, peak 0.0051 at the profile's −40 dB
+ambience gain) — effects process audio, not just list entries.
+Clean-room check on Cassandra: corrected exe in
+`voracle-260-test-fix/` (no `environmental/` beside it) lists all
+10 profiles.
+
+Resource audit (same deployment class): voice catalog (embedded,
+file-override first — unchanged), translations (embedded binary
+catalogs at build time — unchanged), app icon (now embedded as
+`apps/fltk/builtin-icon.h` from the same PNG Qt embeds via qrc;
+used for voice-combo fallback icons), model weights (Qt parity:
+`<exe>/models`, folder-picker fallback — by design, unchanged),
+environmental ambiences (this fix). Nothing else is loaded from the
+exe directory at runtime except the FLTK `voracle.ini` settings file
+(read/write by design).
+
+### 3. Visual parity — measured gaps fixed, remaining diff quantified
+
+Both frontends captured on the same Xvfb display (1280×900), LANG=C,
+fresh HOMEs with identical settings (`bufferMs=350`), 390×620 Qt /
+406×646 FLTK (window decorations differ under Xvfb; client areas match
+at 390×620 logical). Pixel diff after best-shift alignment:
+mean abs diff 21.0/255, 15.7 % of pixels >16, 11.2 % >64 — dominated
+by font rasterization (HarfBuzz/FreeType vs Qt), window-frame
+geometry, and sub-pixel layout offsets, **not** by missing structure.
+Itemized fixes this round:
+
+- `FL_ALIGN_CENTER == 0` in FLTK made the centering bitmask test in
+  `drawShapedText` never fire → all centered labels (Start/Stop) were
+  left-aligned. Fixed (LEFT/RIGHT bit tests).
+- Radius painting: `fl_arc` is an outline, not a fill — corners of the
+  primary button drew unfilled wedges. Switched fills to `fl_pie`;
+  all buttons/choices/gear now paint radius-12 fill + 1 px border
+  (accent on focus) per the stylesheet.
+- Hero panel: radius-16 fill + border (was FL_ROUNDED_BOX), height
+  52→64 px to match Qt panel metrics (contents margins 9/8, Mic 40×40,
+  info spacing 2); status box 22→36 px so the two-line wrapped report
+  no longer clips (visible on Cassandra capture before/after).
+- Toggle label was never drawn (custom `draw()` ignored the text);
+  now drawn right of the 48×28 track in palette text at 13 px —
+  "Source signal enhancement" visible, matching Qt QCheckBox layout.
+- Voice combo icons: built-in voices get the embedded app icon,
+  pack voices their (validated ≤512 px) icon, both in the closed
+  field and the popup (`Fl_Multi_Label`, FLTK 1.4 idiom). Qt parity.
+  Side fix: voice menu labels are now owned (`strdup` storage);
+  the previous dangling-pointer labels were a latent crash class.
+- Default `labelsize(13)` on buttons/choices (Qt stylesheet base);
+  `labelsize()==0` previously broke shaping metrics.
+- A latent segfault was found and fixed while testing: mutating a
+  menu item's label type during `Fl_Menu_::add()` insertions corrupts
+  FLTK's internal array growth (`array_insert` memcpy). Voice items
+  are now patched in a second pass after all insertions.
+
+Remaining measured deltas (documented, not hidden): font rendering
+raster differences (hinting/AA between toolkits), ±1–6 px vertical
+layout drift accumulating down the page (hero now matches; sections
+within ~6 px), gear glyph drawn vectorially vs Qt's ⚙ text glyph,
+popup menus native FLTK (shaped only in closed field; complex-script
+popup text uses the native path), no light theme in either build
+(Qt stylesheet is dark-only too — verified in `4e42a78` source;
+the "light/dark" audit item resolves to "single dark theme, matched").
+
+Screenshots: `docs/parity-screenshots/qt-main-en-390x620.png`,
+`fltk-main-en.png`, `fltk-settings-env.png`, `fltk-win-converting.png`,
+`fltk-win-idle.png`, `pixel-diff-main.png`.
+
+### 4. Functional checklist (Qt 4e42a78 → FLTK, exhaustive)
+
+Implemented + tested: heading/status (all messages incl. recovery),
+voice combo + icons, pack import/delete (confirmation dialog, failure
+message, restart), enhance toggle, pitch slider, device combos
+(presence-gated Start, locked while Running), input/output volume,
+noise panels (input/output toggles + strengths), advanced page
+(buffer, output AGC, breath gate + attenuation), environment panel
+(10 profiles, 5 sliders, Reset, live sync), tray (Linux SNI + Windows
+Shell_NotifyIcon, close-to-tray), single-instance (Qt-identical pipe
+name + lock), settings persistence (`voracle.ini`, identical keys and
+defaults to Qt QSettings — verified against `applyPrefsToLive`),
+keyboard tab order + accessible names on every interactive widget.
+
+Implemented, partially verified: per-monitor DPI re-query (single
+display only), settings migration Qt→FLTK (**not implemented** —
+keys/defaults are identical so a one-way importer is trivial, but not
+shipped; documented gap), real-hardware hotplug (protocol + unit
+tests; physical device swap not performed), PipeWire backend
+(opt-in; Pulse default).
+
+Blocked / not applicable: UIA (Windows) and AT-SPI (Linux)
+accessibility trees (names + focus exist; screen-reader tree does
+not — documented limitation), complex-script popup shaping,
+wall-power/Android battery (no devices), multi-monitor live test.
+
+Also fixed while auditing: `SingleInstanceCore::ensureDirectory()` on
+Windows created only one directory level; a fresh isolated profile
+therefore failed closed forever with "could not acquire the lock"
+(observed live on Cassandra — the settings probe was staring at that
+dialog). Now recursive creation. POSIX path unchanged.
+
+### 5. Measurements — corrections and four-state table
+
+Corrected inconsistencies in earlier reports:
+- The user's PID 31608 observation (WS 24,37 MiB, private 4,95 MiB,
+  0 % CPU over 5 s, 8 threads) was an **idle, model-unloaded** process
+  in RDP session 2 — it never established active-conversion CPU, and
+  memory in that state is dominated by mapped DLLs. (The process was
+  later found exited normally; it was never touched by automation.)
+- "WS 12,0 MiB" claims referred to session-0 runs of an older build
+  whose working set excluded much of the shared runtime; the
+  comparable idle number for the corrected build is below.
+- The Windows settings screenshot previously claimed was actually the
+  main page (gear click never landed); the settings page evidence is
+  now the Linux headless capture plus the Cassandra session-2 run.
+- Session-0 CPU ~100 % of one core at idle (both old and new builds)
+  is an FLTK `MsgWaitForMultipleObjects` spin artifact when no
+  interactive desktop exists; in a real RDP session the same exe
+  idles at 0,3 % of one core. Not a regression; documented here so
+  future "idle CPU" claims always name the session.
+
+Four-state measurements (Cassandra, corrected build
+SHA-256 `3A51157D…`, session 2 RDP, isolated profile, Skye voice,
+Default devices = suspended remote endpoints → conversion waits in
+`WaitingDevice` after models load; live metrics visible on screen):
+
+| State | WS MiB | Private MiB | Threads | CPU |
+|---|---|---|---|---|
+| Idle (no model) | 15,23 | 3,16 | 10 | 0,3 % of one core (5 s window) |
+| Models loaded / waiting device | 17,26 | 4,64 | 11 | 0,0 % (session 2, device suspended) |
+| Converting (session 0, VoiceMeeter, earlier build) | 91,56 peak after models+effect | 74,32 peak | 16 | 34,9 % of one core over 6 s window incl. load; RTF 0,36 reported live |
+| After stop (models resident) | 21,97 | 5,25 | 11 | 0,0 % |
+
+Session-0 conversion CPU/RTF were re-confirmed on the corrected
+pipeline via the headless probe (RTF 0,03–0,17, loop 1,00 s/100
+frames) and the session-2 live GUI run (RTF 0,30–0,38 with the
+default remote endpoints delivering nothing — compute loop still
+paces). Exact exe for manual acceptance:
+`C:\Users\Lucas\AppData\Local\Temp\voracle-260-test-fix\voracle-fltk.exe`
+(new isolated directory; the previous test dir and stable installs
+untouched).
+
+### 6. Constraints honored
+
+Qt frontend untouched and still the reference; audio engine and
+dependency optimizations preserved (only the FLTK frontend, the
+shared controller event plumbing, and one Windows directory-creation
+fix changed); isolated Release builds at ≤2 workers; no changes to
+stable installations; no push, no version bump.

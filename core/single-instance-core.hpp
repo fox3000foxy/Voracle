@@ -334,8 +334,20 @@ private:
 
     void ensureDirectory() {
         const std::wstring wide = widen(paths_.directory);
-        if (!wide.empty())
-            ::CreateDirectoryW(wide.c_str(), nullptr);  // exists is fine
+        if (wide.empty()) return;
+        // Recursive creation: a fresh profile (or an isolated test dir)
+        // may lack every parent; a single-level CreateDirectoryW failed
+        // closed with "could not acquire the lock" forever (observed on
+        // Cassandra). Paths and protocol are unchanged.
+        std::wstring cur;
+        cur.reserve(wide.size());
+        for (std::size_t i = 0; i < wide.size(); ++i) {
+            cur.push_back(wide[i]);
+            const wchar_t c = wide[i];
+            const bool sep = (c == L'\\' || c == L'/');
+            const bool last = (i + 1 == wide.size());
+            if ((sep && cur.size() > 1) || last) ::CreateDirectoryW(cur.c_str(), nullptr);
+        }
     }
 
     bool tryLockWin() {

@@ -15,6 +15,15 @@ endif()
 set(FLTK_INCLUDE_DIR ${FLTK_ROOT}/include)
 set(FLTK_LIBRARY ${FLTK_ROOT}/lib/libfltk.a)
 set(FLTK_IMAGES_LIBRARY ${FLTK_ROOT}/lib/libfltk_images.a)
+# FLTK 1.4.5 splits image codec support: Fl_PNG_Image (in
+# libfltk_images.a) needs fltk_png_error from libfltk_png.a, which in
+# turn needs the renamed fltk_z_* zlib from libfltk_z.a. Link all three
+# when present (self-contained; no clash with the system zlib).
+foreach(_fltk_img png z)
+ if(EXISTS ${FLTK_ROOT}/lib/libfltk_${_fltk_img}.a)
+  list(APPEND FLTK_IMAGES_LIBRARY ${FLTK_ROOT}/lib/libfltk_${_fltk_img}.a)
+ endif()
+endforeach()
 if(NOT EXISTS ${FLTK_LIBRARY} OR NOT EXISTS ${FLTK_INCLUDE_DIR}/FL/Fl.H)
  message(FATAL_ERROR "FLTK static install not found at ${FLTK_ROOT}; build FLTK 1.4.5 static or set -DFLTK_ROOT=")
 endif()
@@ -209,15 +218,44 @@ foreach(lang IN LISTS VORACLE_LANGS)
 endforeach()
 add_custom_target(voracle_catalogs DEPENDS ${VORACLE_CAT_HEADERS})
 
+# Environmental ambience assets: embedded like the voice catalog so a
+# standalone exe copied alone still lists and plays every post-treatment
+# effect (root cause of the empty effects list in the Cassandra manual
+# test). External files beside the exe keep precedence at runtime
+# (discovery order in main.cpp, mirroring Qt's <exe>/environmental/).
+set(VORACLE_ENV_ASSETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../android/app/src/main/assets/environmental)
+file(GLOB _env_opus_files ${VORACLE_ENV_ASSETS_DIR}/ambiences/*.opus)
+list(SORT _env_opus_files)
+set(VORACLE_ENV_TUS "")
+foreach(_opus IN LISTS _env_opus_files)
+ get_filename_component(_opus_name ${_opus} NAME_WE)
+ set(_tu ${CMAKE_BINARY_DIR}/env-assets/env_${_opus_name}.cpp)
+ list(APPEND VORACLE_ENV_TUS ${_tu})
+ add_custom_command(OUTPUT ${_tu}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/env-assets
+  COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
+    --one ${_opus} ${_tu} ${_opus_name}.opus
+  DEPENDS ${_opus} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
+  COMMENT "embed ambience ${_opus_name}")
+endforeach()
+set(VORACLE_ENV_HEADER ${CMAKE_BINARY_DIR}/env-assets/env-assets.h)
+add_custom_command(OUTPUT ${VORACLE_ENV_HEADER}
+ COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/env-assets
+ COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
+   --header ${VORACLE_ENV_ASSETS_DIR} ${VORACLE_ENV_HEADER}
+ DEPENDS ${_env_opus_files} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
+ COMMENT "embed environmental profiles")
+add_custom_target(voracle_env_assets DEPENDS ${VORACLE_ENV_HEADER} ${VORACLE_ENV_TUS})
+
 find_package(PkgConfig REQUIRED)
 if(UNIX AND NOT APPLE)
  pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
 endif()
-add_library(voracle_fltk_ui STATIC main.cpp tray.cpp)
-target_include_directories(voracle_fltk_ui PRIVATE ${CMAKE_BINARY_DIR}/catalogs)
+add_library(voracle_fltk_ui STATIC main.cpp tray.cpp ${VORACLE_ENV_TUS})
+target_include_directories(voracle_fltk_ui PRIVATE ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_BINARY_DIR}/env-assets)
 # main.cpp carries the binary entry point (int main) for voracle-fltk.
 target_include_directories(voracle_fltk_ui PRIVATE
-  ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs
+  ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_BINARY_DIR}/env-assets
   ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop
   ${VORACLE_WINDOWS_DIR})  # apps/desktop carries voice-catalog-embedded.h
 target_compile_definitions(voracle_fltk_ui PRIVATE VORACLE_AUDIO)
@@ -266,10 +304,10 @@ endif()
 if(UNIX AND NOT APPLE)
  target_link_libraries(voracle_fltk_ui PRIVATE PkgConfig::DBUS)
 endif()
-add_dependencies(voracle_fltk_ui voracle_catalogs)
+add_dependencies(voracle_fltk_ui voracle_catalogs voracle_env_assets)
 
 add_executable(voracle-fltk main.cpp tray.cpp)
-target_include_directories(voracle-fltk PRIVATE ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop ${VORACLE_WINDOWS_DIR})
+target_include_directories(voracle-fltk PRIVATE ${FLTK_INCLUDE_DIR} ${VORACLE_CORE_DIR} ${CMAKE_BINARY_DIR}/catalogs ${CMAKE_BINARY_DIR}/env-assets ${CMAKE_CURRENT_SOURCE_DIR}/../../apps/desktop ${VORACLE_WINDOWS_DIR})
 target_compile_definitions(voracle-fltk PRIVATE VORACLE_AUDIO)
 if(VORACLE_R8BRAIN)
  target_compile_definitions(voracle-fltk PRIVATE VORACLE_R8BRAIN=1 VORACLE_R8BRAIN_FIXED=1)
@@ -291,7 +329,7 @@ target_link_libraries(voracle-fltk PRIVATE voracle_fltk_ui)
 if(UNIX AND NOT APPLE)
  target_link_libraries(voracle-fltk PRIVATE PkgConfig::DBUS)
 endif()
-add_dependencies(voracle-fltk voracle_catalogs)
+add_dependencies(voracle-fltk voracle_catalogs voracle_env_assets)
 target_link_libraries(voracle-fltk PRIVATE voracle_fltk_ui)
 if(UNIX AND NOT APPLE)
  target_link_libraries(voracle-fltk PRIVATE PkgConfig::DBUS)

@@ -20,6 +20,8 @@
 #include "device-selection.hpp"
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -78,6 +80,7 @@ public:
 
     // --- worker-thread callbacks ------------------------------------------
     void onStage(int stage) {
+        if (stage_.load() == stage) return;  // stage only advances 0 -> 1
         stage_.store(stage);
         pushEvent(ControllerEvent::StageChanged);
     }
@@ -87,12 +90,19 @@ public:
     }
     void onReport(double rtf, double inDb, double outDb, double loopWall,
                   long capMs, long outMs, long resyncs) {
-        std::lock_guard<std::mutex> lock(reportMutex_);
-        report_ = {rtf, inDb, outDb, loopWall, capMs, outMs, resyncs, true};
+        {
+            std::lock_guard<std::mutex> lock(reportMutex_);
+            report_ = {rtf, inDb, outDb, loopWall, capMs, outMs, resyncs, true};
+        }
+        reportGen_.fetch_add(1, std::memory_order_relaxed);
+        pushEvent(ControllerEvent::ReportUpdated);
+    }
+    std::uint64_t reportGeneration() const {
+        return reportGen_.load(std::memory_order_relaxed);
     }
     void onDeviceError(const std::string &message) {
         recovery_.failed(recovery::Failure::DeviceError);
-        lastError_ = message;
+        setLastError(message);
         if (recovery_.state() == recovery::State::Failed)
             pushEvent(ControllerEvent::Error);
         else
@@ -100,8 +110,30 @@ public:
     }
     void onFatalError(const std::string &message) {
         recovery_.failed(recovery::Failure::Fatal);
-        lastError_ = message;
+        setLastError(message);
         pushEvent(ControllerEvent::Error);
+    }
+    // Worker-thread recovery steps (mirrors the Qt AudioWorker loop):
+    // selected device absent at (re)start -> park in WaitingDevice
+    // without consuming the retry budget.
+    void onDeviceMissing() {
+        recovery_.failed(recovery::Failure::DeviceMissing);
+        if (recovery_.state() == recovery::State::Failed) {
+            setLastError(std::string());
+            pushEvent(ControllerEvent::Error);
+        } else {
+            pushEvent(ControllerEvent::StateChanged);
+        }
+    }
+    // Selected device is back (checked on the worker thread at loop top).
+    void onDeviceAvailable() {
+        recovery_.deviceAvailable(cfg_.inputId);
+        pushEvent(ControllerEvent::StateChanged);
+    }
+    // A (re)attempt is about to open the stream (no event, like Qt).
+    void onAttemptStarted() { recovery_.attemptStarted(); }
+    std::uint64_t deviceHintGeneration() const {
+        return deviceHintGen_.load(std::memory_order_relaxed);
     }
     void onFinished() {
         running_.store(false);
@@ -114,7 +146,10 @@ public:
     int nextDelayMs() const { return recovery_.nextDelayMs(); }
     int attempts() const { return recovery_.attempts(); }
     int stage() const { return stage_.load(); }
-    std::string lastError() const { return lastError_; }
+    std::string lastError() const {
+        std::lock_guard<std::mutex> lock(reportMutex_);
+        return lastError_;
+    }
 
     // --- device selection --------------------------------------------------
     void setEnumeration(Enumeration enumeration) {
@@ -143,18 +178,28 @@ public:
         return present(enumeration_.inputs, inputId) && present(enumeration_.outputs, outputId);
     }
 
+    // UI thread hotplug hint: bumps a generation the worker's backoff
+    // sleep observes (Qt deviceEvents_ pattern), then wakes the frontend.
+    // The recovery state machine itself is only touched on the worker.
     void notifyDeviceAvailable() {
-        std::string id;
-        {
-            std::lock_guard<std::mutex> lock(enumMutex_);
-            id = cfg_.inputId;
-        }
-        recovery_.deviceAvailable(id);
+        deviceHintGen_.fetch_add(1, std::memory_order_relaxed);
         pushEvent(ControllerEvent::StateChanged);
     }
 
     // --- events (frontend thread) -----------------------------------------
-    ControllerEvent takeEvent() { return pendingEvent_.exchange(ControllerEvent::None); }
+    // Ordered queue: a single overwriting slot loses transitions that
+    // arrive inside one frontend poll (observed: StageChanged(1) was
+    // replaced by StateChanged before the FLTK poll read it, leaving the
+    // status stuck on the previous stage). Consecutive duplicates are
+    // coalesced (events carry no payload; handlers re-read snapshots),
+    // and the queue is bounded by dropping the oldest beyond the cap.
+    ControllerEvent takeEvent() {
+        std::lock_guard<std::mutex> lock(eventMutex_);
+        if (events_.empty()) return ControllerEvent::None;
+        const ControllerEvent ev = events_.front();
+        events_.pop_front();
+        return ev;
+    }
     ReportLine report() const {
         std::lock_guard<std::mutex> lock(reportMutex_);
         return report_;
@@ -178,15 +223,28 @@ public:
     }
 
 private:
-    void pushEvent(ControllerEvent ev) { pendingEvent_.store(ev); }
+    void setLastError(const std::string &message) {
+        std::lock_guard<std::mutex> lock(reportMutex_);
+        lastError_ = message;
+    }
+    void pushEvent(ControllerEvent ev) {
+        std::lock_guard<std::mutex> lock(eventMutex_);
+        if (!events_.empty() && events_.back() == ev) return;  // coalesce
+        constexpr std::size_t kMaxEvents = 64;
+        if (events_.size() >= kMaxEvents) events_.pop_front();
+        events_.push_back(ev);
+    }
 
     recovery::CaptureController recovery_;
     SessionConfig cfg_;
     std::atomic<bool> running_{false};
     std::atomic<bool> stopFlag_{false};
     std::atomic<int> stage_{0};
-    std::atomic<ControllerEvent> pendingEvent_{ControllerEvent::None};
-    std::string lastError_;
+    std::atomic<std::uint64_t> reportGen_{0};
+    std::atomic<std::uint64_t> deviceHintGen_{0};
+    mutable std::mutex eventMutex_;
+    std::deque<ControllerEvent> events_;
+    std::string lastError_;  // guarded by reportMutex_
     mutable std::mutex reportMutex_;
     ReportLine report_;
     mutable std::mutex enumMutex_;

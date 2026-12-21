@@ -62,3 +62,14 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [ ] Settings migration Qt->FLTK (specified, not implemented).
 - [ ] UI Automation / AT-SPI accessibility tree (documented limitation).
 - [ ] Native PipeWire enumeration UI + real-hardware hotplug (backend opt-in; Pulse default).
+
+## Phase-2 continuation 3 (manual-acceptance fixes — see phase2-report.md Addendum 9)
+- [x] Status synchronization restored: poll chain, ordered controller events, onReport/onStreamUp, recovery parity (WaitingDevice parking, backoff, reconnected message). Regression test controller-test (43 checks).
+- [x] Environmental effects embedded in the FLTK exe (10 profiles + opus, external override preserved); audio processing verified, not just listed.
+- [x] Visual parity measured pixel-wise (Qt vs FLTK, identical conditions); center-align, radius painting, hero/panel, toggle label, voice icons, menu-label ownership and two-pass menu patching fixed.
+- [x] Exhaustive Qt(4e42a78)->FLTK functional checklist with implemented/partial/blocked states (Addendum 9 section 4).
+- [x] Four-state memory/CPU measurements corrected (idle / loaded / converting / stopped, exact conditions named); session-0 idle spin identified as FLTK wait artifact, not a regression.
+- [ ] Settings migration Qt->FLTK (keys/defaults already identical; importer not shipped).
+- [ ] UIA / AT-SPI accessibility trees (names + focus only).
+- [ ] Multi-monitor live DPI test; physical hotplug on real hardware.
+

@@ -125,6 +125,11 @@ target_link_libraries(windows-wasapi-test PRIVATE Qt6::Core)
 # GUI-independent core tests (2.6.0 phase-1 extraction): no Qt needed.
 add_executable(core-interfaces-test ${VORACLE_TESTS_DIR}/core-interfaces-test.cpp)
 target_include_directories(core-interfaces-test PRIVATE ${VORACLE_CORE_DIR})
+# Controller event queue / recovery wiring (FLTK status-freeze regression).
+add_executable(controller-test ${VORACLE_TESTS_DIR}/controller-test.cpp)
+target_include_directories(controller-test PRIVATE ${VORACLE_CORE_DIR})
+target_link_libraries(controller-test PRIVATE Threads::Threads)
+add_test(NAME controller COMMAND $<TARGET_FILE:controller-test>)
 # 2.6.0 phase-2 foundations: locale/catalog/settings/single-instance-core.
 add_executable(core-foundation-test ${VORACLE_TESTS_DIR}/core-foundation-test.cpp)
 target_include_directories(core-foundation-test PRIVATE ${VORACLE_CORE_DIR})
