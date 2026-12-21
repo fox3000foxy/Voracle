@@ -7,6 +7,7 @@
 #include "tray.hpp"
 #include "voice-packs.hpp"
 #include "startup-timing.hpp"
+#include "single-instance.hpp"
 #ifdef VORACLE_AUDIO
 #include "live.hpp"
 #include "device-enumeration.hpp"
@@ -436,7 +437,12 @@ class Window : public QWidget {
     }
 #endif
     static void restartApp(){
-        QProcess::startDetached(QCoreApplication::applicationFilePath(),QCoreApplication::arguments().mid(1));
+        // The replacement launch carries --voracle-restart: it waits for
+        // this instance to exit and becomes the primary instead of asking
+        // the outgoing instance to restore itself (see main()).
+        QStringList args=QCoreApplication::arguments().mid(1);
+        if(!args.contains(QStringLiteral("--voracle-restart")))args.append(QStringLiteral("--voracle-restart"));
+        QProcess::startDetached(QCoreApplication::applicationFilePath(),args);
         QCoreApplication::quit();
     }
     void importPack(){
@@ -522,6 +528,9 @@ private:
         restartApp();
     }
 public:
+    // Second launch of the same user: restore exactly like the tray
+    // icon's Show/activation does. Capture keeps running untouched.
+    void restoreFromSecondLaunch(){showWindow();}
     ~Window(){
         if(tray)tray->hide();
 #ifdef VORACLE_AUDIO
@@ -765,7 +774,31 @@ QSlider::sub-page:horizontal{background:#00c9b0;border-radius:2px;}
 QSlider::handle:horizontal{background:#00c9b0;width:14px;margin:-5px 0;border-radius:7px;}
 )");
     startupTimer.mark("qt-setup");
+    // Single instance per user (see single-instance.hpp): acquire before
+    // the window (and with it any audio setup) exists. A duplicate launch
+    // asks this instance to restore its window, then exits promptly; the
+    // restart handshake (--voracle-restart, internal) instead waits for
+    // the outgoing instance to release the lock.
+    const bool restartWait=app.arguments().contains(QStringLiteral("--voracle-restart"));
+    voracle::instance::SingleInstance singleInstance(voracle::instance::defaultPaths());
+    const auto instanceResult=singleInstance.acquire(restartWait?voracle::instance::AcquireMode::WaitForPrimaryExit:voracle::instance::AcquireMode::ActivatePrimary);
+    if(instanceResult.role==voracle::instance::Role::DuplicateNotified){
+        startupTimer.mark("single-instance-duplicate");
+        return 0;
+    }
+    if(instanceResult.role==voracle::instance::Role::Failed){
+        startupTimer.mark("single-instance-failed");
+        if(app.arguments().contains("--smoke")||QGuiApplication::platformName()==QLatin1String("offscreen"))
+            std::fprintf(stderr,"%s\n",qPrintable(instanceResult.diagnostic));
+        else
+            QMessageBox::critical(nullptr,QCoreApplication::translate("main","Voracle"),instanceResult.diagnostic);
+        return 1;
+    }
+    startupTimer.mark("single-instance-primary");
     Window w;w.show();
+    // Declared before w, so it outlives the window: the lock stays held
+    // until after the window and its workers are gone.
+    singleInstance.setActivationHandler([&w]{w.restoreFromSecondLaunch();});
     startupTimer.mark("window-shown");
     QTimer::singleShot(0,&app,[&startupTimer]{startupTimer.mark("first-loop-turn");});
     if(app.arguments().contains("--smoke"))QTimer::singleShot(100,&app,&QApplication::quit);
