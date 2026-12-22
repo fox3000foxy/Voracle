@@ -14,7 +14,11 @@
 //                   Pulse/ALSA: the configured tlength/buffer (=bufferMs);
 //                   PipeWire: -1 (daemon quantum, bufferMs ignored there)
 //   renderBufMs     granted render buffer duration (frames / mix rate)
-//   enginePeriodMs  IAudioClient3 engine period (-1 when legacy client)
+//   enginePeriodMs  IAudioClient3 default engine period (-1 legacy);
+//                   engineFundamental/Min/MaxMs give the full ladder
+//                   the endpoint offered (frames in engine*Frames)
+//   *LatencyMs      GetStreamLatency per endpoint (-1 unavailable)
+//   *Granted        GetBufferSize frames granted after Initialize
 //   *_latency       r8brain input samples before first output
 //                   (getInLenBeforeOutStart); -1 with libsamplerate,
 //                   whose group delay the wrapper does not expose
@@ -48,6 +52,14 @@ struct Snapshot {
     double renderPeriodMs = -1.0;
     double renderBufferMs = -1.0;
     double enginePeriodMs = -1.0;
+    // Client3 engine-period ladder (frames) + granted state; -1 = legacy.
+    long long engineDefaultFrames = -1, engineFundamentalFrames = -1;
+    long long engineMinFrames = -1, engineMaxFrames = -1;
+    double engineFundamentalMs = -1.0, engineMinMs = -1.0, engineMaxMs = -1.0;
+    double captureStreamLatencyMs = -1.0, renderStreamLatencyMs = -1.0;
+    double engineCurrentMs = -1.0;  // GetCurrentSharedModeEnginePeriod (Client3)
+    double renderEngineCurrentMs = -1.0;
+    long long captureGrantedFrames = -1, renderGrantedFrames = -1;
     bool client3 = false;
     bool captureEventDriven = false;
     bool renderEventDriven = false;
@@ -71,17 +83,25 @@ inline std::string formatMs(double value) {
 
 // Pure formatting (unit-tested); reportSnapshot() adds the newline on stderr.
 inline std::string formatSnapshot(const Snapshot &s) {
-    char buf[1024];
+    char buf[1536];
     std::snprintf(buf, sizeof(buf),
                   "[voracle-latency] backend=%s bufferMs=%d "
                   "capPeriodMs=%s capBufMs=%s renderPeriodMs=%s renderBufMs=%s "
-                  "enginePeriodMs=%s client3=%d capEvent=%d renderEvent=%d "
+                  "enginePeriodMs=%s engineFundamentalMs=%s engineMinMs=%s engineMaxMs=%s "
+                  "engineCurrentMs=%s renderEngineCurrentMs=%s "
+                  "capLatencyMs=%s renderLatencyMs=%s capGranted=%lld renderGranted=%lld "
+                  "client3=%d capEvent=%d renderEvent=%d "
                   "down48to16=%lld up24to48=%lld breathDown=%lld deviceRate=%lld "
                   "breathDelay=%d beatrice(phoneNeed=%d,pitchNeed=%d,trim=%d) frame48k=%d",
                   s.backend[0] ? s.backend : "-", s.bufferMsRequested,
                   formatMs(s.capturePeriodMs).c_str(), formatMs(s.captureBufferMs).c_str(),
                   formatMs(s.renderPeriodMs).c_str(), formatMs(s.renderBufferMs).c_str(),
-                  formatMs(s.enginePeriodMs).c_str(), s.client3 ? 1 : 0,
+                  formatMs(s.enginePeriodMs).c_str(), formatMs(s.engineFundamentalMs).c_str(),
+                  formatMs(s.engineMinMs).c_str(), formatMs(s.engineMaxMs).c_str(), formatMs(s.engineCurrentMs).c_str(),
+                  formatMs(s.renderEngineCurrentMs).c_str(),
+                  formatMs(s.captureStreamLatencyMs).c_str(),
+                  formatMs(s.renderStreamLatencyMs).c_str(),
+                  s.captureGrantedFrames, s.renderGrantedFrames, s.client3 ? 1 : 0,
                   s.captureEventDriven ? 1 : 0, s.renderEventDriven ? 1 : 0,
                   s.down48to16Latency, s.up24to48Latency, s.breathDownLatency,
                   s.deviceRateLatency, s.breathDelaySamples, s.beatricePhoneNeedSamples,
