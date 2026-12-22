@@ -30,8 +30,15 @@
 #endif
 #include <windows.h>
 #include <commctrl.h>     // SetWindowSubclass (comctl32)
+// MSVC SDK: uiautomationcoreapi.h already includes uiautomationcore.h
+// (including both makes MSVC redefine every provider interface, C2371).
+// MinGW-w64: the api header does not include core and needs it first.
+#if defined(_MSC_VER)
+#include <uiautomationcoreapi.h>
+#else
 #include <uiautomationcore.h>
 #include <uiautomationcoreapi.h>
+#endif
 #include <FL/Fl.H>
 #include <FL/Fl_Widget.H>
 #include <FL/Fl_Group.H>
