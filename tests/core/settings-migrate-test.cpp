@@ -96,6 +96,36 @@ int main() {
     }
     std::remove(storePath.c_str());
 
+    // Real Qt 6.8 NativeFormat output (generated with an actual
+    // QSettings{\"Voracle\",\"Desktop\"} on Linux): values needing
+    // quotes are written quoted, Unicode is raw UTF-8. The parser must
+    // keep quoted values intact (store setters decide what's known).
+    {
+        const std::string qtConf =
+            "[General]\n"
+            "breathGate=true\n"
+            "bufferMs=250\n"
+            "env_outdoor_windy_ambience=77\n"
+            "environmentProfile=outdoor_windy\n"
+            "noteUnicode=caf\xc3\xa9 \xe6\x97\xa5\xe6\x9c\xac\n"
+            "noteWithEquals=\"a=b=c\"\n"
+            "noteWithSpaces=\"  padded value  \"\n"
+            "rnnoise=false\n"
+            "volume=123\n";
+        const auto qtParsed = parseQSettingsIni(qtConf);
+        check(qtParsed.size() == 9, "real Qt conf: all [General] keys parsed");
+        check(qtParsed.at("noteWithEquals") == "\"a=b=c\"",
+              "real Qt conf: quoted value kept verbatim (incl. quotes)");
+        check(qtParsed.at("noteUnicode").find("\xc3\xa9") != std::string::npos,
+              "real Qt conf: UTF-8 preserved");
+        SettingsStore qtStore(storePath);
+        check(applyImportedSettings(qtStore, qtParsed) == 6,
+              "real Qt conf: six known keys applied, note* dropped");
+        check(qtStore.volume() == 123 && qtStore.bufferMs() == 250 && qtStore.breathGate(),
+              "real Qt conf: values land in the store");
+    }
+    std::remove(storePath.c_str());
+
     std::cout << (failures ? "FAILURES: " : "ALL OK, failures: ") << failures << "\n";
     return failures ? 1 : 0;
 }

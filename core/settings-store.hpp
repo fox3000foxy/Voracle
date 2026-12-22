@@ -13,6 +13,15 @@
 // save(); reads tolerate a missing/corrupt file (defaults win). Values
 // are clamped to the same ranges the Qt sliders enforce.
 #include "live-settings.hpp"
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -140,12 +149,22 @@ public:
         bool ok = std::fclose(f) == 0;
         if (ok) {
 #if defined(_WIN32)
-            // MSVC rename() refuses to replace an existing destination.
-            std::remove(path_.c_str());
-#endif
+            // MSVC rename() refuses to replace an existing destination, and
+            // remove-then-rename leaves a window with no settings file at
+            // all. MoveFileEx with REPLACE_EXISTING is a single atomic
+            // replace on the same volume (tmp sits beside the target).
+            ok = MoveFileExA(tmp.c_str(), path_.c_str(),
+                             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+#else
             ok = std::rename(tmp.c_str(), path_.c_str()) == 0;
+#endif
         }
-        if (!ok) std::remove(tmp.c_str());
+        if (!ok) {
+            std::remove(tmp.c_str());
+            // Read-only dirs / AV locks used to fail silently: the store
+            // keeps working in memory, but the loss must be diagnosable.
+            std::fprintf(stderr, "[voracle-settings] save failed for %s\n", path_.c_str());
+        }
         return ok;
     }
 

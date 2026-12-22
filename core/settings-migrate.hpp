@@ -101,12 +101,19 @@ inline std::map<std::string, std::string> readQSettingsRegistry() {
         DWORD type = 0;
         const LSTATUS rc = RegEnumValueW(key, index++, name, &nameLen, nullptr, &type, data, &dataLen);
         if (rc != ERROR_SUCCESS) break;
-        std::string valueName(name, name + nameLen);
+        std::string valueName;
+        {
+            const int need = WideCharToMultiByte(CP_UTF8, 0, name, int(nameLen), nullptr, 0, nullptr, nullptr);
+            if (need > 0) {
+                valueName.resize(std::size_t(need));
+                WideCharToMultiByte(CP_UTF8, 0, name, int(nameLen), valueName.data(), need, nullptr, nullptr);
+            }
+        }
         std::string rendered;
         if (type == REG_SZ || type == REG_EXPAND_SZ) {
             const wchar_t *ws = reinterpret_cast<const wchar_t *>(data);
-            const std::size_t chars = dataLen / sizeof(wchar_t);
-            // Narrow to UTF-8 (settings values are ASCII keys/numbers).
+            std::size_t chars = dataLen / sizeof(wchar_t);
+            if (chars > 0 && ws[chars - 1] == L'\0') --chars;  // REG_SZ NUL terminator
             const int need = WideCharToMultiByte(CP_UTF8, 0, ws, int(chars), nullptr, 0, nullptr, nullptr);
             if (need > 0) {
                 rendered.resize(std::size_t(need));
