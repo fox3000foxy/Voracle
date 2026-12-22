@@ -163,6 +163,32 @@ static void testRecovery() {
         expect(c, State::Failed, 3, 0, "flap guard: quick-death loop exhausts");
     }
     {
+        // Output endpoint is tracked too: its loss parks, its return
+        // resumes, and a quick-death cycle through WaitingDevice must
+        // not reset the streak via deviceAvailable().
+        Policy flap{1000, 8000, 3};
+        flap.minUptimeMs = 60000;
+        CaptureController c(flap);
+        c.setSelectedDevice(mic);
+        c.setSelectedOutputDevice("out-usb");
+        c.startRequested();
+        c.deviceRemoved("out-usb");
+        expect(c, State::WaitingDevice, 0, 8000, "output loss parks");
+        c.deviceAvailable("out-usb");
+        expect(c, State::Running, 0, 0, "output return resumes");
+        c.started();
+        c.failed(Failure::DeviceError);  // quick death
+        expect(c, State::WaitingRetry, 1, 1000, "quick death after output return retries");
+        c.deviceRemoved(mic);
+        expect(c, State::WaitingDevice, 1, 8000, "input loss parks keeping streak");
+        c.deviceAvailable(mic);
+        check(c.attempts() == 1, "device return after quick death keeps streak");
+        c.attemptStarted();
+        c.started();
+        c.failed(Failure::DeviceError);
+        expect(c, State::WaitingRetry, 2, 2000, "second quick death via park retries harder");
+    }
+    {
         // Counterpoint: a healthy-length run (minUptimeMs=0 in the
         // default policy reading) still forgives immediately.
         CaptureController c;

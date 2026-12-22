@@ -69,7 +69,8 @@ class CaptureController {
     State state_ = State::Stopped;
     bool wantsCapture_ = false;
     int attempts_ = 0;  // consecutive retryable failures since last success
-    std::string selectedDevice_;
+    std::string selectedDevice_;  // capture endpoint id (empty = default)
+    std::string selectedOutputDevice_;  // render endpoint id (empty = default)
     // Flapping guard: uptime of the current/last Running period. A quick
     // death (uptime < minUptimeMs) keeps the streak across the next
     // started(); only a healthy-length run forgives it.
@@ -96,6 +97,19 @@ public:
     }
 
     // User pressed Start: capture is intended to run until explicit stop.
+    // Records the render endpoint that must also be present for the
+    // session to run. Output loss parks exactly like input loss.
+    void setSelectedOutputDevice(const std::string &id) {
+        if (id == selectedOutputDevice_) return;
+        selectedOutputDevice_ = id;
+        attempts_ = 0;
+        if (state_ == State::WaitingRetry || state_ == State::WaitingDevice ||
+            state_ == State::Running || state_ == State::Failed) {
+            state_ = State::Stopped;
+            wantsCapture_ = false;
+        }
+    }
+
     void startRequested() {
         wantsCapture_ = true;
         attempts_ = 0;
@@ -158,21 +172,27 @@ public:
         }
     }
 
-    // Hotplug: the selected device disappeared. Park in WaitingDevice
-    // without consuming retry budget; the stream's own error (which
-    // follows on real backends) is then a stale duplicate and ignored.
+    // Hotplug: a selected endpoint (capture OR render) disappeared.
+    // Park in WaitingDevice without consuming retry budget; the
+    // stream's own error (which follows on real backends) is then a
+    // stale duplicate and ignored.
     void deviceRemoved(const std::string &id) {
-        if (id.empty() || id != selectedDevice_ || !wantsCapture_) return;
-        failed(Failure::DeviceMissing);
+        if (id.empty() || !wantsCapture_) return;
+        if (id == selectedDevice_ || id == selectedOutputDevice_)
+            failed(Failure::DeviceMissing);
     }
 
     // Hotplug: the selected device is back. Only a WaitingDevice session
     // reacts, starting a fresh attempt cycle; a Failed session stays
     // ended until the user presses Start again.
     void deviceAvailable(const std::string &id) {
-        if (id.empty() || id != selectedDevice_ || !wantsCapture_) return;
+        if (id.empty() || !wantsCapture_) return;
+        if (id != selectedDevice_ && id != selectedOutputDevice_) return;
         if (state_ == State::WaitingDevice) {
-            attempts_ = 0;
+            // Fresh budget only after a healthy run: repeated
+            // invalidate/return cycles of a flapping endpoint must
+            // still exhaust the budget (see started()).
+            if (policy_.minUptimeMs <= 0 || lastRunHealthy_) attempts_ = 0;
             state_ = State::Running;
         }
     }
@@ -188,6 +208,7 @@ public:
     bool wantsCapture() const { return wantsCapture_; }
     int attempts() const { return attempts_; }
     const std::string &selectedDevice() const { return selectedDevice_; }
+    const std::string &selectedOutputDevice() const { return selectedOutputDevice_; }
 
     // How long to wait before the next step: the backoff delay while
     // WaitingRetry, the (capped) device-presence poll while
