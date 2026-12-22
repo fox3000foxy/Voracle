@@ -39,6 +39,9 @@
 #if defined(_MSC_VER)
 #include <oleauto.h>  // BSTR/VARIANT/SAFEARRAY under lean-and-mean
 #include <uiautomationcore.h>
+#ifndef UIA_E_INVALIDOPERATION
+#define UIA_E_INVALIDOPERATION 0x80131509L  // uiautomationcoreapi.h (not included here)
+#endif
 extern "C" {
 __declspec(dllimport) HRESULT WINAPI UiaHostProviderFromHwnd(
     HWND hwnd, IRawElementProviderSimple **elprov);
