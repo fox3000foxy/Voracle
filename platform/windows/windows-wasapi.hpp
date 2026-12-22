@@ -80,14 +80,32 @@ inline std::string formatPureHResult(long hr) { return formatHResult(hr); }
 // AUDCLNT_E_DEVICE_INVALIDATED: the endpoint was removed/reset under us.
 // The live loop maps it to a "device gone" park (no retry budget spent)
 // instead of a generic device error; see core/live.hpp.
-inline constexpr HRESULT kDeviceInvalidated = static_cast<HRESULT>(0x88890004u);
+inline constexpr HRESULT kDeviceInvalidated = AUDCLNT_E_DEVICE_INVALIDATED;
+
+// Typed failure classification for WASAPI errors. The live loop branches
+// on `kind` (never on message text): Invalidated parks on the device,
+// UnsupportedFormat ends the session (reopening cannot fix a mix format
+// the decoder rejects), everything else is a retryable device error.
+enum class WasapiErrorKind { Generic, Invalidated, UnsupportedFormat, EventHandle };
+
+inline WasapiErrorKind classifyHResult(HRESULT hr) {
+    if (hr == AUDCLNT_E_DEVICE_INVALIDATED) return WasapiErrorKind::Invalidated;
+    if (hr == AUDCLNT_E_UNSUPPORTED_FORMAT) return WasapiErrorKind::UnsupportedFormat;
+    return WasapiErrorKind::Generic;
+}
 
 // Thrown on any endpoint activation / stream failure. The AudioWorker
 // recovery loop in main.cpp classifies these as retryable device errors;
 // endpoint-absent cases arrive here only after the presence check already
 // parked the session, so they take the same path (never a substitute device).
 struct WasapiError : std::runtime_error {
+    WasapiErrorKind kind = WasapiErrorKind::Generic;
+    HRESULT hr = E_FAIL;
+    WasapiError(const std::string &message, WasapiErrorKind k, HRESULT h)
+        : std::runtime_error(message), kind(k), hr(h) {}
     explicit WasapiError(const std::string &message) : std::runtime_error(message) {}
+    WasapiError(const std::string &message, HRESULT h)
+        : std::runtime_error(message), kind(classifyHResult(h)), hr(h) {}
 };
 
 // RAII for CoTaskMemAlloc'd WAVEFORMATEX (GetMixFormat). Freed with
@@ -205,96 +223,188 @@ inline ComPtr<IMMDevice> activateEndpoint(IMMDeviceEnumerator *enumerator, EData
     throw WasapiError(std::string("Selected ") + flowName + " audio device is unavailable");
 }
 
-// Reads the endpoint mix format and initializes the client in shared mode.
-// On success `client`, `fmt` and (optionally) `event` are live. Event-driven
-// shared mode is requested when the endpoint reports support for it
-// (GetStreamLatency is not needed; Initialize itself reports
-// AUDCLNT_E_UNSUPPORTED_FORMAT / AUDCLNT_E_EVENTCALLBACK_NOTYTE-style
-// failures, and we fall back to the 1 ms polling wait -- still bounded,
-// still interruptible, never a busy loop). bufferFrames is the requested
-// device buffer in frames (the live loop requests bufferMs of audio);
-// hnsPeriodicity 0 = application-dictated (shared mode default).
-inline void initializeClient(IAudioClient *client, const WAVEFORMATEX *mixFormat,
-                             std::uint32_t bufferFrames, EventHandle *event,
-                             const char *flowName, bool *client3Used = nullptr,
-                             double *enginePeriodMsOut = nullptr) {
-    if (client3Used) *client3Used = false;
-    if (enginePeriodMsOut) *enginePeriodMsOut = -1.0;
-    bool wantEvent = event && event->get() != nullptr;
-    HRESULT hr = E_FAIL;
-    // IAudioClient3 first (Windows 10+): InitializeSharedAudioStream with
-    // the endpoint default period -- the same period legacy
-    // Initialize(..., 0, 0) negotiates -- so granted buffering is unchanged;
-    // only the API used to obtain it differs. Any Client3 failure falls
-    // through to the legacy path, keeping the event/polling ladder:
-    //   Client3 event -> Client3 polling -> legacy event -> legacy polling
-    ComPtr<IAudioClient3> client3;
-    if (SUCCEEDED(client->QueryInterface(__uuidof(IAudioClient3),
-                                         reinterpret_cast<void **>(client3.getAddressOf())))) {
-        UINT32 defaultPeriod = 0, fundamental = 0, minPeriod = 0, maxPeriod = 0;
-        hr = client3->GetSharedModeEnginePeriod(mixFormat, &defaultPeriod, &fundamental,
-                                                &minPeriod, &maxPeriod);
-        if (SUCCEEDED(hr) && defaultPeriod > 0) {
-            const UINT32 periodFrames = defaultPeriod;
-            if (periodFrames > 0) {
-                if (wantEvent) {
-                    hr = client3->InitializeSharedAudioStream(
-                        AUDCLNT_STREAMFLAGS_EVENTCALLBACK, periodFrames, mixFormat, nullptr);
-                    if (FAILED(hr)) {
-                        qWarning() << "Voracle: WASAPI IAudioClient3 event-driven initialize ("
-                                   << flowName << ") failed:" << formatPureHResult(hr)
-                                   << "-- falling back to polling";
-                        wantEvent = false;
-                        event->reset();
-                    }
-                }
-                if (hr != S_OK)
-                    hr = client3->InitializeSharedAudioStream(0, periodFrames, mixFormat, nullptr);
-                if (SUCCEEDED(hr)) {
-                    if (client3Used) *client3Used = true;
-                    if (enginePeriodMsOut && mixFormat->nSamplesPerSec > 0)
-                        *enginePeriodMsOut = double(periodFrames) * 1000.0 /
-                                             double(mixFormat->nSamplesPerSec);
-                } else {
-                    qWarning() << "Voracle: WASAPI IAudioClient3 initialize (" << flowName
-                               << ") failed:" << formatPureHResult(hr)
-                               << "-- falling back to IAudioClient";
-                    wantEvent = false;
-                    if (event) event->reset();
+// Shared-mode initialization over IAudioClient3 (preferred) with legacy
+// IAudioClient fallback. One ActivatedEndpoint owns ONE activated client
+// at a time; every failed attempt discards it and re-activates from the
+// IMMDevice, because a client whose Initialize failed (notably with
+// AUDCLNT_E_ENGINE_PERIODICITY_LOCKING, which means another application
+// has locked the engine period) cannot reliably be re-initialized in
+// place. Attempt ladder, first success wins:
+//
+//   Client3 event   @ default period
+//   Client3 polling @ default period
+//   Client3 polling @ fundamental period   (when distinct)
+//   Client3 polling @ minimum period       (when distinct)
+//   legacy event    (Initialize with 0/0: system-dictated period)
+//   legacy polling  (Initialize with 0/0)
+//
+// The periods are probed with GetSharedModeEnginePeriod BEFORE any
+// attempt and reported in PeriodInfo (frames + ms). The requested
+// device buffer ("bufferMs" in the UI) is deliberately NOT mapped onto
+// the engine period: the period is app-dictated but engine-locked on
+// many systems, and grabbing the minimum period can starve other shared
+// applications. The ladder therefore starts at the endpoint default;
+// only the bench harness (tools/cablebench) explores other periods.
+struct PeriodInfo {
+    // Client3 engine periods, frames (-1 = unavailable / legacy path).
+    long long defaultFrames = -1, fundamentalFrames = -1;
+    long long minFrames = -1, maxFrames = -1;
+    // Same, in ms at the mix rate.
+    double defaultMs = -1.0, fundamentalMs = -1.0, minMs = -1.0, maxMs = -1.0;
+    // Post-init queries on the live client (-1 = unavailable).
+    double devicePeriodMs = -1.0;        // GetDevicePeriod default period
+    double streamLatencyMs = -1.0;       // GetStreamLatency
+    long long grantedBufferFrames = -1;  // GetBufferSize after Initialize
+    long long currentFrames = -1;        // GetCurrentSharedModeEnginePeriod (Client3)
+    double currentMs = -1.0;
+    bool client3 = false;
+
+    double engineMs() const { return defaultMs; }
+    double renderBufferMs(int sampleRate) const {
+        return (grantedBufferFrames > 0 && sampleRate > 0)
+                   ? double(grantedBufferFrames) * 1000.0 / double(sampleRate)
+                   : -1.0;
+    }
+};
+
+inline double framesToMs(long long frames, int sampleRate) {
+    return (frames > 0 && sampleRate > 0) ? double(frames) * 1000.0 / double(sampleRate) : -1.0;
+}
+
+// One initialization attempt against an already-activated client.
+inline HRESULT tryInitialize(IAudioClient *client, const WAVEFORMATEX *mixFormat,
+                             bool useClient3, bool wantEvent, UINT32 periodFrames) {
+    const DWORD flags = wantEvent ? DWORD(AUDCLNT_STREAMFLAGS_EVENTCALLBACK) : DWORD(0);
+    if (useClient3) {
+        ComPtr<IAudioClient3> client3;
+        const HRESULT hr = client->QueryInterface(__uuidof(IAudioClient3),
+                                                  reinterpret_cast<void **>(client3.getAddressOf()));
+        if (FAILED(hr)) return hr;
+        return client3->InitializeSharedAudioStream(flags, periodFrames, mixFormat, nullptr);
+    }
+    return client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, mixFormat, nullptr);
+}
+
+struct InitAttempt {
+    bool client3 = false;
+    bool event = false;
+    UINT32 periodFrames = 0;  // ignored on the legacy path
+    const char *label = "";
+};
+
+// Drives the ladder above. `activateFn(out)` must produce a freshly
+// activated IAudioClient per call (the caller owns the IMMDevice).
+// On success `clientOut` holds the winning client, `event` (when the
+// winning attempt is event-driven) holds its event handle, and `info`
+// describes the granted periods/buffer. Returns S_OK or the last
+// HRESULT seen (classified by the caller into WasapiError).
+template <typename ActivateFn>
+inline HRESULT initializeSharedClient(ActivateFn &&activateFn, const WAVEFORMATEX *mixFormat,
+                                      EventHandle *event, const char *flowName,
+                                      PeriodInfo &info, ComPtr<IAudioClient> &clientOut) {
+    const int rate = mixFormat->nSamplesPerSec;
+    clientOut.reset();
+    // Probe Client3 periods on a throwaway activation.
+    {
+        ComPtr<IAudioClient> probe;
+        if (activateFn(probe)) {
+            ComPtr<IAudioClient3> c3;
+            if (SUCCEEDED(probe->QueryInterface(__uuidof(IAudioClient3),
+                                                reinterpret_cast<void **>(c3.getAddressOf())))) {
+                UINT32 defP = 0, fundP = 0, minP = 0, maxP = 0;
+                if (SUCCEEDED(c3->GetSharedModeEnginePeriod(mixFormat, &defP, &fundP, &minP, &maxP))) {
+                    info.defaultFrames = defP;
+                    info.fundamentalFrames = fundP;
+                    info.minFrames = minP;
+                    info.maxFrames = maxP;
+                    info.defaultMs = framesToMs(defP, rate);
+                    info.fundamentalMs = framesToMs(fundP, rate);
+                    info.minMs = framesToMs(minP, rate);
+                    info.maxMs = framesToMs(maxP, rate);
                 }
             }
         }
     }
-    if (hr != S_OK) {
-        if (wantEvent) {
-            hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0, mixFormat, nullptr);
-            if (FAILED(hr)) {
-                qWarning() << "Voracle: WASAPI event-driven initialize (" << flowName
-                           << ") failed:" << formatPureHResult(hr)
-                           << "-- falling back to polling";
-                wantEvent = false;
-                event->reset();
+
+    std::vector<InitAttempt> attempts;
+    if (info.defaultFrames > 0) {
+        attempts.push_back({true, true, UINT32(info.defaultFrames), "client3/event@default"});
+        attempts.push_back({true, false, UINT32(info.defaultFrames), "client3/poll@default"});
+        if (info.fundamentalFrames > 0 && info.fundamentalFrames != info.defaultFrames)
+            attempts.push_back({true, false, UINT32(info.fundamentalFrames), "client3/poll@fundamental"});
+        // Minimum period is intentionally NOT attempted in production:
+        // grabbing it can starve other shared-mode applications. It is
+        // still probed/reported; tools/cablebench can force it for
+        // measurement only.
+    }
+    attempts.push_back({false, true, 0, "legacy/event"});
+    attempts.push_back({false, false, 0, "legacy/poll"});
+
+    HRESULT lastHr = E_FAIL;
+    for (const InitAttempt &attempt : attempts) {
+        ComPtr<IAudioClient> client;
+        if (!activateFn(client)) {
+            lastHr = E_UNEXPECTED;
+            continue;
+        }
+        HANDLE ev = nullptr;
+        if (attempt.event) {
+            ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+            if (!ev) {
+                lastHr = HRESULT_FROM_WIN32(GetLastError());
+                continue;
             }
         }
-        if (hr != S_OK) {
-            hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, mixFormat, nullptr);
-            if (FAILED(hr))
-                throw WasapiError(std::string("WASAPI initialize (") + flowName +
-                                  ") failed: " + formatPureHResult(hr));
+        const HRESULT hr = tryInitialize(client.get(), mixFormat, attempt.client3,
+                                         attempt.event, attempt.periodFrames);
+        if (FAILED(hr)) {
+            if (ev) CloseHandle(ev);
+            lastHr = hr;
+            qWarning() << "Voracle: WASAPI initialize (" << flowName << ") attempt "
+                       << attempt.label << " failed:" << formatPureHResult(hr);
+            continue;
         }
+        if (attempt.event) {
+            const HRESULT setHr = client->SetEventHandle(ev);
+            if (FAILED(setHr)) {
+                // Discard this client entirely and continue the ladder
+                // with a fresh activation (polling attempts follow).
+                CloseHandle(ev);
+                lastHr = setHr;
+                qWarning() << "Voracle: WASAPI SetEventHandle (" << flowName
+                           << ") attempt " << attempt.label
+                           << " failed:" << formatPureHResult(setHr);
+                continue;
+            }
+            if (event) event->reset(ev);
+        }
+        info.client3 = attempt.client3;
+        UINT32 granted = 0;
+        if (SUCCEEDED(client->GetBufferSize(&granted)) && granted > 0)
+            info.grantedBufferFrames = granted;
+        REFERENCE_TIME defPeriod = 0, fundPeriod = 0;
+        if (SUCCEEDED(client->GetDevicePeriod(&defPeriod, &fundPeriod)) && defPeriod > 0)
+            info.devicePeriodMs = double(defPeriod) / 10000.0;
+        REFERENCE_TIME latency = 0;
+        if (SUCCEEDED(client->GetStreamLatency(&latency)) && latency > 0)
+            info.streamLatencyMs = double(latency) / 10000.0;
+        if (attempt.client3) {
+            ComPtr<IAudioClient3> c3;
+            if (SUCCEEDED(client->QueryInterface(__uuidof(IAudioClient3),
+                                                 reinterpret_cast<void **>(c3.getAddressOf())))) {
+                WAVEFORMATEX *curFmt = nullptr;
+                UINT32 curFrames = 0;
+                if (SUCCEEDED(c3->GetCurrentSharedModeEnginePeriod(&curFmt, &curFrames)) && curFrames > 0) {
+                    info.currentFrames = curFrames;
+                    info.currentMs = framesToMs(curFrames, rate);
+                }
+                if (curFmt) CoTaskMemFree(curFmt);
+            }
+        }
+        clientOut = std::move(client);
+        return S_OK;
     }
-    (void)bufferFrames;  // shared mode negotiates the buffer; see step caps in live loop
-    if (wantEvent && event && event->get() != nullptr && hr == S_OK) {
-        // The client was initialized with AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-        // so the event handle is mandatory now; there is no polling fallback
-        // for an already-initialized event-mode client. A failure here is a
-        // hard error (invalid handle is the only realistic cause).
-        hr = client->SetEventHandle(event->get());
-        if (FAILED(hr))
-            throw WasapiError(std::string("WASAPI SetEventHandle (") + flowName +
-                              ") failed: " + formatPureHResult(hr));
-    }
+    return lastHr;
 }
 
 }  // namespace detail
@@ -316,9 +426,20 @@ public:
     DecodedFormat format;
     EventHandle event;
     bool eventDriven = false;
-    bool client3Used = false;
-    double enginePeriodMs = -1.0;
-    double defaultPeriodMs = -1.0;  // GetDevicePeriod on the opened client (-1 unavailable)
+    detail::PeriodInfo periods;
+    ComPtr<IAudioClock> clock;  // best-effort; null when the endpoint has none
+    std::uint64_t clockFrequency = 0;
+
+    bool client3Used() const { return periods.client3; }
+    double enginePeriodMs() const { return periods.engineMs(); }
+    double defaultPeriodMs() const { return periods.devicePeriodMs; }
+
+    // Device-clock sample: position in frames + QPC ticks. False when
+    // the endpoint exposes no clock (or the call failed).
+    bool clockSample(std::uint64_t &positionFrames, std::uint64_t &qpcPosition) {
+        if (!clock) return false;
+        return SUCCEEDED(clock->GetPosition(&positionFrames, &qpcPosition));
+    }
 
     // Activates `selectedId` (empty = system default) for `flow` and
     // initializes it in shared mode. Throws WasapiError on any failure --
@@ -337,16 +458,15 @@ public:
             throw WasapiError(std::string("MMDeviceEnumerator unavailable for ") + flowName +
                               ": " + formatPureHResult(hr));
         device = detail::activateEndpoint(enumerator.get(), flow, selectedId, flowName);
-        // Activate the audio client (shared mode only; never exclusive).
         hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
                               reinterpret_cast<void **>(client.getAddressOf()));
         if (FAILED(hr))
             throw WasapiError(std::string("IAudioClient activation (") + flowName +
-                              ") failed: " + formatPureHResult(hr));
+                              ") failed: " + formatPureHResult(hr), hr);
         hr = client->GetMixFormat(&mix.ptr);
         if (FAILED(hr) || !mix.ptr)
             throw WasapiError(std::string("GetMixFormat (") + flowName +
-                              ") failed: " + formatPureHResult(hr));
+                              ") failed: " + formatPureHResult(hr), hr);
         format = decodeWaveFormat(mix.ptr);
         if (!format.supported())
             throw WasapiError(std::string("Unsupported ") + flowName +
@@ -354,20 +474,35 @@ public:
                               std::to_string(mix.ptr->wFormatTag) + ", " +
                               std::to_string(mix.ptr->nChannels) + "ch/" +
                               std::to_string(mix.ptr->wBitsPerSample) + "b@" +
-                              std::to_string(mix.ptr->nSamplesPerSec) + ")");
-        // Event-driven capture/render requires a callback thread; the live
-        // loop owns one poll thread per stream, so request event mode when
-        // the endpoint accepts it and poll that event between packets.
-        event.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
-        if (!event) eventDriven = false;
-        detail::initializeClient(client.get(), mix.ptr, 0, event.get() ? &event : nullptr,
-                                 flowName, &client3Used, &enginePeriodMs);
+                              std::to_string(mix.ptr->nSamplesPerSec) + ")",
+                              WasapiErrorKind::UnsupportedFormat, AUDCLNT_E_UNSUPPORTED_FORMAT);
+        // Shared-mode initialization ladder (Client3 -> legacy, fresh
+        // activation per attempt). The probe client above is discarded;
+        // the ladder owns activation from here. ComPtr assignment below
+        // releases it while our apartment is still up.
         {
-            REFERENCE_TIME defPeriod = 0, fundPeriod = 0;
-            if (SUCCEEDED(client->GetDevicePeriod(&defPeriod, &fundPeriod)) && defPeriod > 0)
-                defaultPeriodMs = double(defPeriod) / 10000.0;
+            auto activateFresh = [this](ComPtr<IAudioClient> &out) {
+                out.reset();
+                return SUCCEEDED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                                                  reinterpret_cast<void **>(out.getAddressOf())));
+            };
+            ComPtr<IAudioClient> winner;
+            const HRESULT initHr = detail::initializeSharedClient(
+                activateFresh, mix.ptr, &event, flowName, periods, winner);
+            if (FAILED(initHr) || !winner)
+                throw WasapiError(std::string("WASAPI initialize (") + flowName +
+                                      ") failed: " + formatPureHResult(initHr),
+                                  initHr);
+            client = std::move(winner);
         }
         eventDriven = event.get() != nullptr;
+        // Best-effort device clock for the latency trace (opt-in path
+        // only reads it; absence is not an error).
+        if (SUCCEEDED(client->GetService(__uuidof(IAudioClock),
+                                         reinterpret_cast<void **>(clock.getAddressOf())))) {
+            std::uint64_t freq = 0;
+            if (SUCCEEDED(clock->GetFrequency(&freq))) clockFrequency = freq;
+        }
         startup::timer().mark(flowName == std::string("capture")
                                   ? "wasapi-activate-capture-done"
                                   : "wasapi-activate-render-done");
@@ -393,6 +528,7 @@ public:
         bool silent = false;           // AUDCLNT_BUFFERFLAGS_SILENT
         bool discontinuity = false;    // AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY
         std::uint64_t devicePosition = 0;  // GetBuffer device position (frames)
+        std::uint64_t qpcPosition = 0;     // GetBuffer QPC timestamp (present time)
     };
 
     CaptureStream() = default;
@@ -408,10 +544,10 @@ public:
                                                   reinterpret_cast<void **>(capture_.getAddressOf()));
         if (FAILED(hr))
             throw WasapiError(std::string("IAudioCaptureClient unavailable: ") +
-                              formatPureHResult(hr));
+                              formatPureHResult(hr), hr);
         hr = endpoint_.client->Start();
         if (FAILED(hr))
-            throw WasapiError(std::string("Capture start failed: ") + formatPureHResult(hr));
+            throw WasapiError(std::string("Capture start failed: ") + formatPureHResult(hr), hr);
         started_ = true;
         if (endpoint_.eventDriven) {
             // Created here, before the poll thread starts, so the poll loop
@@ -424,9 +560,12 @@ public:
 
     const DecodedFormat &format() const { return endpoint_.format; }
     bool eventDriven() const { return endpoint_.eventDriven; }
-    bool client3Used() const { return endpoint_.client3Used; }
-    double enginePeriodMs() const { return endpoint_.enginePeriodMs; }
-    double defaultPeriodMs() const { return endpoint_.defaultPeriodMs; }
+    bool client3Used() const { return endpoint_.client3Used(); }
+    double enginePeriodMs() const { return endpoint_.enginePeriodMs(); }
+    double defaultPeriodMs() const { return endpoint_.defaultPeriodMs(); }
+    const detail::PeriodInfo &periods() const { return endpoint_.periods; }
+    bool clockSample(std::uint64_t &pos, std::uint64_t &qpc) { return endpoint_.clockSample(pos, qpc); }
+    std::uint64_t clockFrequency() const { return endpoint_.clockFrequency; }
     // Sticky: set once any call reports AUDCLNT_E_DEVICE_INVALIDATED.
     bool deviceInvalidated() const { return deviceInvalidated_; }
 
@@ -468,7 +607,8 @@ public:
         BYTE *data = nullptr;
         DWORD flags = 0;
         UINT64 devicePos = 0;
-        HRESULT hr = capture_->GetBuffer(&data, &packetFrames, &flags, &devicePos, nullptr);
+        UINT64 qpcPos = 0;
+        HRESULT hr = capture_->GetBuffer(&data, &packetFrames, &flags, &devicePos, &qpcPos);
         if (FAILED(hr)) {
             if (hr == kDeviceInvalidated) deviceInvalidated_ = true;
             error = "GetBuffer (capture) failed: " + formatPureHResult(hr);
@@ -476,6 +616,7 @@ public:
         }
         packet.frames = packetFrames;
         packet.devicePosition = devicePos;
+        packet.qpcPosition = qpcPos;
         packet.silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
         packet.discontinuity = (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0;
         if (!packet.silent && data && packetFrames > 0) {
@@ -620,7 +761,7 @@ public:
                                                   reinterpret_cast<void **>(render_.getAddressOf()));
         if (FAILED(hr))
             throw WasapiError(std::string("IAudioRenderClient unavailable: ") +
-                              formatPureHResult(hr));
+                              formatPureHResult(hr), hr);
         UINT32 bufferFrames = 0;
         hr = endpoint_.client->GetBufferSize(&bufferFrames);
         if (FAILED(hr) || bufferFrames == 0)
@@ -631,7 +772,7 @@ public:
         primeSilence();
         hr = endpoint_.client->Start();
         if (FAILED(hr))
-            throw WasapiError(std::string("Render start failed: ") + formatPureHResult(hr));
+            throw WasapiError(std::string("Render start failed: ") + formatPureHResult(hr), hr);
         started_ = true;
         if (endpoint_.eventDriven) {
             readyEvent_.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
@@ -643,9 +784,12 @@ public:
 
     const DecodedFormat &format() const { return endpoint_.format; }
     bool eventDriven() const { return endpoint_.eventDriven; }
-    bool client3Used() const { return endpoint_.client3Used; }
-    double enginePeriodMs() const { return endpoint_.enginePeriodMs; }
-    double defaultPeriodMs() const { return endpoint_.defaultPeriodMs; }
+    bool client3Used() const { return endpoint_.client3Used(); }
+    double enginePeriodMs() const { return endpoint_.enginePeriodMs(); }
+    double defaultPeriodMs() const { return endpoint_.defaultPeriodMs(); }
+    const detail::PeriodInfo &periods() const { return endpoint_.periods; }
+    bool clockSample(std::uint64_t &pos, std::uint64_t &qpc) { return endpoint_.clockSample(pos, qpc); }
+    std::uint64_t clockFrequency() const { return endpoint_.clockFrequency; }
     // Sticky: set once any call reports AUDCLNT_E_DEVICE_INVALIDATED.
     bool deviceInvalidated() const { return deviceInvalidated_; }
 
