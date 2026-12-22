@@ -2016,3 +2016,21 @@ Explicitly still open (unchanged, recorded in the release notes):
 resync/discontinuity follow-up (pre-existing 2.6.0 behavior),
 UIA screen-reader validation (opt-in meanwhile), physical
 listening/hotplug/multi-monitor-DPI validation.
+
+## Addendum 34 — Voracle 2.7.1 released (2026-12-22)
+
+Patch release with the two interactive FLTK fixes found on a real
+user machine (DESKTOP-GF3LIGT): (1) device combos could not be
+opened before the first Start->Stop cycle (`b6a62dd`); (2) every
+range slider crashed with an access violation on the first drag
+motion because `callback(cb, arg)` overwrites the `user_data` slot
+holding the `RangeRow*` (`8bba654`). Both bugs date to the FLTK
+frontend in 2.6.0 and were invisible in lab runs (forced devices,
+no slider drags). The slider crash was reproduced under Xvfb
+(SIGSEGV in `onRangeChanged`, `r == self` in gdb) and verified
+fixed on Linux Release/Debug and Windows before release.
+
+Published: annotated SSH-signed tag `v2.7.1`, GitHub Release with
+`docs/release-notes-2.7.1.md`, six desktop archives from CI run
+51173867949 (6/6 green from the tag) + `SHA256SUMS`. No audio-path
+or numerics change; oracle unchanged.
