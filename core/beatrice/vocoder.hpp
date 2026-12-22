@@ -68,12 +68,8 @@ struct Cross {
                 sum += z;
             }
             float *dst = y.data() + h * 32;
-            for (int t = 0; t < 384; t++) {
-                const float weight = s[t] / sum;
-                const float *values = vh + t * 32;
-                for (int j = 0; j < 32; j++)
-                    dst[j] += weight * values[j];
-            }
+            for (int t = 0; t < 384; t++)
+                axpyRow(vh + t * 32, s[t] / sum, dst, 32);
         }
         o.runInto(y, out);
     }
