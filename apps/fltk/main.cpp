@@ -746,6 +746,7 @@ struct RangeRow {
     std::string key;
     std::string name;
     std::string unit;
+    void *self = nullptr;  // owning App*; the slider callback arg carries the row
 };
 
 #if defined(_WIN32)
@@ -1286,7 +1287,7 @@ struct App {
         const int value = settings->intValue(key, def);
         slider->value(value);
         slider->when(FL_WHEN_CHANGED);
-        RangeRow row{caption, slider, key, name, unit};
+        RangeRow row{caption, slider, key, name, unit, this};
         ranges.push_back(row);
         g->add(caption);
         g->add(slider);
@@ -1361,17 +1362,20 @@ struct App {
             slider->step(1);
             slider->value(settings->intValue(key, spec.def));
             slider->when(FL_WHEN_CHANGED);
-            RangeRow row{caption, slider, key, label, spec.unit};
+            RangeRow row{caption, slider, key, label, spec.unit, this};
             envRanges.push_back(row);
             RangeRow *rowPtr = &envRanges.back();
             slider->user_data(rowPtr);
+            // NB: FLTK callback(cb, arg) stores arg in user_data_ (the
+            // same slot), overwriting the row pointer set above. So the
+            // row must travel as the callback arg (d), and the lambda
+            // must NOT also read w->user_data() expecting the row.
             slider->callback(
-                [](Fl_Widget *widget, void *data) {
-                    auto *row = static_cast<RangeRow *>(widget->user_data());
-                    auto *self = static_cast<App *>(data);
-                    if (row && self) self->onEnvRangeChanged(*row);
+                [](Fl_Widget *, void *data) {
+                    auto *row = static_cast<RangeRow *>(data);
+                    if (row && row->self) static_cast<App *>(row->self)->onEnvRangeChanged(*row);
                 },
-                this);
+                rowPtr);
             panel->add(caption);
             panel->add(slider);
             nextY += S(57);
@@ -2862,17 +2866,18 @@ int main(int argc, char **argv) {
     settingsPage->hide();
 
     // Wire every range slider to the settings store (single dispatch):
-    // user_data carries the RangeRow*; the callback updates the store,
-    // captions and live atomics exactly like the Qt range() helper.
+    // the RangeRow* travels as the callback arg (d) -- FLTK stores the
+    // callback arg in user_data_, so user_data() cannot also carry the
+    // row. The lambda updates the store, captions and live atomics
+    // exactly like the Qt range() helper.
     for (auto &row : app.ranges) {
         row.slider->user_data(&row);
         row.slider->callback(
-            [](Fl_Widget *w, void *d) {
-                auto *r = static_cast<RangeRow *>(w->user_data());
-                auto *self = static_cast<App *>(d);
-                if (r && self) self->onRangeChanged(*r);
+            [](Fl_Widget *, void *d) {
+                auto *r = static_cast<RangeRow *>(d);
+                if (r && r->self) static_cast<App *>(r->self)->onRangeChanged(*r);
             },
-            &app);
+            &row);
     }
 
     win->end();
