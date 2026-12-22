@@ -1661,3 +1661,92 @@ rules — no 2.6.0 APK is attached to the release).
 
 Still open, unchanged: physical-device listening/hotplug
 validation, settings migration importer, accessibility tree.
+
+## Addendum 27 — 2.7.0 workstreams 1–9 (2026-12-22, `refactor/2.7.0`)
+
+Branch `refactor/2.7.0` from merged `main` (incl. the post-release
+cleanup `94b21ef`); local commits only, no version bump, no push.
+Baseline on entry: ctest 14/14, bench oracle SHA-256 `10dd2bfd…`
+reproduced (RTF 0.80).
+
+1. **Latency instrumentation.** New `core/latency-trace.hpp`:
+   `VORACLE_LATENCY_TRACE=1` emits ONE budget line per session
+   (device periods, granted render buffer, engine period, resampler
+   priming, breath ring, Beatrice accumulation needs); off = one
+   cached-flag check, no per-sample cost. `bufferMs` was previously
+   a silent no-op on Windows and PipeWire (now documented in the
+   snapshot); capture `Packet` carries `devicePosition` (was fetched
+   and discarded). New `latency-trace-test`.
+2. **WASAPI IAudioClient3.** `InitializeSharedAudioStream` with the
+   endpoint default period is attempted first
+   (Client3 event -> Client3 polling -> legacy event -> legacy
+   polling); granted buffering is unchanged by construction.
+   Verified live on Cassandra (`client3=1`, periods 10 ms, granted
+   render buffer 22 ms) and by MinGW cross-build. `GetDevicePeriod`
+   is now queried.
+3. **Virtual-cable benchmark (no admin, no driver).**
+   `tools/cablebench.cpp` (shared-mode WASAPI play/record/roundtrip
+   by endpoint name) + `tools/cable-latency-bench.py` (onset/envelope
+   analysis, 44.1k<->48k tolerant, validated ±5 ms on synthetic
+   signals). Measured on Cassandra: direct VoiceMeeter strip->B1
+   round trip **160 ms**; through Voracle 2.7.0 (VC in -> VAIO out)
+   **388 ms**, i.e. **~228 ms added by the Voracle chain** at the
+   default `bufferMs=350` — device periods (10 ms) and engine
+   buffering (22 ms) are not the cause; userspace queueing,
+   resampler priming and Beatrice accumulation dominate. VB-CABLE
+   endpoints were not enumerable as ACTIVE in the test session
+   (direct VB-CABLE pair not measured; VoiceMeeter pair measured).
+4. **Qt settings migration.** `core/settings-migrate.hpp`: one-way
+   import from `HKCU\Software\Voracle\Desktop` (Windows, registry —
+   NOT an INI) and `$XDG_CONFIG_HOME/Voracle/Desktop.conf`
+   `[General]` group (Linux), applied only when no `voracle.ini`
+   exists yet, whitelisted to known keys and clamped through
+   `SettingsStore`. Runs at FLTK startup, saved once atomically.
+   `settings-migrate-test` (parse/groups/clamps/roundtrip).
+5. **Beatrice profiling (gprof, no prod change).** Oracle probe
+   9 s: `Impl::push` self 42% (phone+vocoder inlined),
+   `Linear::runInto` 24% (73677 calls), vocoder Stack lambda 21%,
+   `pitchWork` 13%. No allocation counters in prod by design.
+6. **SIMD.** `axpyRow` (dst += a*src) vectorizes the Attention and
+   Cross V-accumulation loops over the element index — per-element
+   order preserved, bit-exact (oracle `cmp`-identical after).
+   A/B under load was neutral (GCC -O3 already auto-vectorized);
+   kept for explicit AVX2/NEON/SSE2 dispatch parity with `Linear`,
+   no gain claimed. Reduction kernels (Q.K dots, causal convs,
+   norms, DFT/autocorr) stay scalar: vectorizing them requires
+   oracle re-baselining (deferred, per roadmap gate).
+7. **Android pack-store alignment (Kotlin-side).** Folder-wrapped
+   ZIPs now accepted (single safe wrapper, stripped) and backslash
+   entry names normalized, mirroring `core/pack-store.cpp`;
+   `VoicePackStoreTest` updated (accept single wrapper, reject
+   two). NOT compiled locally (no Android SDK on this host) —
+   CI-only validation, documented limitation. ZIP64/encryption/
+   symlink hardening still delegates to `java.util.zip` (delta
+   remains, stricter on desktop).
+8. **Reconnect robustness.** `AUDCLNT_E_DEVICE_INVALIDATED`
+   (0x88890004) is now flagged on both WASAPI streams and mapped to
+   `AudioDeviceGone`; the capture loop parks in `WaitingDevice`
+   without spending retry budget. `CaptureController` gained a
+   flapping guard (`Policy.minUptimeMs`, 2 s in the FLTK app): a
+   stream dying quickly after coming up no longer forgives the
+   failure streak. Covered in `core-interfaces-test`.
+9. **Accessibility.** Windows UIA bridge (`apps/fltk/uia-win.cpp`):
+   in-process `IRawElementProviderFragmentRoot` tree mirroring the
+   widget tree (names from the tooltip-carried accessible names),
+   Invoke/Value/RangeValue/Toggle patterns, focus-change events
+   from the UI poll tick, no draw-path changes, installed via
+   `SetWindowSubclass` on the main HWND. MinGW cross-build verified;
+   runtime UIA inspection on Cassandra pending. Linux AT-SPI:
+   investigated — FLTK has no bridge and none is vendored; a
+   from-scratch D-Bus/libatspi bridge is out of scope for this
+   branch (documented limitation; accessible names + keyboard
+   focus remain the floor).
+
+Validation summary: tests/ ctest 16/16; bench oracle SHA-256
+`10dd2bfd…` unchanged after every lot; Linux FLTK app builds;
+MinGW `voracle-desktop.exe` builds; Cassandra live runs (client3,
+latency line, cable round trips, robust reconnect paths) executed
+in the isolated test directory only. Still blocked upstream:
+physical listening/hotplug/DPI validation, Android compile (no SDK
+here), AT-SPI bridge, numerics-changing SIMD (needs re-baseline
+decision), VB-CABLE direct pair measurement.

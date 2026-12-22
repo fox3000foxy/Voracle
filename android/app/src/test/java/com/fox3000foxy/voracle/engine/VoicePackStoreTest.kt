@@ -72,8 +72,9 @@ class VoicePackStoreTest {
         ),
         extras: Map<String, ByteArray> = emptyMap(),
         prefix: String = "",
+        append: Boolean = false,
     ) {
-        ZipOutputStream(file.outputStream()).use { out ->
+        ZipOutputStream(java.io.FileOutputStream(file, append)).use { out ->
             fun put(name: String, bytes: ByteArray) {
                 out.putNextEntry(ZipEntry(name))
                 out.write(bytes)
@@ -141,9 +142,24 @@ class VoicePackStoreTest {
     }
 
     @Test
+    fun acceptsSingleWrapperFolder() {
+        // Mirrors the C++ core: compressing the pack folder yields
+        // "<folder>/pack.json"; a single safe wrapper holding every
+        // non-junk entry is accepted and stripped.
+        val zip = File(temp.root, "wrapped.zip")
+        writeZip(zip, prefix = "inner/")
+        val pack = store.importZip(zip)
+        check(pack.packId == "mypack")
+        check(File(pack.directory, "pack.json").isFile)
+        check(File(pack.directory, "models/phone.weights").isFile)
+    }
+
+    @Test
     fun rejectsNestedPackLayout() {
+        // Two candidate wrappers is not the single-wrapper shape.
         val zip = File(temp.root, "nested.zip")
         writeZip(zip, prefix = "inner/")
+        writeZip(zip, prefix = "other/", append = true)
         expectReject { store.importZip(zip) }
     }
 

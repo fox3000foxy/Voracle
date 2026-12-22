@@ -74,6 +74,7 @@
 #include "pack-store.hpp"
 #include "settings-store.hpp"
 #include "settings-migrate.hpp"
+#include "uia-win.hpp"
 #include "shaping.hpp"
 #include "single-instance-core.hpp"
 #include "text-catalog.hpp"
@@ -2805,6 +2806,9 @@ int main(int argc, char **argv) {
             auto *self = static_cast<App *>(data);
             self->handleControllerEvents();
             self->applyPendingEnumeration();
+#if defined(_WIN32)
+            voracle::uia::pollFocus();
+#endif
             if (self->trayAvailable) self->tray.pump();
             if (self->instance && self->instance->takePendingActivation()) self->showWindow();
             Fl::repeat_timeout(0.25, &UiPoll::tick, data);
@@ -2823,6 +2827,31 @@ int main(int argc, char **argv) {
 
     const bool smoke = argc > 1 && std::strcmp(argv[1], "--smoke") == 0;
     win->show(argc, argv);
+#if defined(_WIN32)
+    {
+        // Native HWND for the UIA bridge: FLTK 1.4 keeps it in a private
+        // driver member, so retrieve it the public way -- the window's
+        // own win32 handle through the system-handler-free path is not
+        // exposed; enumerate this process's top-level windows instead.
+        HWND found = nullptr;
+        ::EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+            DWORD pid = 0;
+            ::GetWindowThreadProcessId(h, &pid);
+            if (pid != ::GetCurrentProcessId()) return TRUE;
+            wchar_t title[64];
+            if (::GetWindowTextW(h, title, 64) > 0 && std::wstring(title) == L"Voracle") {
+                RECT r{};
+                if (::GetWindowRect(h, &r) == TRUE && (r.right - r.left) > 300 &&
+                    (r.bottom - r.top) > 500) {
+                    *reinterpret_cast<HWND *>(lp) = h;
+                    return FALSE;
+                }
+            }
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&found));
+        if (found) voracle::uia::install(win, found);
+    }
+#endif
     if (const char *startPage = std::getenv("VORACLE_START_PAGE")) {
         if (std::string(startPage) == "settings") app.showSettingsPage();
     }
