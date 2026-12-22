@@ -2,7 +2,7 @@ name: Desktop build
 on:
   push:
     paths: ['apps/fltk/**', 'core/**', 'effects/**', 'platform/**', 'tests/**', 'third_party/**', 'cmake/**', 'i18n/**', 'CMakeLists.txt', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
-    tags: ['v2.6.0-ci-*', 'v2.6.0']
+    tags: ['v*-ci-*', 'v2.*']
   pull_request:
     paths: ['apps/fltk/**', 'core/**', 'effects/**', 'platform/**', 'tests/**', 'third_party/**', 'cmake/**', 'i18n/**', 'CMakeLists.txt', 'android/app/src/main/cpp/**', 'tools/official-flamingo-pack.py', 'tools/voice-pack-fixtures.py', '.github/workflows/desktop.yml']
   workflow_dispatch:
