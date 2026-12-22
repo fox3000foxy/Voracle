@@ -1527,6 +1527,14 @@ struct App {
             forceSelect(outputChoice, outputDeviceIds_, withDefaults.outputs, "VORACLE_FORCE_OUTPUT");
         }
         controller.setEnumeration(withDefaults);
+        // Combos are created deactivated and only re-activated by
+        // Finished/StateChanged events, so before the first Start->Stop
+        // cycle they would stay unopenable forever. An applied
+        // enumeration makes them usable (unless capture is running).
+        if (!capturing.load()) {
+            if (inputChoice) inputChoice->activate();
+            if (outputChoice) outputChoice->activate();
+        }
         const bool ok = controller.selectionValidFor(currentInputId(), currentOutputId());
         updateStartEnabled();
         if (!capturing.load())
