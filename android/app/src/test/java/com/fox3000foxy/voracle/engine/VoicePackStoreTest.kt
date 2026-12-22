@@ -156,12 +156,25 @@ class VoicePackStoreTest {
 
     @Test
     fun rejectsNestedPackLayout() {
-        // Two candidate wrappers is not the single-wrapper shape.
+        // Two candidate wrappers in ONE archive is not the
+        // single-wrapper shape the core accepts.
         val zip = File(temp.root, "nested.zip")
-        writeZip(zip, prefix = "inner/")
-        writeZip(zip, prefix = "other/", append = true)
+        ZipOutputStream(fileOutput(zip)).use { out ->
+            fun put(name: String, bytes: ByteArray) {
+                out.putNextEntry(ZipEntry(name)); out.write(bytes); out.closeEntry()
+            }
+            put("inner/pack.json", packJson("mypack", "My Pack", "1.0.0").toByteArray())
+            put("other/pack.json", packJson("mypack", "My Pack", "1.0.0").toByteArray())
+            put("inner/voice-catalog.json", catalogJson(listOf(Triple("alice", 0, 2))).toByteArray())
+            put("inner/models/phone.weights", modelBytes(phone))
+            put("inner/models/pitch.weights", modelBytes(pitch))
+            put("inner/models/vocoder-shared-v1.weights", modelBytes(shared))
+            put("inner/models/speaker-0.weights", modelBytes(speaker))
+        }
         expectReject { store.importZip(zip) }
     }
+
+    private fun fileOutput(f: File) = java.io.FileOutputStream(f)
 
     @Test
     fun rejectsWrongModelSize() {
