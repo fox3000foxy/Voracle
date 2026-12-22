@@ -88,6 +88,48 @@ int main() {
     }
     std::remove(path.c_str());
 
+    // Persistence failures must be reported, never silent, and must
+    // not corrupt the previous file: read-only destination, tmp path
+    // blocked by a directory, and replace failure keep the old file.
+    {
+        const auto roDir = tmpDir / "voracle-ro-test";
+        std::error_code ec;
+        std::filesystem::remove_all(roDir, ec);
+        std::filesystem::create_directories(roDir, ec);
+        const std::string roPath = (roDir / "voracle.ini").string();
+        {
+            SettingsStore s(roPath);
+            s.setInt("volume", 42);
+            check(s.save(), "writable save succeeds first");
+        }
+        std::filesystem::permissions(roDir, std::filesystem::perms::owner_read |
+                                                std::filesystem::perms::owner_exec,
+                                     std::filesystem::perm_options::replace, ec);
+        {
+            SettingsStore s(roPath);
+            s.setInt("volume", 99);
+            check(!s.save(), "read-only dir save reports failure");
+        }
+        std::filesystem::permissions(roDir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, ec);
+        {
+            SettingsStore s(roPath);
+            check(s.volume() == 42, "previous file intact after failed save");
+        }
+        // tmp blocked by a directory named "<path>.tmp"
+        const std::string blockedPath = (tmpDir / "voracle-blocked-test.ini").string();
+        std::error_code ec2;
+        std::filesystem::remove_all(blockedPath + ".tmp", ec2);
+        std::filesystem::create_directories(blockedPath + ".tmp", ec2);
+        {
+            SettingsStore s(blockedPath);
+            s.setInt("volume", 7);
+            check(!s.save(), "blocked tmp path reports failure");
+        }
+        std::filesystem::remove_all(blockedPath + ".tmp", ec2);
+        std::remove(blockedPath.c_str());
+        std::filesystem::remove_all(roDir, ec);
+    }
+
     // Pack catalog JSON under a comma-decimal locale (fr_FR): the number
     // parser must not let strtod swallow the separator comma. Regression
     // for the Qt crash "Catalogue de voix invalide" in French locales.

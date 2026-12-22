@@ -189,6 +189,38 @@ static void testRecovery() {
         expect(c, State::WaitingRetry, 2, 2000, "second quick death via park retries harder");
     }
     {
+        // Stop during recovery: stale callbacks after stopRequested
+        // must be ignored in every state (retry, device park, failed).
+        CaptureController c;
+        c.setSelectedDevice(mic);
+        c.setSelectedOutputDevice("out-usb");
+        c.startRequested();
+        c.failed(Failure::DeviceError);
+        expect(c, State::WaitingRetry, 1, 1000, "stop-test: waiting retry");
+        c.stopRequested();
+        expect(c, State::Stopped, 0, 0, "stop during WaitingRetry settles");
+        c.failed(Failure::DeviceError);
+        expect(c, State::Stopped, 0, 0, "stale failure after stop ignored");
+        c.started();
+        expect(c, State::Stopped, 0, 0, "stale started() after stop ignored");
+        c.deviceRemoved(mic);
+        expect(c, State::Stopped, 0, 0, "stale removal after stop ignored");
+        c.deviceAvailable(mic);
+        expect(c, State::Stopped, 0, 0, "stale return after stop ignored");
+
+        CaptureController p;
+        p.setSelectedDevice(mic);
+        p.startRequested();
+        p.deviceRemoved("out-usb");  // not selected output here: ignored
+        expect(p, State::Running, 0, 0, "unselected output removal ignored");
+        p.failed(Failure::DeviceMissing);
+        expect(p, State::WaitingDevice, 0, 8000, "stop-test: parked on device");
+        p.stopRequested();
+        expect(p, State::Stopped, 0, 0, "stop during WaitingDevice settles");
+        p.deviceAvailable(mic);
+        expect(p, State::Stopped, 0, 0, "return after stop-during-park ignored");
+    }
+    {
         // Counterpoint: a healthy-length run (minUptimeMs=0 in the
         // default policy reading) still forgives immediately.
         CaptureController c;
