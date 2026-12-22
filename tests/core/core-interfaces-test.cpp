@@ -139,6 +139,40 @@ static void testRecovery() {
         c.failed(Failure::DeviceError);
         expect(c, State::Failed, 3, 0, "custom budget exhausted");
     }
+    {
+        // Flapping guard: with minUptimeMs set, a started() after a
+        // quick death must NOT forgive the streak, so an open-die loop
+        // still exhausts the budget. Time is real here (the guard reads
+        // the steady clock), so the "quick" run is simply immediate.
+        Policy flap{1000, 8000, 3};
+        flap.minUptimeMs = 60000;  // any immediate death is "quick"
+        CaptureController c(flap);
+        c.setSelectedDevice(mic);
+        c.startRequested();
+        c.started();  // stream up
+        c.failed(Failure::DeviceError);  // dies immediately -> quick
+        expect(c, State::WaitingRetry, 1, 1000, "flap guard: first quick death retries");
+        c.attemptStarted();
+        c.started();  // up again right away: streak NOT forgiven
+        check(c.attempts() == 1, "flap guard: started() keeps the streak after quick death");
+        c.failed(Failure::DeviceError);
+        expect(c, State::WaitingRetry, 2, 2000, "flap guard: second quick death retries");
+        c.attemptStarted();
+        c.started();
+        c.failed(Failure::DeviceError);
+        expect(c, State::Failed, 3, 0, "flap guard: quick-death loop exhausts");
+    }
+    {
+        // Counterpoint: a healthy-length run (minUptimeMs=0 in the
+        // default policy reading) still forgives immediately.
+        CaptureController c;
+        c.setSelectedDevice(mic);
+        c.startRequested();
+        c.failed(Failure::DeviceError);
+        c.attemptStarted();
+        c.started();
+        check(c.attempts() == 0, "default policy: started() forgives as before");
+    }
 }
 
 static void testDeviceSelection() {

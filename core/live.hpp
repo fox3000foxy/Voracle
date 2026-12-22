@@ -32,6 +32,10 @@
 // std::runtime_error and ends the session without retries. Defined before
 // the backend headers because live-pipewire.hpp throws it.
 struct AudioDeviceError : std::runtime_error { using std::runtime_error::runtime_error; };
+// The endpoint vanished/reset mid-session (WASAPI
+// AUDCLNT_E_DEVICE_INVALIDATED): the recovery loop parks on the device
+// instead of spending retry budget (see captureLoop in main.cpp).
+struct AudioDeviceGone : AudioDeviceError { using AudioDeviceError::AudioDeviceError; };
 
 #ifdef _WIN32
 #include "windows-wasapi.hpp"
@@ -97,6 +101,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   const std::uint32_t requestedFrames = std::uint32_t(std::max(bufferMs,10)) * capture.format().sampleRate / 1000;
   render.open(sink,&stop,requestedFrames);
  } catch(const voracle::wasapi::WasapiError& e) {
+  if(std::string(e.what()).find("88890004")!=std::string::npos)throw AudioDeviceGone(e.what());
   throw AudioDeviceError(e.what());
  }
  voracle::startup::timer().mark("wasapi-render-opened");
@@ -231,6 +236,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    std::string packetError;
    if(!capture.readPacket(packetMono,packet,packetError)){
     if(stop)break;
+    if(capture.deviceInvalidated())throw AudioDeviceGone(packetError.empty()?"Audio capture device gone":packetError);
     throw AudioDeviceError(packetError.empty()?"Audio capture failed":packetError);
    }
    if(!packetMono.empty())captureRate.push(packetMono.data(),packetMono.size(),captureQueue.appendBuffer());
@@ -327,7 +333,10 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    while(sent<playQueue.size()&&!stop){
     std::string writeError;
     const long written=render.writeFrames(playQueue.data()+sent,playQueue.size()-sent,writeError);
-    if(written<0)throw AudioDeviceError(writeError.empty()?"Audio playback failed":writeError);
+    if(written<0){
+     if(render.deviceInvalidated())throw AudioDeviceGone(writeError.empty()?"Audio playback device gone":writeError);
+     throw AudioDeviceError(writeError.empty()?"Audio playback failed":writeError);
+    }
     sent+=std::size_t(written);
     if(written==0){
      if(!voracle::wasapi::sleepInterruptible(&stop,1))break;
