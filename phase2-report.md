@@ -1996,3 +1996,23 @@ crashes. Deactivated cleanly afterwards.
 This closes the Android device-run blocker. Remaining before a
 release: physical listening/hotplug/DPI validation (desktop) and the
 explicit discontinuity-resync decision — both unchanged.
+
+## Addendum 33 — Voracle 2.7.0 released (2026-12-22)
+
+Desktop release published: annotated SSH-signed tag `v2.7.0`
+(target `59d37b0`), GitHub Release created with the notes in
+`docs/release-notes-2.7.0.md` and seven assets — the six desktop
+archives from CI run 51076069201 (built from the tag) plus
+`SHA256SUMS`. The desktop workflow's tag patterns were generalized
+(`v*-ci-*`, `v2.*`) so future releases do not need a workflow edit.
+
+Validation behind the release: six-target CI green from the tag
+(CI run 51076069201), official MSVC binary exercised on Cassandra
+(Addendum 31), Android 2.5.0 exercised on the Galaxy A35
+(Addendum 32), oracle bit-identical (AVX2 `10dd2bfd…`), layout
+PASS, 16 locales intact, footprint parity with 2.6.0.
+
+Explicitly still open (unchanged, recorded in the release notes):
+resync/discontinuity follow-up (pre-existing 2.6.0 behavior),
+UIA screen-reader validation (opt-in meanwhile), physical
+listening/hotplug/multi-monitor-DPI validation.
