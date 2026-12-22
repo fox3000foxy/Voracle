@@ -61,6 +61,7 @@ public:
         if (running_) return false;
         cfg_ = cfg;
         recovery_.setSelectedDevice(cfg.inputId);
+        recovery_.setSelectedOutputDevice(cfg.outputId);
         recovery_.startRequested();
         running_ = true;
         stage_ = 0;
@@ -125,9 +126,16 @@ public:
             pushEvent(ControllerEvent::StateChanged);
         }
     }
-    // Selected device is back (checked on the worker thread at loop top).
+    // A selected endpoint disappeared (worker thread, drained from the
+    // OS notification queue at loop top): parks without budget spend.
+    void onDeviceRemoved(const std::string &id) {
+        recovery_.deviceRemoved(id);
+        pushEvent(ControllerEvent::StateChanged);
+    }
+    // Selected devices are back (checked on the worker thread at loop top).
     void onDeviceAvailable() {
         recovery_.deviceAvailable(cfg_.inputId);
+        recovery_.deviceAvailable(cfg_.outputId);
         pushEvent(ControllerEvent::StateChanged);
     }
     // A (re)attempt is about to open the stream (no event, like Qt).
@@ -176,6 +184,14 @@ public:
             return id.empty();  // empty id = system default, always present
         };
         return present(enumeration_.inputs, inputId) && present(enumeration_.outputs, outputId);
+    }
+
+    // Hotplug removal notification (UI thread, from the OS callback):
+    // only bumps the hint generation -- the state machine stays
+    // worker-owned; the worker observes the loss at its next presence
+    // check or via the stream error that follows.
+    void notifyDeviceRemoved() {
+        deviceHintGen_.fetch_add(1, std::memory_order_relaxed);
     }
 
     // UI thread hotplug hint: bumps a generation the worker's backoff
