@@ -102,15 +102,29 @@ int main() {
             s.setInt("volume", 42);
             check(s.save(), "writable save succeeds first");
         }
+#if defined(_WIN32)
+        // Windows ignores POSIX write bits on directories; the atomic
+        // save replaces via MoveFileEx, so make the TARGET file itself
+        // read-only: the replace then fails and the old file survives.
+        std::filesystem::permissions(roPath, std::filesystem::perms::owner_read,
+                                     std::filesystem::perm_options::replace, ec);
+#else
         std::filesystem::permissions(roDir, std::filesystem::perms::owner_read |
                                                 std::filesystem::perms::owner_exec,
                                      std::filesystem::perm_options::replace, ec);
+#endif
         {
             SettingsStore s(roPath);
             s.setInt("volume", 99);
-            check(!s.save(), "read-only dir save reports failure");
+            check(!s.save(), "read-only destination save reports failure");
         }
+#if defined(_WIN32)
+        std::filesystem::permissions(roPath, std::filesystem::perms::owner_read |
+                                                 std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::replace, ec);
+#else
         std::filesystem::permissions(roDir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, ec);
+#endif
         {
             SettingsStore s(roPath);
             check(s.volume() == 42, "previous file intact after failed save");
