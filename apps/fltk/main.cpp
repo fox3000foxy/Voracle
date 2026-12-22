@@ -774,7 +774,9 @@ struct App {
     Fl_Button *backButton = nullptr;
     Fl_Choice *envChoice = nullptr;
 
-    Controller controller;
+    // Flapping guard on: a stream dying <2 s after coming up does not
+    // forgive the failure streak (see core/audio-recovery.hpp).
+    Controller controller{voracle::recovery::Policy{.minUptimeMs = 2000}};
     LiveSettings live;
     EnvironmentControls envControls;
 
@@ -1571,6 +1573,17 @@ struct App {
                           cfg.inputId, cfg.outputId, controller.stopFlag(), envControls,
                           report, stageCb, tr("Microphone"), tr("Converted audio"));
                 break;  // clean exit only happens on explicit stop (Qt)
+            } catch (const AudioDeviceGone &e) {
+                // Endpoint invalidated mid-session: park on the device
+                // (no retry budget spent); the loop-top presence check
+                // owns the wait from here.
+                if (controller.stopFlag().load()) break;
+                controller.onDeviceMissing();
+                if (controller.state() == voracle::recovery::State::Failed ||
+                    controller.state() == voracle::recovery::State::Stopped)
+                    break;
+                waitForRetry(controller.nextDelayMs());
+                if (controller.stopFlag().load()) break;
             } catch (const AudioDeviceError &e) {
                 if (controller.stopFlag().load()) break;
                 controller.onDeviceError(e.what());

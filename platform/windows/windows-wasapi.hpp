@@ -77,6 +77,11 @@ using devices::win::wideToUtf8Id;
 // debug output is unavailable on the worker thread).
 inline std::string formatPureHResult(long hr) { return formatHResult(hr); }
 
+// AUDCLNT_E_DEVICE_INVALIDATED: the endpoint was removed/reset under us.
+// The live loop maps it to a "device gone" park (no retry budget spent)
+// instead of a generic device error; see core/live.hpp.
+inline constexpr HRESULT kDeviceInvalidated = static_cast<HRESULT>(0x88890004u);
+
 // Thrown on any endpoint activation / stream failure. The AudioWorker
 // recovery loop in main.cpp classifies these as retryable device errors;
 // endpoint-absent cases arrive here only after the presence check already
@@ -422,6 +427,8 @@ public:
     bool client3Used() const { return endpoint_.client3Used; }
     double enginePeriodMs() const { return endpoint_.enginePeriodMs; }
     double defaultPeriodMs() const { return endpoint_.defaultPeriodMs; }
+    // Sticky: set once any call reports AUDCLNT_E_DEVICE_INVALIDATED.
+    bool deviceInvalidated() const { return deviceInvalidated_; }
 
     // Frames queued in the device (backlog sampled by the live loop). On
     // error returns 0 and records the failure for the next read to surface.
@@ -430,6 +437,7 @@ public:
         UINT pending = 0;
         const HRESULT hr = capture_->GetNextPacketSize(&pending);
         if (FAILED(hr)) {
+            if (hr == kDeviceInvalidated) deviceInvalidated_ = true;
             pendingError_ = hr;
             return 0;
         }
@@ -462,6 +470,7 @@ public:
         UINT64 devicePos = 0;
         HRESULT hr = capture_->GetBuffer(&data, &packetFrames, &flags, &devicePos, nullptr);
         if (FAILED(hr)) {
+            if (hr == kDeviceInvalidated) deviceInvalidated_ = true;
             error = "GetBuffer (capture) failed: " + formatPureHResult(hr);
             return false;
         }
@@ -479,6 +488,7 @@ public:
         // Packet is always released, silent or not (contract).
         const HRESULT relHr = capture_->ReleaseBuffer(packetFrames);
         if (FAILED(relHr)) {
+            if (relHr == kDeviceInvalidated) deviceInvalidated_ = true;
             error = "ReleaseBuffer (capture) failed: " + formatPureHResult(relHr);
             return false;
         }
@@ -589,6 +599,7 @@ private:
     std::atomic<bool> stopPoll_{false};
     const std::atomic<bool> *stop_ = nullptr;
     bool started_ = false;
+    bool deviceInvalidated_ = false;
     HRESULT pendingError_ = S_OK;
 };
 
@@ -635,6 +646,8 @@ public:
     bool client3Used() const { return endpoint_.client3Used; }
     double enginePeriodMs() const { return endpoint_.enginePeriodMs; }
     double defaultPeriodMs() const { return endpoint_.defaultPeriodMs; }
+    // Sticky: set once any call reports AUDCLNT_E_DEVICE_INVALIDATED.
+    bool deviceInvalidated() const { return deviceInvalidated_; }
 
     // Frames currently queued in the device buffer (occupancy), i.e. the
     // padding reported by GetCurrentPadding. On error returns 0.
@@ -660,6 +673,7 @@ public:
         UINT32 padding = 0;
         HRESULT hr = endpoint_.client->GetCurrentPadding(&padding);
         if (FAILED(hr)) {
+            if (hr == kDeviceInvalidated) deviceInvalidated_ = true;
             error = "GetCurrentPadding (render) failed: " + formatPureHResult(hr);
             return -1;
         }
@@ -670,12 +684,14 @@ public:
         BYTE *data = nullptr;
         hr = render_->GetBuffer(std::uint32_t(toWrite), &data);
         if (FAILED(hr) || !data) {
+            if (hr == kDeviceInvalidated) deviceInvalidated_ = true;
             error = "GetBuffer (render) failed: " + formatPureHResult(hr);
             return -1;
         }
         encodeMono(endpoint_.format, mono, toWrite, data);
         hr = render_->ReleaseBuffer(std::uint32_t(toWrite), 0);
         if (FAILED(hr)) {
+            if (hr == kDeviceInvalidated) deviceInvalidated_ = true;
             error = "ReleaseBuffer (render) failed: " + formatPureHResult(hr);
             return -1;
         }
@@ -730,6 +746,7 @@ private:
     std::atomic<bool> stopPoll_{false};
     const std::atomic<bool> *stop_ = nullptr;
     bool started_ = false;
+    bool deviceInvalidated_ = false;
     std::uint32_t bufferFrameCount_ = 0;
 };
 

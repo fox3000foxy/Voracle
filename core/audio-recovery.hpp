@@ -31,6 +31,7 @@
 // Stale or duplicate events are ignored by construction: failures only
 // count in Running (attemptStarted() arms a retry attempt first), and
 // started()/failed() are no-ops once the session has stopped or failed.
+#include <chrono>
 #include <string>
 
 namespace voracle::recovery {
@@ -47,6 +48,11 @@ struct Policy {
     int baseDelayMs = 1000;
     int maxDelayMs = 8000;
     int maxConsecutiveFailures = 5;
+    // A stream that dies again within this uptime after coming up is a
+    // "quick failure": it does NOT forgive the streak (see started()).
+    // Without this, a device that opens then dies instantly retries
+    // forever at ~1 s cadence. 0 disables the guard (tests).
+    int minUptimeMs = 0;
 
     // Backoff before the retry that follows failure number `attempt`
     // (1-based): base, base*2, base*4, ... capped at maxDelayMs.
@@ -64,6 +70,12 @@ class CaptureController {
     bool wantsCapture_ = false;
     int attempts_ = 0;  // consecutive retryable failures since last success
     std::string selectedDevice_;
+    // Flapping guard: uptime of the current/last Running period. A quick
+    // death (uptime < minUptimeMs) keeps the streak across the next
+    // started(); only a healthy-length run forgives it.
+    std::chrono::steady_clock::time_point upSince_{};
+    bool up_ = false;
+    bool lastRunHealthy_ = true;
 
 public:
     explicit CaptureController(Policy policy = {}) : policy_(policy) {}
@@ -87,6 +99,8 @@ public:
     void startRequested() {
         wantsCapture_ = true;
         attempts_ = 0;
+        lastRunHealthy_ = true;
+        up_ = false;
         state_ = State::Running;
     }
 
@@ -98,15 +112,29 @@ public:
     }
 
     // The stream is actually up (first frames flowing): the failure
-    // streak that led here is forgiven.
+    // streak that led here is forgiven -- unless the previous run died
+    // quickly (flapping device): a run shorter than minUptimeMs does
+    // not reset the streak, so repeated open-die cycles still exhaust
+    // the retry budget instead of looping forever.
     void started() {
-        if (wantsCapture_ && state_ == State::Running)
-            attempts_ = 0;
+        if (wantsCapture_ && state_ == State::Running) {
+            if (policy_.minUptimeMs <= 0 || lastRunHealthy_) attempts_ = 0;
+            up_ = true;
+            upSince_ = std::chrono::steady_clock::now();
+        }
     }
 
     void failed(Failure failure) {
         if (!wantsCapture_ || state_ == State::Stopped || state_ == State::Failed)
             return;  // stale callback after explicit stop/exhaustion
+        // Judge the run that just ended for the flapping guard.
+        if (up_) {
+            const auto upMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::steady_clock::now() - upSince_)
+                                  .count();
+            lastRunHealthy_ = policy_.minUptimeMs <= 0 || upMs >= policy_.minUptimeMs;
+            up_ = false;
+        }
         switch (failure) {
         case Failure::Fatal:
             state_ = State::Failed;
