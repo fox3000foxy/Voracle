@@ -1922,3 +1922,28 @@ Android SDK/APK build, and physical-device listening/hotplug/DPI
 validation. Recommend: run CI matrix on maintainer approval, then
 decide the resync follow-up (discontinuity tolerance vs threshold)
 as a separate, explicitly-approved change.
+
+## Addendum 30 — official CI matrix measured (2026-12-22, `refactor/2.7.0`)
+
+Branch pushed on maintainer approval and both workflows dispatched:
+
+- **Desktop build 51051351268: 6/6 success** — Linux avx2, Linux
+  sse2, Linux-arm neon, Windows MSVC x64 avx2, Windows MSVC x64
+  sse2, Windows-ARM64 neon. This is the first MSVC compile of the
+  2.7.0 branch. Three successive failures were fixed along the way:
+  (1) `uiautomationcore.h`+`uiautomationcoreapi.h` double-include
+  breaks MSVC (C2371) while MinGW needs core before api — now
+  conditional, with the three used api functions declared directly
+  under MSVC; (2) `UIA_E_INVALIDOPERATION` (0x80131509) declared
+  under MSVC; (3) the new settings read-only test used a POSIX
+  directory bit that Windows ignores — on Windows the target file
+  is read-only instead (MoveFileEx replace fails, previous file
+  intact), POSIX path unchanged.
+- **Android build 51045543984: success** — a real unsigned release
+  APK is now built in CI with the SDK/NDK, closing the earlier
+  "JVM-only" ceiling (device run still unvalidated).
+
+Remaining release blockers are unchanged and environmental: physical
+listening/hotplug/multi-monitor validation, a device run of the APK,
+and the explicit decision on the discontinuity-resync follow-up.
+No numerics changed; oracle still bit-identical (AVX2).
