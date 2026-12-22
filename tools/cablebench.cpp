@@ -62,15 +62,49 @@ static void writeWav16(const char *path, const std::vector<float> &x, int rate) 
 }
 
 // --- endpoint activation by friendly-name substring -------------------------
+static IMMDevice *activateByNameOnce(IMMDeviceEnumerator *en, EDataFlow flow, const wchar_t *substr);
+
 static IMMDevice *activateByName(IMMDeviceEnumerator *en, EDataFlow flow, const wchar_t *substr) {
+    // Virtual endpoints can lag behind driver wake-up (first client to
+    // open the pair activates the engine): retry briefly instead of
+    // failing on the first enumeration.
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        IMMDevice *dev = activateByNameOnce(en, flow, substr);
+        if (dev) return dev;
+        if (attempt + 1 < 6) Sleep(400);
+    }
+    return nullptr;
+}
+
+static IMMDevice *activateByNameOnce(IMMDeviceEnumerator *en, EDataFlow flow, const wchar_t *substr) {
     IMMDeviceCollection *col = nullptr;
-    if (FAILED(en->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &col))) return nullptr;
-    UINT count = 0; col->GetCount(&count);
+    // Prefer ACTIVE endpoints (the live graph); fall back to any state
+    // only when nothing ACTIVE matches (a virtual pair can sit inactive
+    // until some client opens the driver -- activating wakes it).
+    const DWORD allStates = DEVICE_STATE_ACTIVE | DEVICE_STATE_DISABLED |
+                            DEVICE_STATE_NOTPRESENT | DEVICE_STATE_UNPLUGGED;
+    (void)allStates;
+    const HRESULT enumHr = en->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &col);
+    if (FAILED(enumHr) || !col) {
+        std::fprintf(stderr, "[cablebench] EnumAudioEndpoints failed 0x%08lX\n", (unsigned long)enumHr);
+        return nullptr;
+    }
+    UINT count = 0;
+    const HRESULT cntHr = col->GetCount(&count);
+    std::fprintf(stderr, "[cablebench] %s endpoints: countHr=0x%08lX count=%u\n",
+                 flow == eCapture ? "capture" : "render", (unsigned long)cntHr, count);
+    if (FAILED(cntHr)) { col->Release(); return nullptr; }
     IMMDevice *found = nullptr;
     for (UINT i = 0; i < count; ++i) {
         IMMDevice *dev = nullptr;
-        if (FAILED(col->Item(i, &dev))) continue;
+        const HRESULT itemHr = col->Item(i, &dev);
+        if (FAILED(itemHr) || !dev) {
+            std::fprintf(stderr, "[cablebench] Item(%u) failed 0x%08lX\n", i, (unsigned long)itemHr);
+            continue;
+        }
         IPropertyStore *store = nullptr;
+        DWORD devState = 0;
+        dev->GetState(&devState);
         std::wstring name;
         if (SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &store))) {
             PROPVARIANT pv{}; 
@@ -79,7 +113,8 @@ static IMMDevice *activateByName(IMMDeviceEnumerator *en, EDataFlow flow, const 
             PropVariantClear(&pv);
             store->Release();
         }
-        std::fprintf(stderr, "[cablebench] %s endpoint: %ls\n", flow == eCapture ? "capture" : "render",
+        std::fprintf(stderr, "[cablebench] %s endpoint [state=0x%lx]: %ls\n",
+                     flow == eCapture ? "capture" : "render", (unsigned long)devState,
                      name.empty() ? L"(unnamed)" : name.c_str());
         if (!found && containsCI(name, substr)) found = dev;
         else if (dev != found) dev->Release();
