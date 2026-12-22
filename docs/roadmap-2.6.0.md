@@ -135,5 +135,6 @@ frontend implemented with HarfBuzz/FriBidi shaping, Qt retained as fallback.
 - [x] Windows settings re-save bug fixed (`std::rename` overwrite refusal) with regression coverage; bench oracle SHA-256 `10dd2bfd…` re-verified `cmp`-clean on the final tree.
 - [x] CI Windows exe deployed to the isolated Cassandra test directory and captured (CPU ready, pack row visible); artifacts downloaded and inventoried (exe, DLLs, models, environmental assets, LICENSE/NOTICE).
 - [x] Version bump / tag / GitHub Release: tag `v2.6.0` + Release with the six CI archives and SHA256SUMS (Addendum 25).
-- [ ] Merge `refactor/2.6.0` into `main` (separate decision; `origin/main` still at 2.5.0). Physical-device listening & hotplug validation; settings migration importer; accessibility tree.
+- [x] Merge `refactor/2.6.0` into `main`: fast-forward `4e42a78..9ff5b36` (Addendum 26); Desktop 6/6 + Android green on `main`.
+- [ ] Physical-device listening & hotplug validation; settings migration importer; accessibility tree.
 

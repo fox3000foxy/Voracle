@@ -1647,3 +1647,17 @@ Still open, unchanged: merging `refactor/2.6.0` into `main`
 (`origin/main` still at 2.5.0 — separate maintainer decision),
 physical-device listening/hotplug validation, settings migration
 importer, accessibility tree.
+
+## Addendum 26 — Merged to main (2026-12-22)
+
+`refactor/2.6.0` (51 commits over 2.5.0, zero divergence) merged to
+`main` by fast-forward (`4e42a78..9ff5b36`). Post-merge validation on
+`main` at `9ff5b36`: Desktop workflow 6/6 green (run 50981813095,
+dispatched manually — the multi-commit push did not match the
+workflow `paths` filter) and Android build green (run 50981766655,
+triggered by the push; Android app code unchanged, shared ambience
+assets rebuilt into the APK unsigned artifact per that workflow's
+rules — no 2.6.0 APK is attached to the release).
+
+Still open, unchanged: physical-device listening/hotplug
+validation, settings migration importer, accessibility tree.
