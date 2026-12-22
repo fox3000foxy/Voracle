@@ -16,5 +16,9 @@ bool install(Fl_Window *window, HWND__ *hwnd);
 // Call from the UI poll tick.
 void pollFocus();
 
+// Removes the subclass and releases the provider cache. Safe to call
+// when not installed. Call before Fl::run() returns / window teardown.
+void uninstall();
+
 }  // namespace voracle::uia
 #endif

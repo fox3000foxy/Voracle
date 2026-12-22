@@ -52,6 +52,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -75,6 +76,9 @@
 #include "settings-store.hpp"
 #include "settings-migrate.hpp"
 #include "uia-win.hpp"
+#if defined(_WIN32)
+#include <FL/platform.H>  // fl_win32_xid()
+#endif
 #include "shaping.hpp"
 #include "single-instance-core.hpp"
 #include "text-catalog.hpp"
@@ -744,6 +748,115 @@ struct RangeRow {
     std::string unit;
 };
 
+#if defined(_WIN32)
+// Lightweight IMMNotificationClient for the FLTK frontend. COM invokes
+// callbacks on RPC threads; the callback only bumps atomics and wakes
+// the UI thread (Fl::awake) -- all widget/controller work stays on the
+// GUI thread in UiPoll::tick. Teardown order (QTBUG-120198): disable,
+// unregister, release, then CoUninitialize (handled by the registrar
+// destructor, which runs before the enumerator's COM teardown).
+class FltkDeviceNotificationClient final : public IMMNotificationClient {
+public:
+    std::atomic<long> refs{1};
+    std::atomic<bool> enabled{true};
+    std::atomic<unsigned long> changedGen{0};
+    std::atomic<unsigned long> removedGen{0};
+    std::mutex removedMutex;
+    std::deque<std::string> removedIds;  // UTF-8 endpoint ids, drained on worker
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **out) override {
+        if (!out) return E_POINTER;
+        if (riid == IID_IUnknown || riid == __uuidof(IMMNotificationClient)) {
+            *out = static_cast<IMMNotificationClient *>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ULONG(++refs); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const long left = --refs;
+        if (left == 0) delete this;
+        return ULONG(left);
+    }
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
+        if (role == eMultimedia && (flow == eCapture || flow == eRender)) changed();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { changed(); return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR id) override {
+        noteRemoved(id);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR id, DWORD state) override {
+        if (state & (DEVICE_STATE_NOTPRESENT | DEVICE_STATE_UNPLUGGED)) noteRemoved(id);
+        else changed();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
+
+private:
+    void noteRemoved(LPCWSTR id) {
+        if (!enabled.load()) return;
+        if (id && *id) {
+            std::string utf8 = voracle::devices::win::wideToUtf8Id(id).toStdString();
+            std::lock_guard<std::mutex> lock(removedMutex);
+            if (utf8.empty() || std::find(removedIds.begin(), removedIds.end(), utf8) == removedIds.end())
+                removedIds.push_back(std::move(utf8));
+        }
+        removedGen.fetch_add(1, std::memory_order_relaxed);
+        changedGen.fetch_add(1, std::memory_order_relaxed);
+        Fl::awake();
+    }
+    void changed() {
+        if (!enabled.load()) return;
+        changedGen.fetch_add(1, std::memory_order_relaxed);
+        Fl::awake();
+    }
+};
+
+// Owns the enumerator + client registration for the app lifetime.
+// Registration failure is non-fatal: the 3 s enumeration poll remains
+// the fallback (same as before notifications existed).
+struct DeviceNotificationRegistrar {
+    voracle::devices::win::ScopedComInitializer com;
+    voracle::devices::win::ComPtr<IMMDeviceEnumerator> enumerator;
+    FltkDeviceNotificationClient *client = nullptr;
+    bool registered = false;
+
+    void start() {
+        com.initialize();
+        if (!com.usable()) return;
+        if (FAILED(voracle::devices::win::createEnumerator(enumerator))) return;
+        client = new FltkDeviceNotificationClient();
+        const HRESULT hr = enumerator->RegisterEndpointNotificationCallback(
+            static_cast<IMMNotificationClient *>(client));
+        if (SUCCEEDED(hr)) {
+            registered = true;
+        } else {
+            client->Release();
+            client = nullptr;
+        }
+    }
+    void stop() {
+        if (client) client->enabled.store(false);
+        if (registered && enumerator)
+            enumerator->UnregisterEndpointNotificationCallback(
+                static_cast<IMMNotificationClient *>(client));
+        if (client) client->Release();
+        client = nullptr;
+        registered = false;
+        enumerator.reset();
+        com.shutdown();
+    }
+    ~DeviceNotificationRegistrar() { stop(); }
+    DeviceNotificationRegistrar() = default;
+    DeviceNotificationRegistrar(const DeviceNotificationRegistrar &) = delete;
+    DeviceNotificationRegistrar &operator=(const DeviceNotificationRegistrar &) = delete;
+};
+#endif  // _WIN32
+
 struct App {
     // globals
     std::string lang;
@@ -799,6 +912,11 @@ struct App {
 
     voracle::fltk::TrayIcon tray;
     bool trayAvailable = false;
+#if defined(_WIN32)
+    DeviceNotificationRegistrar deviceNotifications;
+    unsigned long lastNotifGen = 0;
+    unsigned long lastNotifRemovedGen = 0;
+#endif
     bool quitting = false;
     std::atomic<int> captureStateInt{0};  // voracle::recovery::State mirror
     // Hero relayout state (status wraps -> hero grows -> content shifts,
@@ -1538,6 +1656,19 @@ struct App {
         return !controller.stopFlag().load() &&
                controller.deviceHintGeneration() == seen;
     }
+    // Drains OS removal notifications into the controller (worker thread).
+    void drainRemovedNotifications() {
+#if defined(_WIN32)
+        FltkDeviceNotificationClient *cl = deviceNotifications.client;
+        if (!cl) return;
+        std::deque<std::string> ids;
+        {
+            std::lock_guard<std::mutex> lock(cl->removedMutex);
+            ids.swap(cl->removedIds);
+        }
+        for (const std::string &id : ids) controller.onDeviceRemoved(id);
+#endif
+    }
     void captureLoop(SessionConfig cfg) {
 #ifdef VORACLE_AUDIO
         bool streamUp = false;
@@ -1555,6 +1686,7 @@ struct App {
             Fl::awake();
         };
         while (!controller.stopFlag().load()) {
+            drainRemovedNotifications();
             if (!devicePresent(cfg.inputId, true) ||
                 !devicePresent(cfg.outputId, false)) {
                 controller.onDeviceMissing();
@@ -2808,6 +2940,18 @@ int main(int argc, char **argv) {
             self->applyPendingEnumeration();
 #if defined(_WIN32)
             voracle::uia::pollFocus();
+            if (self->deviceNotifications.client) {
+                const unsigned long gen = self->deviceNotifications.client->changedGen.load(std::memory_order_relaxed);
+                const unsigned long rgen = self->deviceNotifications.client->removedGen.load(std::memory_order_relaxed);
+                if (gen != self->lastNotifGen) {
+                    self->lastNotifGen = gen;
+                    self->requestEnumeration();
+                }
+                if (rgen != self->lastNotifRemovedGen) {
+                    self->lastNotifRemovedGen = rgen;
+                    self->controller.notifyDeviceRemoved();
+                }
+            }
 #endif
             if (self->trayAvailable) self->tray.pump();
             if (self->instance && self->instance->takePendingActivation()) self->showWindow();
@@ -2828,28 +2972,16 @@ int main(int argc, char **argv) {
     const bool smoke = argc > 1 && std::strcmp(argv[1], "--smoke") == 0;
     win->show(argc, argv);
 #if defined(_WIN32)
-    {
-        // Native HWND for the UIA bridge: FLTK 1.4 keeps it in a private
-        // driver member, so retrieve it the public way -- the window's
-        // own win32 handle through the system-handler-free path is not
-        // exposed; enumerate this process's top-level windows instead.
-        HWND found = nullptr;
-        ::EnumWindows([](HWND h, LPARAM lp) -> BOOL {
-            DWORD pid = 0;
-            ::GetWindowThreadProcessId(h, &pid);
-            if (pid != ::GetCurrentProcessId()) return TRUE;
-            wchar_t title[64];
-            if (::GetWindowTextW(h, title, 64) > 0 && std::wstring(title) == L"Voracle") {
-                RECT r{};
-                if (::GetWindowRect(h, &r) == TRUE && (r.right - r.left) > 300 &&
-                    (r.bottom - r.top) > 500) {
-                    *reinterpret_cast<HWND *>(lp) = h;
-                    return FALSE;
-                }
-            }
-            return TRUE;
-        }, reinterpret_cast<LPARAM>(&found));
-        if (found) voracle::uia::install(win, found);
+    app.deviceNotifications.start();
+#endif
+#if defined(_WIN32)
+    // UIA bridge is opt-in (VORACLE_UIA=1) until it has been validated
+    // with Narrator/NVDA: enabling it by default would ship an
+    // unverified COM surface in every process. The HWND comes from
+    // FLTK's own platform API (fl_win32_xid), never from window-title
+    // heuristics.
+    if (voracle::startup::enabledFromValue(std::getenv("VORACLE_UIA"))) {
+        if (HWND hwnd = fl_win32_xid(win)) voracle::uia::install(win, hwnd);
     }
 #endif
     if (const char *startPage = std::getenv("VORACLE_START_PAGE")) {
@@ -2885,6 +3017,13 @@ int main(int argc, char **argv) {
     app.requestEnumeration();
 
     const int rc = Fl::run();
+#if defined(_WIN32)
+    // Strict teardown order: stop callback delivery first (stop()
+    // unregisters before its COM teardown; the destructor is then a
+    // no-op, so Fl::run()->...->~App stays safe).
+    app.deviceNotifications.stop();
+    voracle::uia::uninstall();
+#endif
     app.enumStop.store(true);
     app.enumWakeCv.notify_all();  // wake: enumLoop waits on this CV
     app.stopCapture();
