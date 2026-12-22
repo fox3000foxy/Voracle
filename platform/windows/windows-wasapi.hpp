@@ -211,26 +211,76 @@ inline ComPtr<IMMDevice> activateEndpoint(IMMDeviceEnumerator *enumerator, EData
 // hnsPeriodicity 0 = application-dictated (shared mode default).
 inline void initializeClient(IAudioClient *client, const WAVEFORMATEX *mixFormat,
                              std::uint32_t bufferFrames, EventHandle *event,
-                             const char *flowName) {
+                             const char *flowName, bool *client3Used = nullptr,
+                             double *enginePeriodMsOut = nullptr) {
+    if (client3Used) *client3Used = false;
+    if (enginePeriodMsOut) *enginePeriodMsOut = -1.0;
+    bool wantEvent = event && event->get() != nullptr;
     HRESULT hr = E_FAIL;
-    if (event) {
-        hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0, mixFormat, nullptr);
-        if (FAILED(hr)) {
-            qWarning() << "Voracle: WASAPI event-driven initialize (" << flowName
-                       << ") failed:" << formatPureHResult(hr)
-                       << "-- falling back to polling";
-            event->reset();
+    // IAudioClient3 first (Windows 10+): InitializeSharedAudioStream with
+    // the endpoint default period -- the same period legacy
+    // Initialize(..., 0, 0) negotiates -- so granted buffering is unchanged;
+    // only the API used to obtain it differs. Any Client3 failure falls
+    // through to the legacy path, keeping the event/polling ladder:
+    //   Client3 event -> Client3 polling -> legacy event -> legacy polling
+    ComPtr<IAudioClient3> client3;
+    if (SUCCEEDED(client->QueryInterface(__uuidof(IAudioClient3),
+                                         reinterpret_cast<void **>(client3.getAddressOf())))) {
+        UINT32 defaultPeriod = 0, fundamental = 0, minPeriod = 0, maxPeriod = 0;
+        hr = client3->GetSharedModeEnginePeriod(mixFormat, &defaultPeriod, &fundamental,
+                                                &minPeriod, &maxPeriod);
+        if (SUCCEEDED(hr) && defaultPeriod > 0) {
+            const UINT32 periodFrames = defaultPeriod;
+            if (periodFrames > 0) {
+                if (wantEvent) {
+                    hr = client3->InitializeSharedAudioStream(
+                        AUDCLNT_STREAMFLAGS_EVENTCALLBACK, periodFrames, mixFormat, nullptr);
+                    if (FAILED(hr)) {
+                        qWarning() << "Voracle: WASAPI IAudioClient3 event-driven initialize ("
+                                   << flowName << ") failed:" << formatPureHResult(hr)
+                                   << "-- falling back to polling";
+                        wantEvent = false;
+                        event->reset();
+                    }
+                }
+                if (hr != S_OK)
+                    hr = client3->InitializeSharedAudioStream(0, periodFrames, mixFormat, nullptr);
+                if (SUCCEEDED(hr)) {
+                    if (client3Used) *client3Used = true;
+                    if (enginePeriodMsOut && mixFormat->nSamplesPerSec > 0)
+                        *enginePeriodMsOut = double(periodFrames) * 1000.0 /
+                                             double(mixFormat->nSamplesPerSec);
+                } else {
+                    qWarning() << "Voracle: WASAPI IAudioClient3 initialize (" << flowName
+                               << ") failed:" << formatPureHResult(hr)
+                               << "-- falling back to IAudioClient";
+                    wantEvent = false;
+                    if (event) event->reset();
+                }
+            }
         }
     }
-    if (!event || hr != S_OK) {
-        hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, mixFormat, nullptr);
-        if (FAILED(hr))
-            throw WasapiError(std::string("WASAPI initialize (") + flowName +
-                              ") failed: " + formatPureHResult(hr));
+    if (hr != S_OK) {
+        if (wantEvent) {
+            hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0, mixFormat, nullptr);
+            if (FAILED(hr)) {
+                qWarning() << "Voracle: WASAPI event-driven initialize (" << flowName
+                           << ") failed:" << formatPureHResult(hr)
+                           << "-- falling back to polling";
+                wantEvent = false;
+                event->reset();
+            }
+        }
+        if (hr != S_OK) {
+            hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 0, 0, mixFormat, nullptr);
+            if (FAILED(hr))
+                throw WasapiError(std::string("WASAPI initialize (") + flowName +
+                                  ") failed: " + formatPureHResult(hr));
+        }
     }
     (void)bufferFrames;  // shared mode negotiates the buffer; see step caps in live loop
-    if (event && event->get() != nullptr && hr == S_OK) {
+    if (wantEvent && event && event->get() != nullptr && hr == S_OK) {
         // The client was initialized with AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
         // so the event handle is mandatory now; there is no polling fallback
         // for an already-initialized event-mode client. A failure here is a
@@ -261,6 +311,9 @@ public:
     DecodedFormat format;
     EventHandle event;
     bool eventDriven = false;
+    bool client3Used = false;
+    double enginePeriodMs = -1.0;
+    double defaultPeriodMs = -1.0;  // GetDevicePeriod on the opened client (-1 unavailable)
 
     // Activates `selectedId` (empty = system default) for `flow` and
     // initializes it in shared mode. Throws WasapiError on any failure --
@@ -303,7 +356,12 @@ public:
         event.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
         if (!event) eventDriven = false;
         detail::initializeClient(client.get(), mix.ptr, 0, event.get() ? &event : nullptr,
-                                 flowName);
+                                 flowName, &client3Used, &enginePeriodMs);
+        {
+            REFERENCE_TIME defPeriod = 0, fundPeriod = 0;
+            if (SUCCEEDED(client->GetDevicePeriod(&defPeriod, &fundPeriod)) && defPeriod > 0)
+                defaultPeriodMs = double(defPeriod) / 10000.0;
+        }
         eventDriven = event.get() != nullptr;
         startup::timer().mark(flowName == std::string("capture")
                                   ? "wasapi-activate-capture-done"
@@ -329,6 +387,7 @@ public:
         std::uint32_t frames = 0;      // frames in this packet
         bool silent = false;           // AUDCLNT_BUFFERFLAGS_SILENT
         bool discontinuity = false;    // AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY
+        std::uint64_t devicePosition = 0;  // GetBuffer device position (frames)
     };
 
     CaptureStream() = default;
@@ -360,6 +419,9 @@ public:
 
     const DecodedFormat &format() const { return endpoint_.format; }
     bool eventDriven() const { return endpoint_.eventDriven; }
+    bool client3Used() const { return endpoint_.client3Used; }
+    double enginePeriodMs() const { return endpoint_.enginePeriodMs; }
+    double defaultPeriodMs() const { return endpoint_.defaultPeriodMs; }
 
     // Frames queued in the device (backlog sampled by the live loop). On
     // error returns 0 and records the failure for the next read to surface.
@@ -404,6 +466,7 @@ public:
             return false;
         }
         packet.frames = packetFrames;
+        packet.devicePosition = devicePos;
         packet.silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
         packet.discontinuity = (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0;
         if (!packet.silent && data && packetFrames > 0) {
@@ -569,6 +632,9 @@ public:
 
     const DecodedFormat &format() const { return endpoint_.format; }
     bool eventDriven() const { return endpoint_.eventDriven; }
+    bool client3Used() const { return endpoint_.client3Used; }
+    double enginePeriodMs() const { return endpoint_.enginePeriodMs; }
+    double defaultPeriodMs() const { return endpoint_.defaultPeriodMs; }
 
     // Frames currently queued in the device buffer (occupancy), i.e. the
     // padding reported by GetCurrentPadding. On error returns 0.
