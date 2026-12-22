@@ -1837,3 +1837,88 @@ real hotplug / multi-monitor DPI, MSVC build, Android SDK build,
 AT-SPI (no bridge to build on), numerics-changing SIMD (needs
 re-baseline decision), VB-CABLE direct measurement, minimum-period
 Client3 measurement (bench-only by design).
+
+## Addendum 29 — 2.7.0 release-readiness pass (2026-12-22, `refactor/2.7.0`)
+
+Final pass: no new features. Local commits only; no push, merge,
+release or version bump.
+
+**P0 resync investigation (closed).** The aggregate counter mixed
+two causes. With per-cause tracing (trace-gated counters only):
+passthrough/resample show exactly **2 discontinuity resyncs at
+startup** (529 device frames + 918 queued samples dropped each),
+then **0** in steady state; backlog firings are **0 in every mode**
+(`maxTotalMs` never exceeds 10.8 ms vs the 150 ms threshold).
+Full/breath add ~90 discontinuity resyncs during conversion
+(47–50k device frames / 54–57k queued samples dropped over the
+second 500-frame window each) with 329–361 output underruns —
+i.e. conversion-frame jitter (frame wall 16+ ms vs 10 ms budget)
+surfaces to WASAPI as `DATA_DISCONTINUITY` packets, and each one
+resets the engine/resamplers. The backlog policy and thresholds are
+**byte-identical to 2.6.0** (`git diff v2.6.0..HEAD` on
+`audio-backlog.hpp` is empty; `live.hpp` resync logic untouched
+apart from tracing). Official 2.6.0 on the same causal harness
+reproduces the converted-path resync storm (converting CPU 27.6 s vs
+27.0 s on 2.7.0 over the same window, both with discontinuity
+resets in the UI report line). Verdict: **pre-existing 2.6.0
+behavior under synthetic burst input at the default 350 ms buffer
+setting, not a 2.7.0 regression**; no production fix applied
+(changing thresholds or discontinuity handling would be an
+unapproved behavior change — recorded as the top follow-up).
+
+**P0 causal latency (restated honestly).** Same-topology session-0
+runs (recorder offset known to the sample, steady-state windows):
+passthrough onset **233 ms**, resample **226 ms** — transport +
+resampling dominates; full-chain first-energy ~182 ms is a
+level-dependent vocoder onset (not a speedup claim); breath-forced
+373–418 ms at very low level. Cold startup (2 startup discontinuities
++ model load) is separate from steady state. Median/p95/p99 of
+per-frame wall/compute are in the dyn lines (wall ~10.0 ms steady,
+16+ ms under conversion bursts); a full distribution export remains
+future work. Breath gate: 70 ms ring verified present when forced,
+absent (identity bypass) when disabled.
+
+**P0 official validation.** Local equivalents of the six-target
+matrix: AVX2 and SSE2 test builds both **ctest 16/16** (SSE2 oracle
+differs only in last bits from `Linear` without FMA: max|Δ| 2.4e-7,
+as documented since 2.5; AVX2 = `10dd2bfd…`); NEON compile-check is
+CI-only (no ARM toolchain/hardware here). MSVC is **not** validated
+locally (MinGW cross-build of the full app is green); the official
+MSVC matrix requires a CI run on the maintainer's go-ahead (no push
+in this pass). Android: JVM unit tests 18/18 including shared
+malformed fixtures — **not** an APK build (no SDK/NDK installed;
+kotlinc used was the embedded Android Studio compiler with R/
+VoiceCatalog stubs for the harness only).
+
+**2.6.0 vs 2.7.0 identical-condition comparison (Linux, Xvfb,
+3 alternating rounds).** Idle PSS 14.4–14.6 Mio both, RSS ~19.8 Mio
+both, startup-to-window 300–615 ms both (load noise, no trend),
+idle CPU 0.0% both. Cassandra converting memory: WS 89–99 Mio
+(same envelope as 2.6.0's 92.5 Mio). No footprint regression;
+UI/layout check PASS; 16 locales intact (catalog tests green).
+
+**P1 coverage added.** Recovery: output-loss parking, streak kept
+through park/return, stop-during-recovery staleness in both park
+states. Settings: read-only destination and blocked-tmp failures
+report and preserve the previous file. ZIP: shared C++/Kotlin
+fixtures (collision, collision_bs, ambigwrap, straywrap) rejected
+by both stores; Kotlin CRC gap (badcrc) found by the shared run and
+fixed. Notification lifetime: callbacks touch only atomics +
+`Fl::awake()`; unregister-before-CoUninitialize order preserved.
+
+**Deferred (explicitly not claimed).** UIA stays opt-in
+(`VORACLE_UIA=1`, Narrator/NVDA unvalidated). AT-SPI: not in this
+release. Numerics-changing SIMD: not implemented (axpyRow removed;
+reduction kernels need an approved re-baselining protocol).
+JNI pack-store: not started (no NDK). Virtual audio driver: none.
+Minimum-period Client3 grabbing: bench-only, unchanged production
+default-period behavior.
+
+**Release verdict.** No measurable P0 defect attributable to 2.7.0;
+the resync storm is a pre-existing 2.6.0 trait under synthetic
+burst input, now attributed and quantified. Remaining blockers to
+a release are environmental, not code: official MSVC matrix run,
+Android SDK/APK build, and physical-device listening/hotplug/DPI
+validation. Recommend: run CI matrix on maintainer approval, then
+decide the resync follow-up (discontinuity tolerance vs threshold)
+as a separate, explicitly-approved change.
