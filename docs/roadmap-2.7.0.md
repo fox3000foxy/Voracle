@@ -86,6 +86,13 @@ technical only; isolated builds, `--parallel 2`.
 - [x] Never regress the visual renderer: a11y code must not touch
   draw paths. (UIA hardened + opt-in `VORACLE_UIA=1`; Narrator/NVDA still pending, Addendum 28.)
 
+## Release-readiness verdict (Addendum 29)
+- [x] Resync attribution: counter split by cause with dropped-sample provenance; 2.6.0-identical policy; full/breath discontinuity storm is pre-existing under burst input, not a 2.7.0 regression (no production change applied).
+- [x] Causal latency restated without unreliable onset claims (passthrough 233 ms / resample 226 ms steady-state onsets; breath ring verified).
+- [x] Local matrix equivalents: AVX2 + SSE2 ctest 16/16, oracle AVX2 bit-identical (SSE2 last-bits as documented), layout PASS, 2.6.0-vs-2.7.0 idle/startup parity.
+- [ ] Official MSVC six-target matrix + Android APK build: blocked on maintainer-approved CI run / Android SDK (no push in this pass).
+- [ ] Physical listening/hotplug/multi-monitor validation: no hardware here.
+
 ## Evidence log
 Measured results land in `phase2-report.md` addenda (27+). Baseline
 2.7.0 starting point (2026-12-22): ctest 14/14 green; bench oracle
