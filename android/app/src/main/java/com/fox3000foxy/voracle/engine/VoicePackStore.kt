@@ -252,12 +252,52 @@ class VoicePackStore(
 
     private fun isSafeEntryName(name: String): Boolean {
         if (name.isEmpty() || name.startsWith("/") || name.any { it.code < 32 }) return false
+        // Backslashes are normalized to '/' by the caller before this
+        // check (Windows archivers), so a remaining '\' is unsafe.
         if ('\\' in name || ':' in name) return false
         return name.split('/').none { it == ".." }
     }
 
+    // Entry names as stored keys: backslashes become '/', leading "./"
+    // segments are stripped (same canonicalization as the C++ core).
+    private fun canonicalEntryName(rawName: String): String {
+        var name = rawName.replace('\\', '/')
+        while (name.startsWith("./")) name = name.substring(2)
+        return name
+    }
+
     private fun isJunkEntry(name: String): Boolean =
         name.startsWith("__MACOSX/") || name == ".DS_Store" || name.endsWith("/.DS_Store")
+
+    // The single wrapper candidate, when the layout matches the core's
+    // rule (exactly one safe first segment carrying a pack.json, all
+    // non-junk entries underneath it). Empty string = no wrapper.
+    private fun detectWrapperPrefix(entries: Map<String, ZipEntry>): String {
+        if (entries.containsKey("pack.json")) return ""
+        val wrappers = HashSet<String>()
+        for (name in entries.keys) {
+            val slash = name.indexOf('/')
+            if (slash <= 0) continue
+            if (name.substring(slash + 1) != "pack.json") continue
+            val comp = name.substring(0, slash)
+            if (isSafeEntryName(comp)) wrappers.add(comp)
+        }
+        if (wrappers.size != 1) return ""
+        val prefix = wrappers.single() + "/"
+        for (name in entries.keys) {
+            if (isJunkEntry(name)) continue
+            if (!name.startsWith(prefix)) return ""
+        }
+        return prefix
+    }
+
+    // A directory entry is a plausible wrapper folder when it is a
+    // single safe path segment with no pack.json at its root yet seen.
+    // The strict single-wrapper/all-under rule is enforced afterwards
+    // by detectWrapperPrefix() over the collected entries; this only
+    // keeps the directory allow-list from rejecting the wrapper early.
+    private fun looksLikeWrapperDir(dir: String): Boolean =
+        '/' !in dir && isSafeEntryName(dir)
 
     // ---------- scan / load ----------
 
@@ -336,15 +376,17 @@ class VoicePackStore(
             var totalUncompressed = 0L
             for (entry in rawEntries) {
                 val rawName = entry.name
-                if (rawName.endsWith("/")) {
-                    var dir = rawName.trimEnd('/')
-                    while (dir.startsWith("./")) dir = dir.substring(2)
-                    req(dir.isEmpty() || dir == "." || dir == "models" || dir == "icons",
+                if (rawName.endsWith("/") || rawName.endsWith("\\")) {
+                    var dir = canonicalEntryName(rawName).trimEnd('/')
+                    // Wrapper-folder directory entries are tolerated here
+                    // and judged strictly by detectWrapperPrefix() below
+                    // (single safe wrapper holding everything, or reject).
+                    req(dir.isEmpty() || dir == "." || dir == "models" || dir == "icons" ||
+                        looksLikeWrapperDir(dir),
                         com.fox3000foxy.voracle.R.string.err_unexpected_directory, rawName)
                     continue
                 }
-                var name = rawName
-                while (name.startsWith("./")) name = name.substring(2)
+                var name = canonicalEntryName(rawName)
                 req(isSafeEntryName(name), com.fox3000foxy.voracle.R.string.err_unsafe_zip_path, rawName)
                 req(seen.add(name), com.fox3000foxy.voracle.R.string.err_duplicate_zip_entry, name)
                 if (entry.size > 0) {
@@ -353,6 +395,21 @@ class VoicePackStore(
                 }
                 if (isJunkEntry(name)) continue
                 entries[name] = entry
+            }
+
+            // Single-wrapper tolerance, mirroring the C++ core: when no
+            // root pack.json exists, accept exactly one safe wrapper
+            // folder holding every non-junk entry (the shape Explorer/
+            // Finder produce when compressing a pack folder), and strip
+            // the prefix from all entry keys.
+            val wrapper = detectWrapperPrefix(entries)
+            if (wrapper.isNotEmpty()) {
+                val stripped = LinkedHashMap<String, ZipEntry>()
+                for ((key, entry) in entries) {
+                    stripped[key.removePrefix(wrapper)] = entry
+                }
+                entries.clear()
+                entries.putAll(stripped)
             }
 
             val packEntry = entries["pack.json"]
