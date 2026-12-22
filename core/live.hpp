@@ -79,6 +79,21 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  // on the AudioWorker thread that runs this loop, never from the UI thread.
  voracle::win32::ScopedAudioThreadPriority threadPriority;
  voracle::latency::Snapshot latSnap; latSnap.bufferMsRequested=bufferMs;
+ // Benchmark-only pipeline modes (VORACLE_BENCH_MODE, off by default;
+ // production behavior is unchanged when unset): "passthrough" copies
+ // capture to render (transport only), "resample" additionally runs the
+ // fixed-rate resamplers without Beatrice, "breath" runs the full chain
+ // with the breath gate forced on. Used by tools/cable-latency-bench.py
+ // causal measurements; never set in production.
+ enum class BenchMode { Normal, Passthrough, ResampleOnly, BreathForced };
+ BenchMode benchMode = BenchMode::Normal;
+ if(const char *bm = std::getenv("VORACLE_BENCH_MODE")){
+  if(std::string(bm)=="passthrough")benchMode=BenchMode::Passthrough;
+  else if(std::string(bm)=="resample")benchMode=BenchMode::ResampleOnly;
+  else if(std::string(bm)=="breath")benchMode=BenchMode::BreathForced;
+ }
+ const bool benchActive = benchMode!=BenchMode::Normal;
+ const bool traceDyn = voracle::latency::enabled() || benchActive;
 #ifdef _WIN32
  // Native WASAPI shared-mode streams (windows-wasapi.hpp) -- no Qt
  // Multimedia anywhere on this path. Endpoint activation takes the
@@ -101,7 +116,10 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   const std::uint32_t requestedFrames = std::uint32_t(std::max(bufferMs,10)) * capture.format().sampleRate / 1000;
   render.open(sink,&stop,requestedFrames);
  } catch(const voracle::wasapi::WasapiError& e) {
-  if(std::string(e.what()).find("88890004")!=std::string::npos)throw AudioDeviceGone(e.what());
+  if(e.kind==voracle::wasapi::WasapiErrorKind::Invalidated)throw AudioDeviceGone(e.what());
+  // An undecodable mix format cannot be fixed by reopening: surface
+  // it as a plain (fatal) runtime error instead of burning retries.
+  if(e.kind==voracle::wasapi::WasapiErrorKind::UnsupportedFormat)throw std::runtime_error(e.what());
   throw AudioDeviceError(e.what());
  }
  voracle::startup::timer().mark("wasapi-render-opened");
@@ -111,6 +129,19 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  latSnap.capturePeriodMs=capture.defaultPeriodMs();
  latSnap.renderPeriodMs=render.defaultPeriodMs();
  latSnap.enginePeriodMs=capture.enginePeriodMs();
+ latSnap.engineFundamentalMs=capture.periods().fundamentalMs;
+ latSnap.engineMinMs=capture.periods().minMs;
+ latSnap.engineCurrentMs=capture.periods().currentMs;
+ latSnap.renderEngineCurrentMs=render.periods().currentMs;
+ latSnap.engineMaxMs=capture.periods().maxMs;
+ latSnap.engineDefaultFrames=capture.periods().defaultFrames;
+ latSnap.engineFundamentalFrames=capture.periods().fundamentalFrames;
+ latSnap.engineMinFrames=capture.periods().minFrames;
+ latSnap.engineMaxFrames=capture.periods().maxFrames;
+ latSnap.captureStreamLatencyMs=capture.periods().streamLatencyMs;
+ latSnap.renderStreamLatencyMs=render.periods().streamLatencyMs;
+ latSnap.captureGrantedFrames=capture.periods().grantedBufferFrames;
+ latSnap.renderGrantedFrames=render.periods().grantedBufferFrames;
  latSnap.client3=capture.client3Used();
  latSnap.captureEventDriven=capture.eventDriven();
  latSnap.renderEventDriven=render.eventDriven();
@@ -223,6 +254,12 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  std::array<float,5> previousEnvironment{};bool environmentConfigured=false;
  double compute=0,loopWall=0,inEnergy=0,outEnergy=0;size_t frames=0;int quiet=0;bool asleep=false;
  int capturePeakMs=0,outputPeakMs=0;long captureResyncs=0;voracle::backlog::BacklogPolicy backlogPolicy;
+ // Dynamic latency trace accumulators (audio thread only; emitted at
+ // most once per 500 frames to stderr, stack-buffer formatted, no
+ // allocation). Queue occupancy is the userspace remainder at frame
+ // pop; device occupancy comes from the per-frame backlog samples.
+ double dynCapQSumMs=0,dynCapDevSumMs=0,dynRenderSumMs=0,dynComputeSumMs=0,dynLoopSumMs=0;
+ long dynFrames=0,dynUnderruns=0;
  while(!stop.load()){
   const auto loopStart=std::chrono::steady_clock::now();
 #ifdef _WIN32
@@ -274,6 +311,17 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
 #endif
   auto t=std::chrono::steady_clock::now();
   const bool preOn=live.preEnabled.load(),postOn=live.postEnabled.load();
+  if(benchMode==BenchMode::Passthrough||benchMode==BenchMode::ResampleOnly){
+   // Benchmark transport: identity copy (plus the fixed resamplers in
+   // ResampleOnly mode, whose output is discarded after pacing counts
+   // are updated so queueing matches the converted path's first stage).
+   if(benchMode==BenchMode::ResampleOnly){
+    down.push(x.data(),x.size(),captured.appendBuffer());
+    while(captured.size()>=160)captured.pop(frame.data(),160);
+   }
+   z=x;
+   compute+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++frames;
+  } else {
   if(preOn&&!prevPre)preNoise.reset(rnnoise_create(nullptr));
   if(postOn&&!prevPost)postNoise.reset(rnnoise_create(nullptr));
   prevPre=preOn;prevPost=postOn;
@@ -295,6 +343,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    if(quiet>30){if(!asleep){engine.reset();up.reset();pending.clear();asleep=true;}}
    else{asleep=false;auto y=engine.push(frame.data(),shiftNow);if(!y.empty())up.push(y.data(),y.size(),pending.appendBuffer());}
   }
+  if((long)pending.size()<480)++dynUnderruns;
   z.fill(0);if(pending.size()>=480){pending.pop(z.data(),480);}
   if(postOn)noise(postNoise.get(),z,postStrengthRamp.frame(clampLive(live.postStrength.load(),0,1),.18f).second);
   {
@@ -302,7 +351,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    voracle::pipeline::applyOutputAgc(z.data(),z.size(),m0,m1,outputAgc);
   }
   {
-   const bool breathOn=live.breathEnabled.load();
+   const bool breathOn=benchMode==BenchMode::BreathForced?true:live.breathEnabled.load();
    if(breathOn&&!prevBreath){breathGate.reset();breathDown.reset();breathVad.clear();}
    if(breathOn||breathGate.active()){
     breathVad.clear();breathDown.push(z.data(),z.size(),breathVad);
@@ -321,6 +370,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    for(float v:z)outEnergy+=v*v;
   }
   compute+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++frames;
+  }  // bench passthrough/resample branch
 #ifdef _WIN32
   playQueue.clear();playRate.push(z.data(),z.size(),playQueue);
   // Write the whole resampled frame across WASAPI render buffers: each
@@ -376,6 +426,37 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
 #else
   if(pa_simple_write(output.get(),z.data(),sizeof(z),&err)<0)throw AudioDeviceError(pa_strerror(err));
 #endif
+  {
+   const double frameWall=std::chrono::duration<double>(std::chrono::steady_clock::now()-loopStart).count();
+   if(traceDyn){
+#ifdef _WIN32
+    dynCapQSumMs+=double(captureQueue.size())*1000.0/48000.0;
+    dynCapDevSumMs+=double(captureReadyBytes)*1000.0/double(std::max<std::int64_t>(captureBytesPerSecond,1));
+    dynRenderSumMs+=double(render.queuedFrames())*1000.0/48000.0;
+#endif
+    dynComputeSumMs+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+    dynLoopSumMs+=frameWall;
+    ++dynFrames;
+    if(frames%500==0&&dynFrames>0){
+     std::uint64_t clockPos=0,clockQpc=0;bool haveClock=false;
+#ifdef _WIN32
+     haveClock=capture.clockSample(clockPos,clockQpc);
+#endif
+     char linebuf[512];
+     std::snprintf(linebuf,sizeof(linebuf),
+       "[voracle-latency-dyn] mode=%s frames=%ld underruns=%ld resyncs=%ld "
+       "capQ=%.2fms capDev=%.2fms render=%.2fms computeMs=%.3f wallMs=%.3f clockPos=%llu clockQpc=%llu\n",
+       benchMode==BenchMode::Passthrough?"passthrough":benchMode==BenchMode::ResampleOnly?"resample":benchMode==BenchMode::BreathForced?"breath":"full",
+       (long)frames,dynUnderruns,captureResyncs,
+       dynCapQSumMs/dynFrames,dynCapDevSumMs/dynFrames,dynRenderSumMs/dynFrames,
+       dynComputeSumMs*1000.0/dynFrames,dynLoopSumMs*1000.0/dynFrames,
+       (unsigned long long)(haveClock?clockPos:0),(unsigned long long)(haveClock?clockQpc:0));
+     std::fputs(linebuf,stderr);
+     std::fflush(stderr);
+     dynCapQSumMs=dynCapDevSumMs=dynRenderSumMs=0;dynComputeSumMs=0;dynLoopSumMs=0;dynFrames=0;dynUnderruns=0;
+    }
+   }
+  }
   loopWall+=std::chrono::duration<double>(std::chrono::steady_clock::now()-loopStart).count();
   // Report line (see main.cpp message): RTF stays compute-only (compute/
   // 1 s over 100 frames). Loop wall time is always reported; the Windows
