@@ -104,7 +104,8 @@ int main(int argc, char **argv) {
     for (const char *bad : {"truncated.zip", "empty.zip", "notzip.zip", "badcrc.zip",
                             "bmethod.zip", "zip64.zip", "encflag.zip", "symlink.zip",
                             "dup.zip", "abs.zip", "backslash.zip", "deepmodel.zip",
-                            "bigmeta.zip"}) {
+                            "bigmeta.zip", "collision.zip", "collision_bs.zip",
+                            "ambigwrap.zip", "straywrap.zip"}) {
         expectReject([&] { store.importZip(zip(bad)); }, bad);
     }
     check(!exists(work + "/evil.weights"), "no traversal write from malformed fixtures");

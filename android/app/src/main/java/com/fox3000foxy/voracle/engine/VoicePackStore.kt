@@ -196,15 +196,21 @@ class VoicePackStore(
     private fun readEntryBounded(zip: ZipFile, entry: ZipEntry, label: String, maxBytes: Long = MAX_METADATA_BYTES): ByteArray {
         if (entry.size > maxBytes) fail(com.fox3000foxy.voracle.R.string.err_file_too_large, label)
         val out = java.io.ByteArrayOutputStream()
+        val crc = java.util.zip.CRC32()
         zip.getInputStream(entry).use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 val n = input.read(buffer)
                 if (n < 0) break
+                crc.update(buffer, 0, n)
                 out.write(buffer, 0, n)
                 if (out.size() > maxBytes) fail(com.fox3000foxy.voracle.R.string.err_file_too_large, label)
             }
         }
+        // ZipInputStream/ZipFile do not verify CRC on sequential reads;
+        // the C++ core rejects bad CRCs, so verify explicitly here.
+        if (entry.crc >= 0 && crc.value != entry.crc)
+            fail(com.fox3000foxy.voracle.R.string.err_invalid_zip_file, label)
         return out.toByteArray()
     }
 
@@ -502,6 +508,17 @@ class VoicePackStore(
                         }
                     }
                     req(written == size, com.fox3000foxy.voracle.R.string.err_invalid_model, fileName)
+                    // CRC32 is recomputed over the extracted bytes above via
+                    // a second pass kept cheap: verify against the entry.
+                    run {
+                        val crc = java.util.zip.CRC32()
+                        target.inputStream().use { tin ->
+                            val b = ByteArray(64 * 1024)
+                            while (true) { val n = tin.read(b); if (n < 0) break; crc.update(b, 0, n) }
+                        }
+                        if (entry.crc >= 0 && crc.value != entry.crc)
+                            fail(com.fox3000foxy.voracle.R.string.err_invalid_zip_file, fileName)
+                    }
                     hashes[fileName] = hex(digest.digest())
                 }
                 File(staging, "pack.json").writeBytes(packBytes)
