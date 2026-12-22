@@ -1974,3 +1974,25 @@ Conclusion: the MSVC runtime path — Client3 ladder, trace, recovery,
 UIA includes — is exercised end-to-end. Remaining blockers stay
 environmental: physical listening/hotplug/DPI, APK device run, and
 the explicit discontinuity-resync decision.
+
+## Addendum 32 — CI APK runs on the Galaxy A35 (2026-12-22)
+
+The unsigned CI APK (run 51045543984) was signed with the
+maintainer's release key (`~/.local/share/voracle-signing/release.p12`,
+alias `voracle`, CN=Voracle O=Foxy — same signer as the installed
+2.4.9) and installed over it (`adb install -r`): now
+**2.5.0 / versionCode 28**, `firstInstallTime` unchanged, user data
+preserved (imported packs Fortune + Fuze still listed).
+
+On-device verification (Galaxy A35, SM-A356B, Wi-Fi ADB):
+`MainActivity` launches warm in ~660 ms, UI renders, status reads
+**"Beatrice prêt"** (native engine loaded). Activating the virtual
+microphone switches to "Beatrice · Conversion sur l'appareil" with
+live waveforms; logcat shows the full Android pipeline running:
+PCM producer/consumer blocks flowing, **inference RTF 0.707**,
+0 playback underruns, real mic input detected (peak 0.037). No
+crashes. Deactivated cleanly afterwards.
+
+This closes the Android device-run blocker. Remaining before a
+release: physical listening/hotplug/DPI validation (desktop) and the
+explicit discontinuity-resync decision — both unchanged.
