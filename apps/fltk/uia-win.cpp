@@ -30,11 +30,23 @@
 #endif
 #include <windows.h>
 #include <commctrl.h>     // SetWindowSubclass (comctl32)
-// MSVC SDK: uiautomationcoreapi.h already includes uiautomationcore.h
-// (including both makes MSVC redefine every provider interface, C2371).
-// MinGW-w64: the api header does not include core and needs it first.
+// Header sets differ by toolchain (found via the MSVC CI matrix):
+//  - MSVC SDK 26100: uiautomationcoreapi.h alone misses the core/ole
+//    types under WIN32_LEAN_AND_MEAN, and core+api in one TU redefines
+//    the pattern-provider interfaces (C2371). Only three api functions
+//    are used, so declare them with their SDK signatures instead.
+//  - MinGW-w64: core then api, both needed (api does not nest core).
 #if defined(_MSC_VER)
-#include <uiautomationcoreapi.h>
+#include <oleauto.h>  // BSTR/VARIANT/SAFEARRAY under lean-and-mean
+#include <uiautomationcore.h>
+extern "C" {
+__declspec(dllimport) HRESULT WINAPI UiaHostProviderFromHwnd(
+    HWND hwnd, IRawElementProviderSimple **elprov);
+__declspec(dllimport) LRESULT WINAPI UiaReturnRawElementProvider(
+    HWND hwnd, WPARAM wParam, LPARAM lParam, IRawElementProviderSimple *elprov);
+__declspec(dllimport) HRESULT WINAPI UiaRaiseAutomationEvent(
+    IRawElementProviderSimple *provider, EVENTID id);
+}
 #else
 #include <uiautomationcore.h>
 #include <uiautomationcoreapi.h>
