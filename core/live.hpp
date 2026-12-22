@@ -260,6 +260,12 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  // pop; device occupancy comes from the per-frame backlog samples.
  double dynCapQSumMs=0,dynCapDevSumMs=0,dynRenderSumMs=0,dynComputeSumMs=0,dynLoopSumMs=0;
  long dynFrames=0,dynUnderruns=0;
+ // Resync attribution + sample provenance (trace only).
+ long dynResyncDisc=0,dynResyncBacklog=0,dynDiscPackets=0;
+ long long dynDroppedDevFrames=0,dynDroppedQueueSamples=0;
+ long long dynCapDevFrames=0,dynCap48Samples=0,dynDownIn=0,dynDownOut=0;
+ long long dynEngineIn=0,dynEngineOut=0,dynUpOut=0,dynRendered48=0;
+ double dynMaxTotalMs=0;
  while(!stop.load()){
   const auto loopStart=std::chrono::steady_clock::now();
 #ifdef _WIN32
@@ -276,14 +282,24 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
     if(capture.deviceInvalidated())throw AudioDeviceGone(packetError.empty()?"Audio capture device gone":packetError);
     throw AudioDeviceError(packetError.empty()?"Audio capture failed":packetError);
    }
-   if(!packetMono.empty())captureRate.push(packetMono.data(),packetMono.size(),captureQueue.appendBuffer());
+   if(traceDyn)dynCapDevFrames+=packet.frames;
+   if(!packetMono.empty()){
+    const std::size_t before48=captureQueue.size();
+    captureRate.push(packetMono.data(),packetMono.size(),captureQueue.appendBuffer());
+    if(traceDyn)dynCap48Samples+=static_cast<long long>(captureQueue.size()-before48);
+   }
    if(packet.discontinuity){
-    capture.drain();
+    if(traceDyn){
+     ++dynDiscPackets;
+     dynDroppedDevFrames+=capture.drain();
+     dynDroppedQueueSamples+=static_cast<long long>(captureQueue.size()+captured.size()+pending.size());
+    } else capture.drain();
     captureQueue.clear();captured.clear();pending.clear();
     captureRate.reset();down.reset();up.reset();engine.reset();
     breathGate.reset();breathDown.reset();breathVad.clear();
     quiet=0;asleep=false;
     ++captureResyncs;
+    if(traceDyn)++dynResyncDisc;
     captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;
     break;
    }
@@ -316,7 +332,12 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    // ResampleOnly mode, whose output is discarded after pacing counts
    // are updated so queueing matches the converted path's first stage).
    if(benchMode==BenchMode::ResampleOnly){
-    down.push(x.data(),x.size(),captured.appendBuffer());
+    if(traceDyn)dynDownIn+=static_cast<long long>(x.size());
+    {
+     const std::size_t beforeDown=captured.size();
+     down.push(x.data(),x.size(),captured.appendBuffer());
+     if(traceDyn)dynDownOut+=static_cast<long long>(captured.size()-beforeDown);
+    }
     while(captured.size()>=160)captured.pop(frame.data(),160);
    }
    z=x;
@@ -335,13 +356,28 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    const auto [m0,m1]=enhanceMix.frame(live.enhance.load()?1.f:0.f,.65f);
    {const float beforeEnergy=enhanceState.inEnergy;voracle::pipeline::applyEnhance(x.data(),x.size(),m0,m1,enhanceState);inEnergy+=enhanceState.inEnergy-beforeEnergy;}
   }
-  down.push(x.data(),x.size(),captured.appendBuffer());
+  if(traceDyn)dynDownIn+=static_cast<long long>(x.size());
+  {
+   const std::size_t beforeDown=captured.size();
+   down.push(x.data(),x.size(),captured.appendBuffer());
+   if(traceDyn)dynDownOut+=static_cast<long long>(captured.size()-beforeDown);
+  }
   while(captured.size()>=160){
    captured.pop(frame.data(),160);
    double energy=0;for(float v:frame)energy+=v*v;
    quiet=energy/160<1e-7?std::min(quiet+1,31):0;
    if(quiet>30){if(!asleep){engine.reset();up.reset();pending.clear();asleep=true;}}
-   else{asleep=false;auto y=engine.push(frame.data(),shiftNow);if(!y.empty())up.push(y.data(),y.size(),pending.appendBuffer());}
+   else{
+    asleep=false;
+    if(traceDyn)dynEngineIn+=160;
+    auto y=engine.push(frame.data(),shiftNow);
+    if(!y.empty()){
+     if(traceDyn)dynEngineOut+=static_cast<long long>(y.size());
+     const std::size_t beforeUp=pending.size();
+     up.push(y.data(),y.size(),pending.appendBuffer());
+     if(traceDyn)dynUpOut+=static_cast<long long>(pending.size()-beforeUp);
+    }
+   }
   }
   if((long)pending.size()<480)++dynUnderruns;
   z.fill(0);if(pending.size()>=480){pending.pop(z.data(),480);}
@@ -372,6 +408,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   compute+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++frames;
   }  // bench passthrough/resample branch
 #ifdef _WIN32
+  if(traceDyn)dynRendered48+=static_cast<long long>(z.size());
   playQueue.clear();playRate.push(z.data(),z.size(),playQueue);
   // Write the whole resampled frame across WASAPI render buffers: each
   // call is bounded by (buffer - padding) inside writeFrames, and the
@@ -405,8 +442,12 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   // so the next frame starts live instead of replaying stale speech.
   if(backlogPolicy.excessive(captureReadyBytes,captureBytesPerSecond,std::int64_t(captureQueue.size()))){
    ++captureResyncs;
+   if(traceDyn)++dynResyncBacklog;
    captureReadyBytes=std::int64_t(capture.queuedFrames())*inf.blockAlign;  // re-sample before draining
-   capture.drain();  // release every queued packet (backlog resync)
+   if(traceDyn){
+    dynDroppedDevFrames+=capture.drain();  // release every queued packet (backlog resync)
+    dynDroppedQueueSamples+=static_cast<long long>(captureQueue.size()+captured.size()+pending.size());
+   } else capture.drain();  // release every queued packet (backlog resync)
    captureQueue.clear();captured.clear();pending.clear();
    captureRate.reset();down.reset();up.reset();engine.reset();
    breathGate.reset();breathDown.reset();breathVad.clear();
@@ -433,6 +474,11 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
     dynCapQSumMs+=double(captureQueue.size())*1000.0/48000.0;
     dynCapDevSumMs+=double(captureReadyBytes)*1000.0/double(std::max<std::int64_t>(captureBytesPerSecond,1));
     dynRenderSumMs+=double(render.queuedFrames())*1000.0/48000.0;
+    {
+     const double totMs=double(captureReadyBytes)*1000.0/double(std::max<std::int64_t>(captureBytesPerSecond,1))
+                        + double(captureQueue.size())*1000.0/48000.0;
+     if(totMs>dynMaxTotalMs)dynMaxTotalMs=totMs;
+    }
 #endif
     dynComputeSumMs+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
     dynLoopSumMs+=frameWall;
@@ -442,18 +488,28 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
 #ifdef _WIN32
      haveClock=capture.clockSample(clockPos,clockQpc);
 #endif
-     char linebuf[512];
+     char linebuf[1024];
      std::snprintf(linebuf,sizeof(linebuf),
        "[voracle-latency-dyn] mode=%s frames=%ld underruns=%ld resyncs=%ld "
-       "capQ=%.2fms capDev=%.2fms render=%.2fms computeMs=%.3f wallMs=%.3f clockPos=%llu clockQpc=%llu\n",
+       "capQ=%.2fms capDev=%.2fms render=%.2fms computeMs=%.3f wallMs=%.3f clockPos=%llu clockQpc=%llu "
+       "resyncDisc=%ld resyncBacklog=%ld discPkts=%ld droppedDev=%lld droppedQ=%lld maxTotalMs=%.1f "
+       "capDevFr=%lld cap48=%lld downIn=%lld downOut=%lld engIn=%lld engOut=%lld upOut=%lld rendered48=%lld\n",
        benchMode==BenchMode::Passthrough?"passthrough":benchMode==BenchMode::ResampleOnly?"resample":benchMode==BenchMode::BreathForced?"breath":"full",
        (long)frames,dynUnderruns,captureResyncs,
        dynCapQSumMs/dynFrames,dynCapDevSumMs/dynFrames,dynRenderSumMs/dynFrames,
        dynComputeSumMs*1000.0/dynFrames,dynLoopSumMs*1000.0/dynFrames,
-       (unsigned long long)(haveClock?clockPos:0),(unsigned long long)(haveClock?clockQpc:0));
+       (unsigned long long)(haveClock?clockPos:0),(unsigned long long)(haveClock?clockQpc:0),
+       dynResyncDisc,dynResyncBacklog,dynDiscPackets,
+       dynDroppedDevFrames,dynDroppedQueueSamples,dynMaxTotalMs,
+       dynCapDevFrames,dynCap48Samples,dynDownIn,dynDownOut,
+       dynEngineIn,dynEngineOut,dynUpOut,dynRendered48);
      std::fputs(linebuf,stderr);
      std::fflush(stderr);
      dynCapQSumMs=dynCapDevSumMs=dynRenderSumMs=0;dynComputeSumMs=0;dynLoopSumMs=0;dynFrames=0;dynUnderruns=0;
+     dynResyncDisc=dynResyncBacklog=dynDiscPackets=0;
+     dynDroppedDevFrames=dynDroppedQueueSamples=0;dynMaxTotalMs=0;
+     dynCapDevFrames=dynCap48Samples=dynDownIn=dynDownOut=0;
+     dynEngineIn=dynEngineOut=dynUpOut=dynRendered48=0;
     }
    }
   }
