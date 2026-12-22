@@ -73,6 +73,7 @@
 #include "pack-ids.hpp"
 #include "pack-store.hpp"
 #include "settings-store.hpp"
+#include "settings-migrate.hpp"
 #include "shaping.hpp"
 #include "single-instance-core.hpp"
 #include "text-catalog.hpp"
@@ -1965,6 +1966,31 @@ int main(int argc, char **argv) {
     }
     app.settingsPath = app.dir + "/voracle.ini";
     SettingsStore settings(app.settingsPath);
+    // One-way import of the former Qt 2.5 preferences, exactly once:
+    // only when no voracle.ini exists yet. Windows Qt kept values in
+    // HKCU\Software\Voracle\Desktop; Linux in
+    // $XDG_CONFIG_HOME/Voracle/Desktop.conf ([General] group).
+    {
+        std::error_code ec;
+        if (!std::filesystem::exists(settings.path(), ec)) {
+            std::map<std::string, std::string> imported;
+#ifdef _WIN32
+            imported = readQSettingsRegistry();
+#else
+            {
+                const char *xdg = std::getenv("XDG_CONFIG_HOME");
+                std::string conf;
+                if (xdg && *xdg && xdg[0] == '/')
+                    conf = std::string(xdg) + "/Voracle/Desktop.conf";
+                else if (const char *home = std::getenv("HOME"); home && *home)
+                    conf = std::string(home) + "/.config/Voracle/Desktop.conf";
+                if (!conf.empty()) imported = readQSettingsIniFile(conf);
+            }
+#endif
+            const int applied = imported.empty() ? 0 : applyImportedSettings(settings, imported);
+            if (applied > 0) settings.save();
+        }
+    }
     app.settings = &settings;
     settings.applyTo(app.live);
     startupTimer.mark("settings-loaded");

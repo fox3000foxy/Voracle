@@ -23,6 +23,7 @@
 #include "audio-pipeline.hpp"
 #include "stream.hpp"
 #include "startup-timing.hpp"
+#include "latency-trace.hpp"
 #include "win32-thread-priority.hpp"
 #include "environment_renderer.h"
 // A capture/playback device or stream failure (disconnect, busy device,
@@ -73,6 +74,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  // throttling opt-outs, all reverted/raised when the session ends. Called
  // on the AudioWorker thread that runs this loop, never from the UI thread.
  voracle::win32::ScopedAudioThreadPriority threadPriority;
+ voracle::latency::Snapshot latSnap; latSnap.bufferMsRequested=bufferMs;
 #ifdef _WIN32
  // Native WASAPI shared-mode streams (windows-wasapi.hpp) -- no Qt
  // Multimedia anywhere on this path. Endpoint activation takes the
@@ -100,6 +102,14 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  voracle::startup::timer().mark("wasapi-render-opened");
  const auto& inf=capture.format();
  const auto& outf=render.format();
+ latSnap.backend="wasapi";
+ latSnap.capturePeriodMs=capture.defaultPeriodMs();
+ latSnap.renderPeriodMs=render.defaultPeriodMs();
+ latSnap.enginePeriodMs=capture.enginePeriodMs();
+ latSnap.client3=capture.client3Used();
+ latSnap.captureEventDriven=capture.eventDriven();
+ latSnap.renderEventDriven=render.eventDriven();
+ if(outf.sampleRate>0)latSnap.renderBufferMs=double(render.bufferFrameCount())*1000.0/double(outf.sampleRate);
  // A render edge case WASAPI permits but the loop cannot pace: zero rates
  // are already rejected by the format decoder; guard the divisions anyway.
  if(inf.sampleRate==0||outf.sampleRate==0)throw AudioDeviceError("Audio device unavailable");
@@ -118,6 +128,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  // model with SPSC rings; no PulseAudio compatibility layer involved.
  voracle::pipewire_backend::PipeWireStreams pwStreams;
  pwStreams.open(source,sink,inputName,outputName,stop);
+ latSnap.backend="pipewire";
 #elif defined(VORACLE_LINUX_ALSA)
  // ALSA backend (opt-in, VORACLE_LINUX_ALSA=ON): direct device access
  // without PulseAudio/PipeWire-pulse. Buffers mirror the Pulse attr
@@ -152,6 +163,8 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   return holder;
  };
  AlsaPcm alsaInput=alsaOpen(source,true),alsaOutput=alsaOpen(sink,false);
+ latSnap.backend="alsa";
+ latSnap.capturePeriodMs=latSnap.renderPeriodMs=latSnap.captureBufferMs=latSnap.renderBufferMs=double(bufferMs);
 #else
  pa_sample_spec spec{PA_SAMPLE_FLOAT32NE,48000,1};
  int err=0;
@@ -161,6 +174,8 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  if(!input)throw AudioDeviceError(pa_strerror(err));
  Pulse output(pa_simple_new(nullptr,"Voracle",PA_STREAM_PLAYBACK,sink.empty()?nullptr:sink.c_str(),outputName.c_str(),&spec,nullptr,&attr,&err),pa_simple_free);
  if(!output)throw AudioDeviceError(pa_strerror(err));
+ latSnap.backend="pulseaudio";
+ latSnap.capturePeriodMs=latSnap.renderPeriodMs=latSnap.captureBufferMs=latSnap.renderBufferMs=double(bufferMs);
 #endif
  using Noise=std::unique_ptr<DenoiseState,decltype(&rnnoise_destroy)>;
  // Both RNNoise states always exist so toggling never allocates from the
@@ -192,6 +207,13 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  bool prevPre=false,prevPost=false,prevBreath=false;
  BreathGate breathGate(48000);
  AudioResampler breathDown=AudioResampler::down48to16();
+ latSnap.breathDelaySamples=breathGate.delaySamples();
+#if defined(VORACLE_R8BRAIN_FIXED)
+ latSnap.down48to16Latency=down.latencySamples();
+ latSnap.up24to48Latency=up.latencySamples();
+ latSnap.breathDownLatency=breathDown.latencySamples();
+#endif
+ voracle::latency::reportSnapshot(latSnap);
  std::vector<float> breathVad;breathVad.reserve(512);
  std::array<float,5> previousEnvironment{};bool environmentConfigured=false;
  double compute=0,loopWall=0,inEnergy=0,outEnergy=0;size_t frames=0;int quiet=0;bool asleep=false;
