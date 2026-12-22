@@ -380,6 +380,30 @@ class VoicePackStoreTest {
         assertTrue(VoicePackStore(root).scan().isEmpty())
     }
 
+    // Shared malformed fixtures (tools/voice-pack-fixtures.py): the same
+    // archives the C++ voice-packs-test rejects. Enabled when the
+    // voracle.test.fixtures system property points at the generated dir.
+    @Test
+    fun sharedMalformedFixturesRejected() {
+        val dir = System.getProperty("voracle.test.fixtures") ?: return
+        val rootDir = File(dir)
+        if (!rootDir.isDirectory) return
+        val bad = listOf(
+            "truncated.zip", "empty.zip", "notzip.zip", "badcrc.zip", "bmethod.zip",
+            "zip64.zip", "encflag.zip", "symlink.zip", "dup.zip", "abs.zip",
+            "deepmodel.zip", "bigmeta.zip", "collision.zip", "collision_bs.zip",
+            "ambigwrap.zip", "straywrap.zip", "evil.zip", "badsize.zip",
+        )
+        for (name in bad) {
+            val f = File(rootDir, name)
+            if (!f.isFile) continue
+            expectReject { store.importZip(f) }
+        }
+        // backslash.zip is ACCEPTED by both stores (normalized names);
+        // nested.zip (single wrapper) is accepted too. Both are
+        // asserted by their dedicated tests above/below.
+    }
+
     @Test
     fun namespacedIdsKeepVoicesDistinct() {
         assertEquals("mypack:alice", VoiceCatalog.namespaced("mypack", "alice"))

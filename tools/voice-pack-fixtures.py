@@ -249,6 +249,26 @@ def fixtures():
         pack_entries(extras=[("models/sub/extra.weights", b"x")])
     )
 
+    # Same normalized name via different spellings (dot-segment and
+    # backslash forms collide after canonicalization).
+    out["collision.zip"] = zip_bytes(
+        pack_entries(extras=[("models/./phone.weights", b"x")])
+    )
+    out["collision_bs.zip"] = zip_bytes(
+        pack_entries(extras=[("models\\phone.weights", b"x")])
+    )
+
+    # Ambiguous wrappers: two different single folders both carrying a
+    # pack.json (not the single-wrapper shape either side accepts).
+    out["ambigwrap.zip"] = zip_bytes(
+        pack_entries(prefix="inner/") + [("other/pack.json", pack_json())]
+    )
+
+    # Wrapper folder plus a stray top-level file: not all-under-wrapper.
+    out["straywrap.zip"] = zip_bytes(
+        pack_entries(prefix="inner/") + [("stray.txt", b"x")]
+    )
+
     # pack.json claimed larger than the 16 MiB metadata cap.
     big_pack = b'{"schema_version":1' + b" " * (17 * 1024 * 1024)
     entries = pack_entries()
