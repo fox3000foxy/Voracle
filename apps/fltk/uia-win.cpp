@@ -40,6 +40,10 @@
 #include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Slider.H>
+#include <FL/Fl_Scroll.H>
+#include <deque>
+#include <functional>
+#include <mutex>
 #include <algorithm>
 #include <atomic>
 #include <cwchar>
@@ -55,7 +59,8 @@ namespace voracle::uia {
 constexpr CONTROLTYPEID kWindow = 50032, kButton = 50000, kCheckBox = 50002,
                         kComboBox = 50003, kSlider = 50015, kGroup = 50026,
                         kCustom = 50025, kRadioButton = 50008;
-constexpr PATTERNID kInvoke = 10000, kValue = 10002, kRangeValue = 10003, kToggle = 10015;
+constexpr PATTERNID kInvoke = 10000, kValue = 10002, kRangeValue = 10003, kToggle = 10015,
+                        kExpandCollapse = 10005, kSelectionItem = 10010;
 constexpr PROPERTYID kName = 30005, kControlType = 30003, kIsEnabled = 30010,
                      kIsOffscreen = 30011, kHasKeyboardFocus = 30006,
                      kIsKeyboardFocusable = 30009, kNativeWindowHandle = 30020,
@@ -72,6 +77,10 @@ struct Registry {
     bool installed = false;
     std::map<Fl_Widget *, Provider *> byWidget;
     Fl_Widget *lastFocus = nullptr;
+    // UIA actions are dispatched here and executed on the GUI thread
+    // from pollFocus(); provider methods may arrive on any thread.
+    std::mutex actionMutex;
+    std::deque<std::function<void()>> pendingActions;
 };
 
 Registry &reg() {
@@ -151,7 +160,9 @@ struct Provider final : IRawElementProviderSimple,
                         IInvokeProvider,
                         IValueProvider,
                         IRangeValueProvider,
-                        IToggleProvider {
+                        IToggleProvider,
+                        IExpandCollapseProvider,
+                        ISelectionItemProvider {
     std::atomic<long> refs{1};
     Fl_Widget *widget = nullptr;   // nullptr only for the root (window)
     bool isRoot = false;
@@ -183,7 +194,12 @@ struct Provider final : IRawElementProviderSimple,
         for (Fl_Widget *cur = widget; cur && cur != r.window;) {
             ax += cur->x();
             ay += cur->y();
-            cur = parentOf(cur);
+            Fl_Widget *par = parentOf(cur);
+            if (auto *scroll = dynamic_cast<Fl_Scroll *>(par)) {
+                ax -= scroll->xposition();
+                ay -= scroll->yposition();
+            }
+            cur = par;
             if (!cur) break;
         }
         bounds = {0, 0, 0, 0};
@@ -223,6 +239,10 @@ struct Provider final : IRawElementProviderSimple,
             *ppv = static_cast<IRangeValueProvider *>(this);
         else if (riid == __uuidof(IToggleProvider) && isToggle())
             *ppv = static_cast<IToggleProvider *>(this);
+        else if (riid == __uuidof(IExpandCollapseProvider) && isCombo())
+            *ppv = static_cast<IExpandCollapseProvider *>(this);
+        else if (riid == __uuidof(ISelectionItemProvider) && isCombo())
+            *ppv = static_cast<ISelectionItemProvider *>(this);
         else
             return E_NOINTERFACE;
         AddRef();
@@ -242,6 +262,7 @@ struct Provider final : IRawElementProviderSimple,
     }
     bool isRange() const { return widget && dynamic_cast<Fl_Slider *>(const_cast<Fl_Widget *>(widget)) != nullptr; }
     bool isToggle() const { return widget && dynamic_cast<Fl_Check_Button *>(const_cast<Fl_Widget *>(widget)) != nullptr; }
+    bool isCombo() const { return widget && dynamic_cast<Fl_Choice *>(const_cast<Fl_Widget *>(widget)) != nullptr; }
 
     // ---- IRawElementProviderSimple ----
     HRESULT STDMETHODCALLTYPE get_ProviderOptions(ProviderOptions *pRet) override {
@@ -259,6 +280,8 @@ struct Provider final : IRawElementProviderSimple,
         else if (patternId == kValue && isValue()) found = static_cast<IValueProvider *>(this);
         else if (patternId == kRangeValue && isRange()) found = static_cast<IRangeValueProvider *>(this);
         else if (patternId == kToggle && isToggle()) found = static_cast<IToggleProvider *>(this);
+        else if (patternId == kExpandCollapse && isCombo()) found = static_cast<IExpandCollapseProvider *>(this);
+        else if (patternId == kSelectionItem && isCombo()) found = static_cast<ISelectionItemProvider *>(this);
         if (!found) return E_FAIL;
         found->AddRef();
         *pRet = found;
@@ -386,9 +409,18 @@ struct Provider final : IRawElementProviderSimple,
     HRESULT STDMETHODCALLTYPE GetRuntimeId(SAFEARRAY **pRet) override {
         if (!pRet) return E_INVALIDARG;
         *pRet = nullptr;
-        // Empty runtime id: UIA then falls back to the bounding rect.
-        SAFEARRAY *sa = SafeArrayCreateVector(VT_I4, 0, 0);
+        // Unique per element: pointer identity split into two longs.
+        // (An empty array would make every element share one runtime id.)
+        SAFEARRAY *sa = SafeArrayCreateVector(VT_I4, 0, 2);
         if (!sa) return E_OUTOFMEMORY;
+        LONG *data = nullptr;
+        HRESULT hr = SafeArrayAccessData(sa, reinterpret_cast<void **>(&data));
+        if (FAILED(hr)) { SafeArrayDestroy(sa); return hr; }
+        const INT_PTR key = isRoot ? reinterpret_cast<INT_PTR>(reg().hwnd)
+                                   : reinterpret_cast<INT_PTR>(widget);
+        data[0] = LONG(key & 0xFFFFFFFFLL);
+        data[1] = LONG((key >> 32) & 0xFFFFFFFFLL);
+        SafeArrayUnaccessData(sa);
         *pRet = sa;
         return S_OK;
     }
@@ -444,12 +476,64 @@ struct Provider final : IRawElementProviderSimple,
         return S_OK;
     }
 
+    // Queue `fn` for execution on the GUI thread (pollFocus). Provider
+    // methods may arrive on arbitrary threads; widget mutation must not.
+    void dispatch(Fl_Widget *target, std::function<void()> fn) {
+        Registry &r = reg();
+        std::lock_guard<std::mutex> lock(r.actionMutex);
+        r.pendingActions.push_back([target, fn = std::move(fn)] {
+            if (widgetInTree(target)) fn();
+        });
+        Fl::awake();
+    }
+
     // ---- IInvokeProvider ----
     HRESULT STDMETHODCALLTYPE Invoke() override {
         if (!liveWidget()) return E_FAIL;
         auto *btn = dynamic_cast<Fl_Button *>(widget);
         if (!btn) return E_FAIL;
-        btn->do_callback();
+        dispatch(btn, [btn] { btn->do_callback(); });
+        return S_OK;
+    }
+
+    // ---- IExpandCollapseProvider (non-editable combo box) ----
+    HRESULT STDMETHODCALLTYPE Expand() override {
+        if (!liveWidget()) return E_FAIL;
+        auto *choice = dynamic_cast<Fl_Choice *>(widget);
+        if (!choice) return E_FAIL;
+        dispatch(choice, [choice] { choice->handle(FL_PUSH); });
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Collapse() override {
+        // FLTK closes the popup on selection/defocus; there is no public
+        // force-close API. Report collapsed state honestly (below).
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE get_ExpandCollapseState(ExpandCollapseState *ret) override {
+        if (!ret) return E_INVALIDARG;
+        *ret = ExpandCollapseState_Collapsed;
+        return S_OK;
+    }
+
+    // ---- ISelectionItemProvider (combo container acts as its own item
+    // only for pattern-discovery compatibility; selection itself is
+    // changed through Value/ExpandCollapse, so Select opens the popup
+    // and IsSelected reports the container state) ----
+    HRESULT STDMETHODCALLTYPE Select() override { return Expand(); }
+    HRESULT STDMETHODCALLTYPE AddToSelection() override { return Expand(); }
+    HRESULT STDMETHODCALLTYPE RemoveFromSelection() override { return E_FAIL; }
+    HRESULT STDMETHODCALLTYPE get_IsSelected(BOOL *ret) override {
+        if (!ret) return E_INVALIDARG;
+        *ret = FALSE;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE get_SelectionContainer(IRawElementProviderSimple **ret) override {
+        if (!ret) return E_INVALIDARG;
+        *ret = nullptr;
+        if (reg().root) {
+            reg().root->AddRef();
+            *ret = static_cast<IRawElementProviderSimple *>(reg().root);
+        }
         return S_OK;
     }
 
@@ -463,37 +547,20 @@ struct Provider final : IRawElementProviderSimple,
             wchar_t *end = nullptr;
             const double v = std::wcstod(val, &end);
             if (end == val) return E_INVALIDARG;
-            slider->value(float(v));
-            slider->do_callback();
-            refresh();
+            const float fv = float(v);
+            dispatch(slider, [slider, fv] { slider->value(fv); slider->do_callback(); });
             return S_OK;
         }
-        if (auto *choice = dynamic_cast<Fl_Choice *>(widget)) {
-            std::string want;
-            const int need = WideCharToMultiByte(CP_UTF8, 0, val, -1, nullptr, 0, nullptr, nullptr);
-            if (need <= 0) return E_INVALIDARG;
-            want.resize(std::size_t(need - 1));
-            WideCharToMultiByte(CP_UTF8, 0, val, -1, want.data(), need, nullptr, nullptr);
-            for (int i = 0; i < choice->size(); ++i) {
-                const char *t = choice->text(i);
-                if (t && want == t) {
-                    choice->value(i);
-                    choice->do_callback();
-                    refresh();
-                    return S_OK;
-                }
-            }
-            return E_INVALIDARG;
-        }
+        // Non-editable combo: value is read-only (see get_IsReadOnly).
+        if (dynamic_cast<Fl_Choice *>(widget)) return UIA_E_INVALIDOPERATION;
         return E_FAIL;
     }
     HRESULT STDMETHODCALLTYPE SetValue(double v) override {
         if (!liveWidget()) return E_FAIL;
         auto *slider = dynamic_cast<Fl_Slider *>(widget);
         if (!slider) return E_FAIL;
-        slider->value(float(v));
-        slider->do_callback();
-        refresh();
+        const float fv = float(v);
+        dispatch(slider, [slider, fv] { slider->value(fv); slider->do_callback(); });
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_Value(BSTR *ret) override {
@@ -516,6 +583,7 @@ struct Provider final : IRawElementProviderSimple,
     HRESULT STDMETHODCALLTYPE get_IsReadOnly(BOOL *ret) override {
         if (!ret) return E_INVALIDARG;
         *ret = FALSE;
+        if (widget && dynamic_cast<Fl_Choice *>(const_cast<Fl_Widget *>(widget))) *ret = TRUE;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_Value(double *ret) override {
@@ -544,9 +612,7 @@ struct Provider final : IRawElementProviderSimple,
         if (!liveWidget()) return E_FAIL;
         auto *check = dynamic_cast<Fl_Check_Button *>(widget);
         if (!check) return E_FAIL;
-        check->value(!check->value());
-        check->do_callback();
-        refresh();
+        dispatch(check, [check] { check->value(!check->value()); check->do_callback(); });
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_ToggleState(ToggleState *ret) override {
@@ -662,6 +728,23 @@ bool install(Fl_Window *window, HWND hwnd) {
 void pollFocus() {
     Registry &r = reg();
     if (!r.installed) return;
+    // Execute queued UIA actions on this (GUI) thread.
+    {
+        std::deque<std::function<void()>> jobs;
+        {
+            std::lock_guard<std::mutex> lock(r.actionMutex);
+            jobs.swap(r.pendingActions);
+        }
+        for (auto &job : jobs) job();
+    }
+    // Prune providers whose widgets left the tree (cache refint released).
+    for (auto it = r.byWidget.begin(); it != r.byWidget.end();) {
+        if (!widgetInTree(it->first)) {
+            Provider *dead = it->second;
+            it = r.byWidget.erase(it);
+            dead->Release();
+        } else ++it;
+    }
     Fl_Widget *f = Fl::focus();
     if (f == r.lastFocus) return;
     r.lastFocus = f;
@@ -671,6 +754,27 @@ void pollFocus() {
                                   20005 /* UIA_AutomationFocusChangedEventId */);
         p->Release();  // drop our ref; the cache keeps the provider alive
     }
+}
+
+void uninstall() {
+    Registry &r = reg();
+    if (!r.installed) return;
+    r.installed = false;
+    if (r.hwnd) ::RemoveWindowSubclass(r.hwnd, subclassProc, 1);
+    for (auto &kv : r.byWidget) kv.second->Release();
+    r.byWidget.clear();
+    {
+        std::lock_guard<std::mutex> lock(r.actionMutex);
+        r.pendingActions.clear();
+    }
+    if (r.root) {
+        r.root->Release();  // our creation ref (AddRef'd in install was the cache ref)
+        r.root->Release();
+        r.root = nullptr;
+    }
+    r.window = nullptr;
+    r.hwnd = nullptr;
+    r.lastFocus = nullptr;
 }
 
 }  // namespace voracle::uia
