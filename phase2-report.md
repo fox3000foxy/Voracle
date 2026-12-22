@@ -1947,3 +1947,30 @@ Remaining release blockers are unchanged and environmental: physical
 listening/hotplug/multi-monitor validation, a device run of the APK,
 and the explicit decision on the discontinuity-resync follow-up.
 No numerics changed; oracle still bit-identical (AVX2).
+
+## Addendum 31 — official MSVC binary exercised on Cassandra (2026-12-22)
+
+The CI Windows x64 AVX2 artifact (run 51051351268, exe SHA-256
+`48efa378...`, verified identical after transfer) was deployed in an
+isolated directory on Cassandra and driven through the causal
+harness (session 0, recorder-played single burst, offset known):
+
+- Startup/conversion CPU 26.4 s over the window (2.6.0 official:
+  27.6 s; 2.7.0 MinGW: 27.0 s), WS ~89.6 Mio — same envelope.
+- Relative onset at the 0.02 threshold: **355 ms, identical to the
+  MinGW 2.7.0 run**; official 2.6.0 measured 260 ms on the same
+  harness alignment (threshold/level noise across runs — the three
+  are the same behavior, and vocoder onsets are level-dependent, so
+  no latency claim is attached to the differences).
+- Resync signature matches: startup discontinuities, then the
+  conversion-burst storm (80 discontinuity resyncs, 0 backlog
+  firings, ~44k device frames dropped) — confirming Addendum 29's
+  pre-existing-behavior verdict on the official MSVC build too.
+- The APK from run 51045543984 (68 Mio) validates structurally:
+  `classes.dex`, 4 arm64 `.so`, native model assets. Device run
+  still pending.
+
+Conclusion: the MSVC runtime path — Client3 ladder, trace, recovery,
+UIA includes — is exercised end-to-end. Remaining blockers stay
+environmental: physical listening/hotplug/DPI, APK device run, and
+the explicit discontinuity-resync decision.
