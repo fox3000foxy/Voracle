@@ -439,3 +439,14 @@ endif()
 # Headless smoke binary (no display needed beyond Xvfb/Offscreen).
 add_executable(voracle-fltk-test test_main.cpp)
 target_link_libraries(voracle-fltk-test PRIVATE voracle_fltk_ui)
+
+# Automated GUI regression modes (need a display: Xvfb on Linux/CI).
+# --layout-check: geometry invariants of both scroll pages.
+# --interaction-check: device combos openable after enumeration +
+# every range slider callback wired (regression test for the
+# 2.7.0 slider-drag crash and dead device menus).
+if(BUILD_TESTING)
+  add_test(NAME fltk-layout-check COMMAND voracle-fltk --layout-check)
+  add_test(NAME fltk-interaction-check COMMAND voracle-fltk --interaction-check)
+  set_tests_properties(fltk-layout-check fltk-interaction-check PROPERTIES TIMEOUT 180)
+endif()
