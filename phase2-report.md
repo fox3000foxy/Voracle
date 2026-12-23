@@ -2034,3 +2034,21 @@ Published: annotated SSH-signed tag `v2.7.1`, GitHub Release with
 `docs/release-notes-2.7.1.md`, six desktop archives from CI run
 51173867949 (6/6 green from the tag) + `SHA256SUMS`. No audio-path
 or numerics change; oracle unchanged.
+
+## Addendum 35 — Voracle 2.7.2 released (2026-12-23)
+
+Patch release with the toggle-switch crash fix (`bdc6e50`): the
+noise-panel toggles, settings toggles and pack-delete buttons all
+stored their payload (settings key / pack index) in `user_data`,
+which `callback(cb, arg)` overwrites with the arg -- same trap as
+the 2.7.1 slider crash, third occurrence of the family. All three
+sites now pass a stable `ToggleBinding` as the callback arg.
+`--interaction-check` (Addendum 34's new GUI regression mode,
+extended here) flips every registered settings toggle and verifies
+the store; negative test (buggy wiring restored) segfaults.
+
+Published: annotated SSH-signed tag `v2.7.2`, GitHub Release with
+`docs/release-notes-2.7.2.md`, six desktop archives from CI run
+51294227913 (6/6 green from the tag, `[interaction] PASS` +
+`[layout] PASS` in the Linux job logs) + `SHA256SUMS`. No
+audio-path or numerics change; oracle unchanged.
