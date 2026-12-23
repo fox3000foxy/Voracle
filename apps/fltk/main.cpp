@@ -1181,6 +1181,77 @@ struct App {
         return fails;
     }
 
+    // Interaction regression check (run by --interaction-check, e.g.
+    // under Xvfb in CI): after a real enumeration applies, the device
+    // combos must be openable (active), and every range slider's
+    // callback must update the settings store when the slider value
+    // changes programmatically -- the exact wiring that crashed on
+    // drag when the callback arg overwrote the row pointer. Returns
+    // the number of violations found (0 = pass).
+    int interactionCheck() {
+        int fails = 0;
+        auto fail = [&fails](const char *what) {
+            std::printf("[interaction] FAIL %s\n", what);
+            ++fails;
+        };
+        requestEnumeration();
+        for (int i = 0; i < 120 && !controller.enumerationReady(); ++i) {
+            Fl::wait(0.05);
+            applyPendingEnumeration();
+        }
+        if (!controller.enumerationReady()) {
+            fail("enumeration never became ready");
+        } else {
+            if (!inputChoice || !inputChoice->active() || inputChoice->size() < 1)
+                fail("microphone combo not openable after enumeration");
+            if (!outputChoice || !outputChoice->active() || outputChoice->size() < 1)
+                fail("output combo not openable after enumeration");
+        }
+        auto exerciseRow = [&](RangeRow &row, const char *where) {
+            if (!row.slider) { fail(where); return; }
+            const int stepv = std::max(1, int(row.slider->step()));
+            const int lo = int(row.slider->minimum()), hi = int(row.slider->maximum());
+            const int old = int(row.slider->value());
+            const int moved = old < hi ? std::min(hi, old + stepv) : std::max(lo, old - stepv);
+            if (moved == old) { fail(where); return; }
+            row.slider->value(moved);
+            row.slider->do_callback();
+            if (settings->intValue(row.key, -999999) != moved) {
+                std::printf("[interaction] FAIL %s key=%s expected %d got %d\n", where,
+                            row.key.c_str(), moved, settings->intValue(row.key, -999999));
+                ++fails;
+            }
+            row.slider->value(old);
+            row.slider->do_callback();
+            if (settings->intValue(row.key, -999999) != old) {
+                std::printf("[interaction] FAIL %s key=%s restore expected %d got %d\n", where,
+                            row.key.c_str(), old, settings->intValue(row.key, -999999));
+                ++fails;
+            }
+        };
+        for (auto &row : ranges) exerciseRow(row, "main range slider");
+        if (envPanelGroup) {
+            envId_ = "home";
+            populateEnvironment(envPanelGroup, envPanelGroup->x(), envPanelY, envPanelW);
+            if (envRanges.empty()) {
+                fail("environment sliders were not built");
+            } else {
+                for (auto &row : envRanges) exerciseRow(row, "environment range slider");
+            }
+            envId_ = "off";
+            populateEnvironment(envPanelGroup, envPanelGroup->x(), envPanelY, envPanelW);
+            if (envChoice) envChoice->value(0);
+        }
+        std::printf("[interaction] %s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
+        // Stop the enumeration worker (same teardown as main after
+        // Fl::run()): the App destructor destroys enumWakeCv, which
+        // would block forever with enumLoop still waiting on it.
+        enumStop.store(true);
+        enumWakeCv.notify_all();
+        joinBounded(enumThread, enumDone_, 2000);
+        return fails;
+    }
+
     // Qt objectName roles from the stylesheet.
     static void roleMuted(ShapedBox *b) {
         if (b) b->labelcolor(palette::muted());
@@ -3013,6 +3084,18 @@ int main(int argc, char **argv) {
         Fl::wait(0.1);
         Fl::wait(0.1);
         const int fails = app.layoutCheck();
+        instance.stopServerThread();
+        return fails ? 1 : 0;
+    }
+
+    // Automated interaction regression check (see
+    // App::interactionCheck): device combos openable + every range
+    // slider callback wired. Exits before Fl::run().
+    const bool interactionCheckMode = argc > 1 && std::strcmp(argv[1], "--interaction-check") == 0;
+    if (interactionCheckMode) {
+        Fl::wait(0.1);
+        Fl::wait(0.1);
+        const int fails = app.interactionCheck();
         instance.stopServerThread();
         return fails ? 1 : 0;
     }

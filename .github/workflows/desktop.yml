@@ -71,6 +71,8 @@ jobs:
           python3 tools/voice-pack-fixtures.py "$RUNNER_TEMP/voice-pack-fixtures"
           build-tests/voice-packs-test "$RUNNER_TEMP/voice-pack-fixtures" "$RUNNER_TEMP/voice-packs-work"
           build-tests/beatrice-lifecycle-test package/models 2
+          xvfb-run -a ./build/voracle-desktop --layout-check
+          xvfb-run -a ./build/voracle-desktop --interaction-check
           tar -czf Voracle-Linux-${{ matrix.arch }}-${{ matrix.simd }}.tar.gz -C package .
       - uses: actions/upload-artifact@v4
         with:
@@ -167,6 +169,10 @@ jobs:
           & ./build-tests/Release/voice-packs-test.exe (Join-Path $env:RUNNER_TEMP 'voice-pack-fixtures') (Join-Path $env:RUNNER_TEMP 'voice-packs-work')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./build-tests/Release/beatrice-lifecycle-test.exe package/models 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/Release/voracle-desktop.exe --layout-check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build/Release/voracle-desktop.exe --interaction-check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path package/* -DestinationPath Voracle-Windows-${{ matrix.arch }}-${{ matrix.simd }}.zip
       - uses: actions/upload-artifact@v4
