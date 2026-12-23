@@ -60,6 +60,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -749,6 +750,20 @@ struct RangeRow {
     void *self = nullptr;  // owning App*; the slider callback arg carries the row
 };
 
+// Stable binding for toggle/pack-delete callbacks. FLTK stores the
+// callback argument in user_data_, so a widget cannot carry two
+// pointers (owner + payload) there -- the binding travels as the
+// callback arg (d) instead. The key is an owned copy: callers pass
+// literals through a const std::string& parameter whose temporary
+// would dangle. Heap-owned via App::toggleBindings_ so addresses
+// stay valid for the widget's lifetime.
+struct ToggleBinding {
+    void *self = nullptr;     // owning App*
+    void *widget = nullptr;   // Fl_Check_Button* (toggles) / button (packs)
+    std::string key;          // settings key (empty for pack-delete)
+    std::size_t packIndex = 0;
+};
+
 #if defined(_WIN32)
 // Lightweight IMMNotificationClient for the FLTK frontend. COM invokes
 // callbacks on RPC threads; the callback only bumps atomics and wakes
@@ -1047,6 +1062,18 @@ struct App {
     voracle::instance::SingleInstanceCore *instance = nullptr;  // owned by main()
 
     std::vector<RangeRow> ranges;
+    std::vector<std::unique_ptr<ToggleBinding>> toggleBindings_;
+    ToggleBinding *bindToggle(void *owner, std::string key) {
+        toggleBindings_.push_back(std::make_unique<ToggleBinding>());
+        ToggleBinding *b = toggleBindings_.back().get();
+        b->self = owner;
+        b->key = std::move(key);
+        return b;
+    }
+    // Every settings toggle widget + its key, regardless of wiring
+    // style; exercised by --interaction-check.
+    struct ToggleRef { Fl_Check_Button *widget = nullptr; std::string key; };
+    std::vector<ToggleRef> settingsToggles_;
     std::vector<RangeRow> envRanges;  // owned by the rebuilt env panel only
     Fl_Group *envPanelGroup = nullptr;
     int envPanelY = 0;
@@ -1183,11 +1210,12 @@ struct App {
 
     // Interaction regression check (run by --interaction-check, e.g.
     // under Xvfb in CI): after a real enumeration applies, the device
-    // combos must be openable (active), and every range slider's
-    // callback must update the settings store when the slider value
-    // changes programmatically -- the exact wiring that crashed on
-    // drag when the callback arg overwrote the row pointer. Returns
-    // the number of violations found (0 = pass).
+    // combos must be openable (active), every range slider's callback
+    // must update the settings store when driven programmatically
+    // (the exact wiring that crashed on drag when the callback arg
+    // overwrote the row pointer), and every settings toggle must
+    // flip the stored bool (same trap: user_data() overwrote the key
+    // pointer). Returns the number of violations found (0 = pass).
     int interactionCheck() {
         int fails = 0;
         auto fail = [&fails](const char *what) {
@@ -1230,6 +1258,39 @@ struct App {
             }
         };
         for (auto &row : ranges) exerciseRow(row, "main range slider");
+        // Toggles: flip every registered settings toggle and verify
+        // the settings store follows (restored afterwards).
+        // Regression test for the Input/Output switch crash: the key
+        // used to ride in user_data(), which callback(cb, &app)
+        // overwrote with the app pointer.
+        for (auto &tr : settingsToggles_) {
+            if (!tr.widget || tr.key.empty()) continue;
+            Fl_Check_Button *wd = tr.widget;
+            const bool old = wd->value() != 0;
+            wd->value(old ? 0 : 1);
+            wd->do_callback();
+            if (settings->boolValue(tr.key, !old) != !old) {
+                std::printf("[interaction] FAIL toggle key=%s expected %d got %d\n",
+                            tr.key.c_str(), int(!old), int(settings->boolValue(tr.key, !old)));
+                ++fails;
+            }
+            wd->value(old ? 1 : 0);
+            wd->do_callback();
+            if (settings->boolValue(tr.key, old) != old) {
+                std::printf("[interaction] FAIL toggle key=%s restore expected %d got %d\n",
+                            tr.key.c_str(), int(old), int(settings->boolValue(tr.key, old)));
+                ++fails;
+            }
+        }
+        if (enhanceToggle) {
+            const bool old = enhanceToggle->value() != 0;
+            enhanceToggle->value(old ? 0 : 1);
+            enhanceToggle->do_callback();
+            if (settings->sourceEnhance() != !old) fail("enhance toggle");
+            enhanceToggle->value(old ? 1 : 0);
+            enhanceToggle->do_callback();
+            if (settings->sourceEnhance() != old) fail("enhance toggle restore");
+        }
         if (envPanelGroup) {
             envId_ = "home";
             populateEnvironment(envPanelGroup, envPanelGroup->x(), envPanelY, envPanelW);
@@ -1485,8 +1546,10 @@ struct App {
 
 
     // Qt toggleRow: QHBoxLayout [ label ... stretch ... Toggle 48x28 ].
-    // Returns the next y (row height 28 + spacing 6). Keys are literals
-    // at every call site, so user_data pointers stay valid.
+    // Returns the next y (row height 28 + spacing 6). The settings key
+    // is copied into stable ToggleBinding storage and travels as the
+    // callback arg (d): user_data() is NOT used for the key (FLTK
+    // stores the callback arg there, overwriting any earlier value).
     int addToggleRow(Fl_Group *g, int x, int y, int w, const std::string &label,
                      const std::string &key, bool def) {
         auto *lab = new ShapedBox(x, y + S(5), w - S(56), S(18), label.c_str(), rtl);
@@ -1497,15 +1560,20 @@ struct App {
         auto *toggle = new ToggleWidget(x + w - S(48), y, S(48), S(28));
         toggle->value(settings->boolValue(key, def) ? 1 : 0);
         accessible(toggle, label);
+        ToggleBinding *binding = bindToggle(this, key);
+        binding->widget = toggle;
         toggle->callback(
             [](Fl_Widget *wd, void *d) {
-                auto *self = static_cast<App *>(d);
-                self->settings->setBool(static_cast<const char *>(wd->user_data()),
+                auto *b = static_cast<ToggleBinding *>(d);
+                if (!b || !b->self) return;
+                auto *self = static_cast<App *>(b->self);
+                self->settings->setBool(b->key,
                                         static_cast<Fl_Check_Button *>(wd)->value() != 0);
                 self->settings->applyTo(self->live);
             },
-            this);
-        toggle->user_data(const_cast<void *>(static_cast<const void *>(key.c_str())));
+            binding);
+        toggle->user_data(binding);
+        settingsToggles_.push_back({toggle, key});
         g->add(toggle);
         return y + S(34);
     }
@@ -2576,15 +2644,19 @@ int main(int argc, char **argv) {
         mainInner->add(row);
         auto *removeBtn = ownedButton(viewW - margin - app.S(72), y + app.S(8), app.S(72), app.S(24), app.tr("Delete"));
         app.accessible(removeBtn, app.trFmt("Delete pack %1", {pack.name}));
-        removeBtn->user_data(reinterpret_cast<void *>(packIdx + 1));  // +1: 0 means unset
+        ToggleBinding *binding = app.bindToggle(&app, "");
+        binding->widget = removeBtn;
+        binding->packIndex = packIdx;
+        removeBtn->user_data(binding);
         removeBtn->callback(
-            [](Fl_Widget *w, void *d) {
-                auto *self = static_cast<App *>(d);
-                const std::size_t idx = reinterpret_cast<std::size_t>(w->user_data());
-                if (self && idx >= 1 && idx - 1 < self->catalogData.packs.size())
-                    self->confirmDeletePack(self->catalogData.packs[idx - 1]);
+            [](Fl_Widget *, void *d) {
+                auto *b = static_cast<ToggleBinding *>(d);
+                if (!b || !b->self) return;
+                auto *self = static_cast<App *>(b->self);
+                if (b->packIndex < self->catalogData.packs.size())
+                    self->confirmDeletePack(self->catalogData.packs[b->packIndex]);
             },
-            &app);
+            binding);
         mainInner->add(removeBtn);
         y += app.S(46);
     }
@@ -2676,15 +2748,20 @@ int main(int argc, char **argv) {
             auto *toggle = new ToggleWidget(px + panelW - app.S(57), ry, app.S(48), app.S(28));
             toggle->value(settings.boolValue(key, defOn) ? 1 : 0);
             app.accessible(toggle, tlabel);
+            ToggleBinding *binding = app.bindToggle(&app, key);
+            binding->widget = toggle;
             toggle->callback(
                 [](Fl_Widget *w, void *d) {
-                    auto *self = static_cast<App *>(d);
-                    self->settings->setBool(static_cast<const char *>(w->user_data()),
+                    auto *b = static_cast<ToggleBinding *>(d);
+                    if (!b || !b->self) return;
+                    auto *self = static_cast<App *>(b->self);
+                    self->settings->setBool(b->key,
                                             static_cast<Fl_Check_Button *>(w)->value() != 0);
                     self->settings->applyTo(self->live);
                 },
-                &app);
-            toggle->user_data(const_cast<void *>(static_cast<const void *>(key)));
+                binding);
+            toggle->user_data(binding);
+            app.settingsToggles_.push_back({toggle, key});
             mainInner->add(toggle);
             ry += app.S(34);
             app.addRange(mainInner, px + app.S(9), ry, panelW - app.S(18), "",
