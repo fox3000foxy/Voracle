@@ -2,9 +2,11 @@
 // inline live.hpp math (reference implementations below, copied from the
 // pre-extraction code). Bit-exact for gain/enhance/AGC paths.
 #include "audio-pipeline.hpp"
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <memory>
 #include <vector>
 
 static int failures = 0;
@@ -80,6 +82,74 @@ int main() {
         }
         check(closeVec(a, b), "output AGC mix bit-exact");
     }
+    // RNNoise one-frame delay compensation: raw rnnoise_process_frame
+    // output for frame k is the denoised version of frame k-1. The
+    // stage must blend dry[k-1] with that wet frame (not dry[k]),
+    // pass frame 0 through dry, and pass everything through at
+    // strength 0.
+    {
+        using Frame = std::array<float, 480>;
+        std::vector<Frame> frames(4);
+        for (std::size_t f = 0; f < frames.size(); ++f)
+            for (std::size_t i = 0; i < frames[f].size(); ++i)
+                frames[f][i] = 0.35f * std::sin(float(i + f * 37) * 0.07f) +
+                               0.12f * std::sin(float(i + f * 91) * 0.23f);
+        auto makeState = [] {
+            return std::unique_ptr<DenoiseState, decltype(&rnnoise_destroy)>(
+                rnnoise_create(nullptr), &rnnoise_destroy);
+        };
+        // Raw wet sequence from a twin state fed the same frames.
+        std::vector<Frame> rawWet;
+        {
+            auto st = makeState();
+            for (const auto &dry : frames) {
+                Frame wet{};
+                for (std::size_t i = 0; i < wet.size(); ++i) wet[i] = dry[i] * 32768.f;
+                rnnoise_process_frame(st.get(), wet.data(), wet.data());
+                for (std::size_t i = 0; i < wet.size(); ++i) wet[i] /= 32768.f;
+                rawWet.push_back(wet);
+            }
+        }
+        auto runStage = [&](float strength) {
+            auto st = makeState();
+            voracle::pipeline::NoiseStage stage;
+            std::vector<Frame> out;
+            for (const auto &dry : frames) {
+                Frame v = dry;
+                stage.apply(st.get(), v.data(), v.size(), strength);
+                out.push_back(v);
+            }
+            return out;
+        };
+        const float s = 0.7f;
+        auto blended = runStage(s);
+        std::vector<Frame> expected = {frames[0]};
+        for (std::size_t k = 1; k < frames.size(); ++k) {
+            Frame e{};
+            for (std::size_t i = 0; i < e.size(); ++i)
+                e[i] = frames[k - 1][i] * (1.f - s) + rawWet[k][i] * s;
+            expected.push_back(e);
+        }
+        bool delayedBlend = true;
+        for (std::size_t k = 0; k < frames.size(); ++k)
+            delayedBlend = delayedBlend && closeVec(blended[k].data() ? std::vector<float>(blended[k].begin(), blended[k].end()) : std::vector<float>{},
+                                                    std::vector<float>(expected[k].begin(), expected[k].end()));
+        check(delayedBlend, "noise stage blends delayed dry with previous wet frame");
+        check(closeVec(std::vector<float>(blended[0].begin(), blended[0].end()),
+                       std::vector<float>(frames[0].begin(), frames[0].end())),
+              "noise stage first frame passes dry");
+        auto zero = runStage(0.f);
+        bool zeroDry = true;
+        for (std::size_t k = 0; k < frames.size(); ++k)
+            zeroDry = zeroDry && closeVec(std::vector<float>(zero[k].begin(), zero[k].end()),
+                                          std::vector<float>(frames[k].begin(), frames[k].end()));
+        check(zeroDry, "noise stage strength 0 passes current dry");
+        auto full = runStage(1.f);
+        bool fullWet = closeVec(std::vector<float>(full[2].begin(), full[2].end()),
+                                std::vector<float>(rawWet[2].begin(), rawWet[2].end()));
+        check(fullWet, "noise stage strength 1 emits previous wet frame");
+    }
+
     // Bypass identity: mix 0 leaves samples untouched (modulo gain clamp).
     {
         auto a = base;

@@ -232,8 +232,8 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
  }
  std::array<float,480> x{},z{};std::array<float,160> frame{};
  AudioQueue pending(960),captured(640);AudioResampler down=AudioResampler::down48to16(),up=AudioResampler::up24to48();
- std::array<float,480> dryScratch{};
- auto noise=[&](DenoiseState* state,std::array<float,480>& v,float strength){voracle::pipeline::applyNoise(state,v.data(),v.size(),strength,dryScratch.data());};
+ voracle::pipeline::NoiseStage preStage,postStage;
+ auto noise=[&](voracle::pipeline::NoiseStage& stage,DenoiseState* state,std::array<float,480>& v,float strength){stage.apply(state,v.data(),v.size(),strength);};
  voracle::pipeline::EnhanceState enhanceState;
  Agc outputAgc(.10f);
  // Hot-setting smoothing state (audio thread only). Frame coefficients are
@@ -343,15 +343,15 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
    z=x;
    compute+=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();++frames;
   } else {
-  if(preOn&&!prevPre)preNoise.reset(rnnoise_create(nullptr));
-  if(postOn&&!prevPost)postNoise.reset(rnnoise_create(nullptr));
+  if(preOn&&!prevPre){preNoise.reset(rnnoise_create(nullptr));preStage.reset();}
+  if(postOn&&!prevPost){postNoise.reset(rnnoise_create(nullptr));postStage.reset();}
   prevPre=preOn;prevPost=postOn;
   const int shiftNow=std::clamp(voicePitch+live.addedPitch.load(),-12,12);
   {
    const auto [g0,g1]=inputGainRamp.frame(clampLive(live.inputGain.load(),0,2),.25f);
    voracle::pipeline::applyGainRamp(x.data(),x.size(),g0,g1,-1.f,1.f);
   }
-  if(preOn)noise(preNoise.get(),x,preStrengthRamp.frame(clampLive(live.preStrength.load(),0,1),.18f).second);
+  if(preOn)noise(preStage,preNoise.get(),x,preStrengthRamp.frame(clampLive(live.preStrength.load(),0,1),.18f).second);
   {
    const auto [m0,m1]=enhanceMix.frame(live.enhance.load()?1.f:0.f,.65f);
    {const float beforeEnergy=enhanceState.inEnergy;voracle::pipeline::applyEnhance(x.data(),x.size(),m0,m1,enhanceState);inEnergy+=enhanceState.inEnergy-beforeEnergy;}
@@ -381,7 +381,7 @@ inline void liveAudio(const std::string& models,int speaker,int voicePitch,LiveS
   }
   if((long)pending.size()<480)++dynUnderruns;
   z.fill(0);if(pending.size()>=480){pending.pop(z.data(),480);}
-  if(postOn)noise(postNoise.get(),z,postStrengthRamp.frame(clampLive(live.postStrength.load(),0,1),.18f).second);
+  if(postOn)noise(postStage,postNoise.get(),z,postStrengthRamp.frame(clampLive(live.postStrength.load(),0,1),.18f).second);
   {
    const auto [m0,m1]=outputAgcMix.frame(live.outputAgc.load()?1.f:0.f,.65f);
    voracle::pipeline::applyOutputAgc(z.data(),z.size(),m0,m1,outputAgc);
