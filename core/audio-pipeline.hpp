@@ -52,19 +52,47 @@ inline void applyGainRamp(float *x, std::size_t n, float g0, float g1, float lo,
     }
 }
 
-// RNNoise blend: scale to int16 range, denoise in place, mix back with
-// dry signal: out = dry*(1-strength) + denoised/32768*strength. The dry
-// copy lives in caller-provided scratch (no stack copy here beyond the
-// caller's own array, same as the original lambda).
-inline void applyNoise(DenoiseState *state, float *v, std::size_t n, float strength,
-                       float *dryScratch) {
-    if (!state) return;
-    for (std::size_t i = 0; i < n; ++i) dryScratch[i] = v[i];
-    for (std::size_t i = 0; i < n; ++i) v[i] = dryScratch[i] * 32768.f;
-    rnnoise_process_frame(state, v, v);
-    for (std::size_t i = 0; i < n; ++i)
-        v[i] = dryScratch[i] * (1 - strength) + v[i] / 32768.f * strength;
-}
+// RNNoise blend with the library's one-frame synthesis delay
+// compensated. rnnoise_process_frame() synthesizes the *previous*
+// input frame (its delayed_X) on every call and returns it in place
+// of the current one. Blending that wet frame with the current dry
+// frame therefore sounds like a 10 ms double voice/echo whenever
+// strength < 1. NoiseStage delays the dry component by the same
+// frame, so the blend pairs dry[k-1] with denoised[k-1] and emits it
+// in frame k. The first frame after reset()+priming passes through
+// dry: there is no aligned wet frame for it yet (the library's first
+// output is its zero-filled delayed state). A zero strength always
+// passes the current dry frame through and keeps the delay line
+// primed with it, matching the old bypass behaviour.
+struct NoiseStage {
+    std::array<float, 480> delayedDry{};
+    bool primed = false;
+
+    void reset() {
+        delayedDry.fill(0.f);
+        primed = false;
+    }
+
+    void apply(DenoiseState *state, float *v, std::size_t n, float strength) {
+        if (!state || !v || n == 0) return;
+        const std::size_t m = std::min(n, delayedDry.size());
+        const float s = std::clamp(strength, 0.f, 1.f);
+        std::array<float, 480> dry{};
+        std::array<float, 480> wet{};
+        for (std::size_t i = 0; i < m; ++i) {
+            dry[i] = v[i];
+            wet[i] = dry[i] * 32768.f;
+        }
+        rnnoise_process_frame(state, wet.data(), wet.data());
+        for (std::size_t i = 0; i < m; ++i) {
+            const float wetSample = wet[i] / 32768.f;
+            v[i] = (!primed || s == 0.f) ? dry[i]
+                                         : delayedDry[i] * (1.f - s) + wetSample * s;
+            delayedDry[i] = dry[i];
+        }
+        primed = true;
+    }
+};
 
 // Input enhancement: high-pass + band-emphasis through AGC, mixed with
 // the dry signal by a per-sample ramp (m0..m1). State (prev/hp/lp and the
