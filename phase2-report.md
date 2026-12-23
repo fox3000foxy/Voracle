@@ -2052,3 +2052,35 @@ Published: annotated SSH-signed tag `v2.7.2`, GitHub Release with
 51294227913 (6/6 green from the tag, `[interaction] PASS` +
 `[layout] PASS` in the Linux job logs) + `SHA256SUMS`. No
 audio-path or numerics change; oracle unchanged.
+
+## Addendum 36 — Voracle 2.7.3 released (2026-12-23)
+
+Patch release with the RNNoise one-frame-delay compensation
+(desktop `b582b9f`, Android `84f194a`): partial-strength blends
+paired the current dry frame with the previous wet frame, heard
+as a 10 ms double voice/echo. `NoiseStage` (desktop) and the
+equivalent block delay in Kotlin `RnNoise` now blend dry[k-1]
+with denoised[k-1]; strength 1 output is bit-identical to before,
+strength 0 stays an immediate dry bypass. Regression-tested in
+`audio-pipeline-test` against a twin raw RNNoise state; full
+suite 16/16 green locally.
+
+Published: annotated SSH-signed tag `v2.7.3`, GitHub Release with
+`docs/release-notes-2.7.3.md`, six desktop archives from CI run
+51324097451 (6/6 green from the tag, `[interaction] PASS` +
+`[layout] PASS` in the Linux job logs) + `SHA256SUMS`. The Android
+APK builds green on this commit (CI run 51323478230) but ships no
+asset (app remains 2.5.0). No Beatrice numerics change; oracle
+unchanged.
+
+Lab follow-ups from the Record-17 loopback investigation (same
+session, no code change shipped for these): (1) the output noise
+stage at its 70% default transforms an already-clean vocoder
+output -- the no-post-noise chain measured closest to the dataset
+target; defaults left unchanged for the maintainer to decide.
+(2) Residual level dips in synthetic burst loopback trace to
+vocoder gating around pauses and WASAPI discontinuity resyncs
+(pre-existing); raising input level reduces them, and they do not
+reproduce in real-time microphone use on the test machine.
+(3) A local MSVC build environment now exists on Cassandra
+(`D:\voracleDev`, ~2 min incremental builds vs ~10 min of CI).
