@@ -3131,7 +3131,19 @@ int main(int argc, char **argv) {
     Fl::add_timeout(3.0, &DevicePoll::tick, appPtr);
 
     const bool smoke = argc > 1 && std::strcmp(argv[1], "--smoke") == 0;
-    win->show(argc, argv);
+    // Never pass our own switches to Fl_Window::show(argc, argv): it
+    // runs Fl::args() over the whole command line, and any option it
+    // does not know (--voracle-restart after a pack import,
+    // --layout-check/--interaction-check in CI, --smoke) pops the
+    // FLTK "options are:" error dialog and aborts the replacement
+    // process. Our flags were already consumed above (restartWait,
+    // smoke, layout/interaction checks return before here), so show
+    // with an argv containing only argv[0]; genuine FLTK switches
+    // (-geometry, -scheme, ...) are not a supported interface here.
+    {
+        char *fltkArgv[] = {argc > 0 ? argv[0] : const_cast<char *>("voracle-desktop"), nullptr};
+        win->show(1, fltkArgv);
+    }
 #if defined(_WIN32)
     app.deviceNotifications.start();
 #endif
