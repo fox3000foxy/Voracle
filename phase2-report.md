@@ -2084,3 +2084,24 @@ vocoder gating around pauses and WASAPI discontinuity resyncs
 reproduce in real-time microphone use on the test machine.
 (3) A local MSVC build environment now exists on Cassandra
 (`D:\voracleDev`, ~2 min incremental builds vs ~10 min of CI).
+
+## Addendum 37 — Voracle 2.7.4 released (2026-12-23)
+
+Patch release with the FLTK show() own-switch fix (`3e76feb`):
+`Fl_Window::show(argc, argv)` runs `Fl::args()` over the whole
+command line and aborts with the "options are:" dialog on any
+switch FLTK does not know. Voracle's own flags
+(`--voracle-restart` launched by restartSelf() after a pack
+import, `--smoke`, and the check modes) therefore killed the
+replacement instance on the normal restart path — importing a
+voice pack appeared to crash the app right after the import
+dialog. The frontend now consumes its own switches and shows
+the window with argv[0] only. Verified under Xvfb
+(`--voracle-restart` reaches the event loop, `--smoke` exits
+cleanly, both check modes still PASS) and with a local MSVC
+build on Cassandra (`D:\voracleDev\voracle271`).
+
+Published: annotated SSH-signed tag `v2.7.4`, GitHub Release with
+`docs/release-notes-2.7.4.md`, six desktop archives from CI run
+51333061725 (6/6 green from the tag) + `SHA256SUMS`. No audio-path
+or numerics change; oracle unchanged.
