@@ -885,10 +885,6 @@ struct App {
     SettingsStore *settings = nullptr;
 
     Fl_Window *window = nullptr;
-    // Iconified 1x1 window that keeps Fl::run() alive while the main
-    // window is hidden to the tray (Fl::run exits when its last shown
-    // window is hidden, unlike Qt's hidden-window state).
-    Fl_Window *keepAlive_ = nullptr;
     // Window icon images at standard sizes, decoded from the embedded
     // app icon PNG (owned for the process lifetime).
     std::vector<Fl_RGB_Image *> windowIcons_;
@@ -2124,11 +2120,10 @@ struct App {
         std::string command = "'" + exe + "' --voracle-restart >/dev/null 2>&1 &";
         (void)std::system(command.c_str());
 #endif
-        // Terminal hide: main window plus keep-alive, so Fl::run()
+        // Terminal hide of the main window; with `quitting` set the event loop
         // returns and this (old) instance exits, releasing the lock
         // for the replacement already launched above.
         if (window) window->hide();
-        if (keepAlive_) keepAlive_->hide();
     }
     // Import root: the same directory the Qt build uses. Qt never sets
     // an application name, so QStandardPaths::AppDataLocation derives
@@ -2204,7 +2199,7 @@ struct App {
 
     // Explicit quit (tray Quit, close without tray, shutdown): remove
     // the tray icon, stop capture with a bounded join, stop the enum
-    // worker, then hide every window so Fl::run() returns and main()
+    // worker, then hide the window; `quitting` ends the loop and main()
     // releases the single-instance lock. No orphaned process remains.
     void quitApp() {
         if (quitting) return;
@@ -2214,7 +2209,6 @@ struct App {
         enumStop.store(true);
         enumWakeCv.notify_all();
         if (window) window->hide();
-        if (keepAlive_) keepAlive_->hide();
     }
 
     void showWindow() {
@@ -3164,7 +3158,7 @@ int main(int argc, char **argv) {
     Fl::add_timeout(0.0, [](void *data) {
         static_cast<voracle::startup::Timer *>(data)->mark("first-loop-turn");
     }, &startupTimer);
-    if (smoke) Fl::add_timeout(0.1, [](void *) { Fl::hide_all_windows(); });
+    if (smoke) Fl::add_timeout(0.1, [](void *d) { static_cast<App *>(d)->quitApp(); }, &app);
 
     // Automated layout regression check: geometry invariants for both
     // scroll pages (see App::layoutCheck). Exits before Fl::run().
@@ -3189,19 +3183,14 @@ int main(int argc, char **argv) {
         return fails ? 1 : 0;
     }
 
-    // Keep-alive window: iconified for the whole process lifetime so
-    // Fl::run() survives the main window being hidden to the tray
-    // (Fl::run exits when its last shown window is hidden). Quit paths
-    // hide it too, which ends the loop without leaving a process behind.
-    app.keepAlive_ = new Fl_Window(1, 1, "Voracle");
-    app.keepAlive_->show();
-    app.keepAlive_->iconize();
-
     // Kick enumeration after first show (lazy like Qt's Window ctor kick,
     // but off-thread so startup stays <200 ms).
     app.requestEnumeration();
 
-    const int rc = Fl::run();
+    // Fl::run() returns once no window is shown, but closing to the tray
+    // hides the only one. Loop until an explicit quit instead of keeping a
+    // second, minimized window alive (it showed up in the taskbar and Alt+Tab).
+    while (!app.quitting) Fl::wait(1e20);
 #if defined(_WIN32)
     // Strict teardown order: stop callback delivery first (stop()
     // unregisters before its COM teardown; the destructor is then a
@@ -3215,5 +3204,5 @@ int main(int argc, char **argv) {
     App::joinBounded(app.enumThread, app.enumDone_, 2000);
     instance.stopServerThread();
     app.settings->save();
-    return rc;
+    return 0;
 }
