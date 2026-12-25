@@ -2105,3 +2105,31 @@ Published: annotated SSH-signed tag `v2.7.4`, GitHub Release with
 `docs/release-notes-2.7.4.md`, six desktop archives from CI run
 51333061725 (6/6 green from the tag) + `SHA256SUMS`. No audio-path
 or numerics change; oracle unchanged.
+
+## Addendum 38 — Voracle 2.8.0 released (2026-12-25)
+
+Feature release cut from merged `main` (PR #3, `3cdafae`): the new
+dark-grey FLTK interface (side rail, illustrated-avatar voice
+grid, ambience tiles, new logo/icon, strings in all 16 languages),
+single-window launch (keep-alive removed, tray reopen restyles the
+dark caption), themed/translated dialogs, and the **voice bank**:
+196 downloadable LibriTTS-R voices (MIT/CC BY 4.0, see `NOTICE` +
+`docs/voice-bank.md`), verified by size + SHA-256 against the index
+before use, working offline once installed.
+
+The bank was re-hosted on this repository as the `voice-bank-v1`
+release (398 files, 401131640 bytes, every indexed file re-verified
+against its index after upload; mirror index hash identical to the
+contributor fork). The default bank URL in `cloud-bank.cpp` now
+points at `fox3000foxy/Voracle` (`7383f55` on `release/2.8.0`);
+`VORACLE_BANK_URL` still overrides it. CI on the tag: 6/6 desktop
+targets green (run 51797950842), `[layout] PASS` +
+`[interaction] PASS` in the packaging logs, full suite 17/17
+locally including `voice-bank-test`. Local Linux/Xvfb run of the
+merged tree: one top-level window at launch, `--smoke` clean.
+
+Published: annotated SSH-signed tag `v2.8.0`, GitHub Release with
+`docs/release-notes-2.8.0.md`, six desktop archives + `SHA256SUMS`.
+No Beatrice numerics change; oracle unchanged. Not yet validated:
+live microphone conversion with a downloaded bank voice on real
+hardware.
