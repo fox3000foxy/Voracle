@@ -44,7 +44,6 @@
 #include <FL/Fl_RGB_Image.H>
 #include <FL/Fl_Multi_Label.H>
 #include <FL/Fl_Native_File_Chooser.H>
-#include <FL/fl_ask.H>
 #include <FL/Fl_File_Chooser.H>
 #ifndef _WIN32
 #include <unistd.h>  // readlink("/proc/self/exe") below (POSIX path only)
@@ -2963,7 +2962,7 @@ int main(int argc, char **argv) {
             card->panelRadius(app.S(16));
             card->color(palette::panel());
             inner->add(card);
-            auto *iconBox = new Fl_Box(mx + app.S(12), y + app.S(12), app.S(40), app.S(40), "");
+            auto *iconBox = new Fl_Box(mx + app.S(12), y + app.S(12), app.S(40), app.S(40), nullptr);
             iconBox->box(FL_NO_BOX);
             if (Fl_Image *img = app.loadPackIconAt(pack.iconPath, app.S(40))) iconBox->image(img);
             app.accessible(iconBox, app.tr("Pack icon"));
@@ -3270,7 +3269,7 @@ int main(int argc, char **argv) {
         if (argc > 1 && std::strcmp(argv[1], "--smoke") == 0)
             std::fprintf(stderr, "%s\n", result.diagnostic.c_str());
         else
-            fl_message("%s", result.diagnostic.c_str());
+            app.dialog("Voracle", result.diagnostic);
         return 1;
     }
     instance.setActivationHandler([&app] { app.showWindow(); });
