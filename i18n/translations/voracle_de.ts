@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>Wirkt in Echtzeit.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Stimmen suchen</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Keine Stimme gefunden</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Zufällige Stimme</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Alle</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Tief</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Natürlich</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Hell</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Favoriten</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Importiert</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Favorit (F oder Rechtsklick)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Umgebungen</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Pakete</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Stimmen</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>Live</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

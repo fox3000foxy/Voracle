@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>Áp dụng theo thời gian thực.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Tìm giọng nói</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Không tìm thấy giọng nói</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Giọng ngẫu nhiên</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Tất cả</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Trầm</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Tự nhiên</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Cao</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Yêu thích</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Đã nhập</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Yêu thích (F hoặc nhấp chuột phải)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Âm nền</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Gói</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Giọng nói</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>Đang phát</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>वास्तविक समय में लागू होता है।</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>आवाज़ खोजें</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>कोई आवाज़ नहीं मिली</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>कोई भी आवाज़</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>सभी</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>गहरी</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>स्वाभाविक</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>ऊँची</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>पसंदीदा</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>आयातित</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>पसंदीदा (F या राइट-क्लिक)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>माहौल</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>पैक</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>आवाज़ें</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>लाइव</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

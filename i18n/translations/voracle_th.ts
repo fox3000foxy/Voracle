@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>มีผลแบบเรียลไทม์</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>ค้นหาเสียง</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>ไม่พบเสียง</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>สุ่มเสียง</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>ทั้งหมด</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>ทุ้ม</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>ธรรมชาติ</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>แหลม</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>รายการโปรด</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>นำเข้าแล้ว</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>รายการโปรด (F หรือคลิกขวา)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>บรรยากาศ</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>แพ็ก</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>เสียง</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>กำลังใช้งาน</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>Gerçek zamanlı uygulanır.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Ses ara</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Ses bulunamadı</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Rastgele ses</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Tümü</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Kalın</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Doğal</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>İnce</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Favoriler</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>İçe aktarılan</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Favori (F veya sağ tık)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Ortamlar</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Paketler</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Sesler</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>Canlı</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

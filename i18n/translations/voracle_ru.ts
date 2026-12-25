@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>Применяется в реальном времени.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Поиск голосов</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Голоса не найдены</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Случайный голос</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Все</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Низкие</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Естественные</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Высокие</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Избранное</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Импортированные</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Избранное (F или правый клик)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Атмосферы</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Пакеты</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Голоса</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>В эфире</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

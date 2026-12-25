@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>实时生效。</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>搜索声音</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>未找到声音</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>随机声音</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>全部</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>低沉</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>自然</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>明亮</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>收藏</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>已导入</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>收藏（F 或右键单击）</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>环境音</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>语音包</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>声音</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>使用中</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

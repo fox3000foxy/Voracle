@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>يُطبق في الوقت الحقيقي.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>البحث عن صوت</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>لم يتم العثور على صوت</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>صوت عشوائي</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>الكل</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>عميقة</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>طبيعية</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>حادة</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>المفضلة</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>المستوردة</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>مفضلة (F أو النقر بالزر الأيمن)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>الأجواء</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>الحزم</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>الأصوات</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>مباشر</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

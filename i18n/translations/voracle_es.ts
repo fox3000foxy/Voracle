@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>Se aplica en tiempo real.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Buscar voces</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>No se encontró ninguna voz</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Voz aleatoria</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Todas</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Graves</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Naturales</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Agudas</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Favoritas</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Importadas</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Favorita (F o clic derecho)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Ambientes</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Paquetes</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Voces</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>En vivo</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

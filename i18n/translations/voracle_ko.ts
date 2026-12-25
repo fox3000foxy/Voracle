@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>실시간으로 적용됩니다.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>음성 검색</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>음성을 찾을 수 없습니다</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>무작위 음성</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>전체</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>낮은 음</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>자연스러운</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>높은 음</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>즐겨찾기</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>가져온 음성</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>즐겨찾기 (F 또는 우클릭)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>배경음</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>팩</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>음성</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>라이브</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>S'applique en temps réel.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Rechercher une voix</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Aucune voix trouvée</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Voix au hasard</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Toutes</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Graves</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Naturelles</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Aiguës</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Favoris</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Importées</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Favori (F ou clic droit)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Ambiances</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Packs</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Voix</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>En direct</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

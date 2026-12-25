@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>Si applica in tempo reale.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Cerca voci</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Nessuna voce trovata</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Voce casuale</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Tutte</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Profonde</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Naturali</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Acute</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Preferite</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Importate</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Preferita (F o clic destro)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Ambienti</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Pacchetti</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Voci</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>In diretta</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

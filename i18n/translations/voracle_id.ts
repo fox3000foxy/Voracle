@@ -315,6 +315,62 @@
             <source>Applies in real time.</source>
             <translation>Berlaku secara real-time.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Cari suara</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Suara tidak ditemukan</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Suara acak</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Semua</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Berat</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Alami</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Tinggi</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Favorit</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Diimpor</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Favorit (F atau klik kanan)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Suasana</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Paket</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Suara</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>Aktif</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>
