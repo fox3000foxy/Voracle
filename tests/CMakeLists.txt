@@ -117,6 +117,11 @@ add_executable(settings-migrate-test ${VORACLE_CORE_TESTS_DIR}/settings-migrate-
 target_include_directories(settings-migrate-test PRIVATE ${VORACLE_CORE_DIR})
 add_test(NAME settings-migrate COMMAND $<TARGET_FILE:settings-migrate-test>)
 
+add_executable(voice-bank-test ${VORACLE_CORE_TESTS_DIR}/voice-bank-test.cpp)
+target_include_directories(voice-bank-test PRIVATE ${VORACLE_CORE_DIR})
+target_link_libraries(voice-bank-test PRIVATE voracle_pack_store)
+add_test(NAME voice-bank COMMAND $<TARGET_FILE:voice-bank-test>)
+
 add_executable(voice-packs-test ${VORACLE_CORE_TESTS_DIR}/voice-packs-test.cpp)
 target_include_directories(voice-packs-test PRIVATE ${VORACLE_CORE_DIR})
 target_link_libraries(voice-packs-test PRIVATE voracle_pack_store)

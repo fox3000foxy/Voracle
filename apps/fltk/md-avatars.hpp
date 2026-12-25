@@ -6,6 +6,7 @@
 
 #include <FL/Fl_JPEG_Image.H>
 
+#include <map>
 #include <memory>
 #include <string>
 
@@ -21,6 +22,12 @@ extern const unsigned int kAssetCount;
 
 namespace voracle::md {
 
+// JPEG bytes of voice bank portraits by voice id, decoded on demand as well.
+inline std::map<std::string, std::string> &bankPortraits() {
+    static std::map<std::string, std::string> portraits;
+    return portraits;
+}
+
 // Imported voices without artwork get a plain silhouette.
 inline Fl_RGB_Image *avatar(const std::string &voiceId, int size) {
     for (unsigned int i = 0; i < embedded_avatars::kAssetCount; ++i) {
@@ -31,6 +38,13 @@ inline Fl_RGB_Image *avatar(const std::string &voiceId, int size) {
         const Fl_JPEG_Image source(asset.id, asset.data, int(asset.size));
         if (source.fail()) break;
         if (auto *img = cache().circleOf(key, &source, size)) return img;
+    }
+    if (const auto it = bankPortraits().find(voiceId); it != bankPortraits().end()) {
+        const std::string key = "av:" + voiceId, &jpeg = it->second;
+        if (auto *hit = cache().circleOf(key, nullptr, size, true)) return hit;
+        const Fl_JPEG_Image source(nullptr, reinterpret_cast<const unsigned char *>(jpeg.data()), int(jpeg.size()));
+        if (!source.fail())
+            if (auto *img = cache().circleOf(key, &source, size)) return img;
     }
     return cache().get("nobody", size, size, 96, 96, [] {
         return "<rect width='96' height='96' fill='" + hex(kContainerHigh) + "'/><g fill='" + hex(kGroove) +

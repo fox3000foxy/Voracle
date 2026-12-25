@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>В эфире</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Банк голосов</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Женские</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Мужские</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Установленные</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Скачать</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Скачать все</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>Скачать голоса: %1 (%2 МБ)?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Загрузка: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>Голосов: %1, установлено: %2</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Загрузка голосов...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Банк голосов недоступен. Откройте страницу снова, чтобы повторить.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Да</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>Нет</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

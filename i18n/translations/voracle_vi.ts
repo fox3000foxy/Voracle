@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>Đang phát</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Kho giọng nói</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Nữ</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Nam</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Đã cài</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Tải xuống</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Tải tất cả</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>Tải %1 giọng nói (%2 MB)?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Đang tải: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 giọng, đã cài %2</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Đang tải giọng nói...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Không kết nối được kho giọng nói. Mở lại trang này để thử lại.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Có</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>Không</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

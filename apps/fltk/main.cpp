@@ -65,6 +65,7 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -86,6 +87,7 @@
 #endif
 #include "shaping.hpp"
 #include "single-instance-core.hpp"
+#include "cloud-bank.hpp"
 #include "text-catalog.hpp"
 #include "voice-catalog-embedded.h"  // built-in catalog, embedded
 #include "builtin-icon.h"  // :/voracle/icon.png equivalent
@@ -734,12 +736,18 @@ struct App {
     // app icon PNG (owned for the process lifetime).
     std::vector<Fl_RGB_Image *> windowIcons_;
     // Centre pages, in rail order.
-    enum Page { kVoices, kAmbience, kPacks, kSettings, kPageCount };
+    enum Page { kVoices, kBank, kAmbience, kPacks, kSettings, kPageCount };
     Fl_Widget *pages_[kPageCount] = {};
     md::IconButton *nav_[kPageCount] = {};
     int page_ = kVoices;
     md::VoicesView *browser_ = nullptr;
     md::VoiceHero *hero_ = nullptr;
+    // Online voice bank: `bankView_` mirrors `bank_` (see syncBank).
+    std::unique_ptr<voracle::fltk::CloudBank> bank_;
+    md::VoicesView *bankView_ = nullptr;
+    std::vector<BankVoice> bankVoices_;  // index-aligned with bankView_->voices
+    std::uint64_t bankRevision_ = 0;
+    bool bankOffline_ = false;  // --interaction-check: never touch the network
     std::vector<md::AmbienceTile *> ambienceTiles_;  // index-aligned with envChoiceIds_
     bool restartAfterStop_ = false;     // voice changed while converting
     Fl_Box *status = nullptr;
@@ -938,8 +946,9 @@ struct App {
     Fl_Image *iconSpacerG_ = nullptr;
     unsigned char *iconSpacerLData_ = nullptr;
     unsigned char *iconSpacerGData_ = nullptr;
-    std::vector<char *> voiceLabelStorage_;        // owned menu item texts
-    std::vector<Fl_Multi_Label *> voiceMultiLabels_;  // icon+text labels
+    std::vector<Fl_Menu_Item> voiceMenu_;
+    std::vector<std::string> voiceLabels_;  // texts and icon+text labels of voiceMenu_
+    std::vector<std::unique_ptr<Fl_Multi_Label>> voiceMultiLabels_;
 
     std::string tr(const char *source) const { return catalog->tr(source); }
     std::string trFmt(const char *source, const std::vector<std::string> &args) const {
@@ -1090,6 +1099,7 @@ struct App {
     // pointer). Returns the number of violations found (0 = pass).
     int interactionCheck() {
         int fails = 0;
+        bankOffline_ = true;
         auto fail = [&fails](const char *what) {
             std::printf("[interaction] FAIL %s\n", what);
             ++fails;
@@ -1213,6 +1223,78 @@ struct App {
             b->labelcolor(palette::muted());
             b->labelfont(FL_HELVETICA_BOLD);
         }
+    }
+
+    // Blend the native caption into the app (keeps snap layouts and
+    // system buttons). Unsupported attributes are ignored by Windows 10.
+    static void darkCaption(Fl_Window *win) {
+#if defined(_WIN32)
+        HWND hwnd = fl_win32_xid(win);
+        if (!hwnd) return;
+        const auto bgr = [](md::Rgb c) { return COLORREF(RGB(c >> 16 & 255, c >> 8 & 255, c & 255)); };
+        const BOOL dark = TRUE;
+        const COLORREF caption = bgr(md::kSurfaceLow), captionText = bgr(md::kMuted);
+        ::DwmSetWindowAttribute(hwnd, 20 /* USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
+        ::DwmSetWindowAttribute(hwnd, 35 /* CAPTION_COLOR */, &caption, sizeof(caption));
+        ::DwmSetWindowAttribute(hwnd, 36 /* TEXT_COLOR */, &captionText, sizeof(captionText));
+#else
+        (void)win;
+#endif
+    }
+
+    // Modal message in the app's colours. With `confirm` it asks a question:
+    // true only when that button is used; Escape and closing mean no.
+    bool dialog(const std::string &title, const std::string &message, const std::string &confirm = "") {
+        const int pad = S(20), width = S(400), line = S(20), buttonW = S(110), buttonH = S(36);
+        // Greedy wrap: shaped text is drawn one line at a time.
+        fl_font(FL_HELVETICA, S(13));
+        std::vector<std::string> lines(1);
+        std::istringstream words(message);
+        for (std::string word; words >> word;) {
+            const std::string joined = lines.back().empty() ? word : lines.back() + " " + word;
+            if (lines.back().empty() || fl_width(joined.c_str()) <= width - 2 * pad) lines.back() = joined;
+            else lines.push_back(word);
+        }
+        Fl_Group::current(nullptr);
+        const int height = pad + int(lines.size()) * line + S(18) + buttonH + pad;
+        Fl_Double_Window win(width, height);
+        win.copy_label(title.c_str());
+        win.color(md::fl(md::kSurface));
+        win.end();
+        const md::Rgb before = std::exchange(g_back, md::kSurface);
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            auto *box = new ShapedBox(pad, pad + int(i) * line, width - 2 * pad, line, lines[i].c_str(), rtl);
+            box->align((rtl ? FL_ALIGN_RIGHT : FL_ALIGN_LEFT) | FL_ALIGN_INSIDE);
+            box->labelsize(S(13));
+            box->labelcolor(palette::text());
+            win.add(box);
+        }
+        bool accepted = false;
+        const auto addButton = [&](int slot, const std::string &text, bool primary) {
+            auto *b = new ShapedButton(width - pad - buttonW - slot * (buttonW + S(8)), height - pad - buttonH,
+                                       buttonW, buttonH);
+            b->copy_label(text.c_str());
+            b->labelsize(S(13));
+            b->color(md::fl(primary ? md::kPrimary : md::kContainerHigh));
+            b->labelcolor(md::fl(primary ? md::kOnPrimary : md::kText));
+            b->callback([](Fl_Widget *w, void *flag) {
+                if (flag) *static_cast<bool *>(flag) = true;
+                w->window()->hide();
+            }, primary ? &accepted : nullptr);
+            win.add(b);
+            return b;
+        };
+        Fl_Widget *focus = addButton(0, confirm.empty() ? "OK" : confirm, true);
+        if (!confirm.empty()) focus = addButton(1, tr("No"), false);
+        g_back = before;
+        win.set_modal();
+        if (window && window->shown())
+            win.position(window->x() + (window->w() - width) / 2, window->y() + (window->h() - height) / 2);
+        win.show();
+        darkCaption(&win);
+        focus->take_focus();
+        while (win.shown()) Fl::wait();
+        return accepted && !confirm.empty();
     }
 
     void applyTheme() {
@@ -1504,6 +1586,191 @@ struct App {
             if (i == page) pages_[i]->show();
             else pages_[i]->hide();
         }
+        if (page == kBank && !bankOffline_) bank_->loadIndex();
+        if (page != kBank && !bank_->playing().empty()) bank_->preview(bank_->playing());
+    }
+    static bool fromBank(const CatalogVoice &v) { return v.id.rfind("cloud:", 0) == 0; }
+    CatalogVoice bankCatalogVoice(const BankVoice &b) {
+        md::bankPortraits()[b.id] = bank_->portrait(b);
+        CatalogVoice v;
+        v.id = b.id;
+        v.label = b.label;
+        v.speaker = b.speaker;
+        v.pitch = b.pitch;
+        v.modelsDir = bank_->modelsDir();
+        v.builtin = false;
+        return v;
+    }
+    md::VoiceCard voiceCard(const CatalogVoice &v) {
+        const std::string favorites = "," + settings->stringValue("favoriteVoices", "") + ",";
+        md::VoiceCard card;
+        card.id = v.id;
+        card.label = v.label;
+        card.pitch = v.pitch;
+        card.imported = !v.packId.empty() || fromBank(v);
+        card.favorite = favorites.find("," + v.id + ",") != std::string::npos;
+        card.icon = voiceArtwork(v);
+        return card;
+    }
+    int catalogIndex(const std::string &id) const {
+        for (std::size_t i = 0; i < catalogData.voices.size(); ++i)
+            if (catalogData.voices[i].id == id) return int(i);
+        return -1;
+    }
+
+    // The menu array is ours: Fl_Menu_::add() cannot grow a menu whose items
+    // already carry icon labels.
+    void rebuildVoiceMenu() {
+        const int keep = voiceChoice->value();
+        const std::size_t count = catalogData.voices.size();
+        std::vector<Fl_Menu_Item> items(count + 1);
+        std::memset(static_cast<void *>(items.data()), 0, items.size() * sizeof(Fl_Menu_Item));
+        std::vector<std::string> labels(count);
+        std::vector<std::unique_ptr<Fl_Multi_Label>> multi;
+        if (!iconSpacerL_) {
+            // Icon at inset 11, text at inset 45: FLTK measures multi-labels
+            // from image sizes, so transparent 1px-tall images do the spacing.
+            const int lw = std::max(1, S(7)), gw = std::max(1, S(18));
+            iconSpacerLData_ = new unsigned char[std::size_t(lw) * 4]();
+            iconSpacerGData_ = new unsigned char[std::size_t(gw) * 4]();
+            iconSpacerL_ = new Fl_RGB_Image(iconSpacerLData_, lw, 1, 4);
+            iconSpacerG_ = new Fl_RGB_Image(iconSpacerGData_, gw, 1, 4);
+        }
+        const auto chain = [&multi](const Fl_Image *img, Fl_Labeltype type, const char *next) {
+            multi.push_back(std::make_unique<Fl_Multi_Label>());
+            Fl_Multi_Label *l = multi.back().get();
+            l->typea = FL_IMAGE_LABEL;
+            l->labela = reinterpret_cast<const char *>(img);
+            l->typeb = type;
+            l->labelb = next;
+            return l;
+        };
+        for (std::size_t i = 0; i < count; ++i) {
+            const CatalogVoice &v = catalogData.voices[i];
+            labels[i] = v.packId.empty() ? v.label : trFmt("%1 \xC2\xB7 %2", {packNames[v.packId], v.label});
+            items[i].label(labels[i].c_str());
+            const std::string icon = !v.iconPath.empty() || v.packId.empty() ? v.iconPath : packIconPaths[v.packId];
+            if (Fl_Image *img = comboIcon(v, icon)) {
+                const auto *gap = chain(iconSpacerG_, FL_NORMAL_LABEL, labels[i].c_str());
+                const auto *mid = chain(img, FL_MULTI_LABEL, reinterpret_cast<const char *>(gap));
+                items[i].multi_label(chain(iconSpacerL_, FL_MULTI_LABEL, reinterpret_cast<const char *>(mid)));
+            }
+        }
+        voiceChoice->menu(items.data());
+        voiceMenu_.swap(items);
+        voiceLabels_.swap(labels);
+        voiceMultiLabels_.swap(multi);
+        styleMenuItems(voiceChoice);
+        if (keep >= 0 && keep < int(count)) voiceChoice->value(keep);
+    }
+
+    // ---- voice bank --------------------------------------------------------
+    void removeBankVoice(int bankIndex) {
+        const BankVoice voice = bankVoices_[std::size_t(bankIndex)];
+        if (!dialog(tr("Voice bank"), trFmt("Delete \"%1\"? Built-in voices are not affected.", {voice.label}),
+                    tr("Yes")))
+            return;
+        const int index = catalogIndex(voice.id);
+        if (index >= 0 && index == voiceChoice->value())
+            selectVoice(std::max(0, catalogIndex(catalogData.defaultVoice.id)));
+        if (!bank_->remove(voice.id)) {
+            dialog(tr("Delete failed"), tr("Could not delete this pack."));
+            return;
+        }
+        if (index < 0) return;
+        const std::string current = settings->selectedVoiceId();
+        catalogData.voices.erase(catalogData.voices.begin() + index);
+        browser_->selected(-1);
+        browser_->voices.erase(browser_->voices.begin() + index);
+        browser_->relayout();
+        voiceChoice->value(0);
+        rebuildVoiceMenu();
+        selectVoice(std::max(0, catalogIndex(current)));
+    }
+    void installShown() {
+        const std::vector<int> missing = bankView_->missing();
+        if (missing.empty()) return;
+        const int megabytes = std::max(1, int(double(missing.size()) * 1.574 + 0.5));
+        if (!dialog(tr("Voice bank"), trFmt("Download %1 voices (%2 MB)?",
+                                            {std::to_string(missing.size()), std::to_string(megabytes)}),
+                    tr("Yes")))
+            return;
+        for (int i : missing) bank_->install(bankVoices_[std::size_t(i)].id);
+    }
+    // Mirror the worker's state; cheap when nothing moved.
+    void syncBank() {
+        // An open popup still points into the voice menu this may rebuild.
+        if (Fl::grab()) return;
+        const std::uint64_t revision = bank_->revision();
+        if (revision == bankRevision_) return;
+        bankRevision_ = revision;
+        using Bank = voracle::fltk::CloudBank;
+        const Bank::Index phase = bank_->indexState();
+        const auto fresh = bank_->voices();
+        const bool rebuild = (phase == Bank::Index::Ready || phase == Bank::Index::Failed) &&
+                             (fresh.size() != bankVoices_.size() ||
+                              !std::equal(fresh.begin(), fresh.end(), bankVoices_.begin(),
+                                          [](const BankVoice &a, const BankVoice &b) {
+                                              return a.id == b.id && a.model.sha256 == b.model.sha256;
+                                          }));
+        if (rebuild) {
+            bankVoices_ = fresh;
+            bankView_->voices.clear();
+            for (const auto &b : bankVoices_) {
+                md::VoiceCard card;
+                card.id = b.id;
+                card.label = b.label;
+                card.pitch = b.pitch;
+                card.female = b.female;
+                card.keywords = tr(b.female ? "Women" : "Men");
+                card.state = md::VoiceCard::Remote;
+                bankView_->voices.push_back(card);
+                if (std::string jpeg = bank_->portrait(b); !jpeg.empty()) md::bankPortraits()[b.id] = std::move(jpeg);
+            }
+        }
+        const std::string playing = bank_->playing();
+        int installed = 0, playingIndex = -1, busy = 0;
+        bool added = false;
+        for (std::size_t i = 0; i < bankVoices_.size(); ++i) {
+            const BankVoice &b = bankVoices_[i];
+            const Bank::Voice st = bank_->voiceState(b.id);
+            bankView_->state(int(i), st == Bank::Voice::Ready    ? md::VoiceCard::Ready
+                                     : st == Bank::Voice::Busy   ? md::VoiceCard::Busy
+                                     : st == Bank::Voice::Failed ? md::VoiceCard::Failed
+                                                                 : md::VoiceCard::Remote);
+            if (b.id == playing) playingIndex = int(i);
+            busy += st == Bank::Voice::Busy;
+            if (st != Bank::Voice::Ready) continue;
+            ++installed;
+            if (catalogIndex(b.id) >= 0) continue;
+            catalogData.voices.push_back(bankCatalogVoice(b));
+            browser_->voices.push_back(voiceCard(catalogData.voices.back()));
+            added = true;
+        }
+        if (added) {
+            browser_->relayout();
+            rebuildVoiceMenu();
+        }
+        if (rebuild) {
+            bankView_->relayout();
+            bankView_->selected(bankIndexOf(settings->selectedVoiceId()));
+        }
+        bankView_->playing(playingIndex);
+        const std::string failed = tr("Could not reach the voice bank. Reopen this page to retry.");
+        bankView_->str.empty = phase == Bank::Index::Ready ? tr("No voice found")
+                               : phase == Bank::Index::Failed ? failed : tr("Loading voices...");
+        std::string note;
+        if (busy) note = trFmt("Downloading: %1", {std::to_string(busy)});
+        else if (phase == Bank::Index::Ready)
+            note = trFmt("%1 voices, %2 installed", {std::to_string(bankVoices_.size()), std::to_string(installed)});
+        else if (phase == Bank::Index::Failed && !bankVoices_.empty()) note = failed;
+        bankView_->note(note);
+        if (bankVoices_.empty()) bankView_->redraw();
+    }
+    int bankIndexOf(const std::string &id) const {
+        for (std::size_t i = 0; i < bankVoices_.size(); ++i)
+            if (bankVoices_[i].id == id) return int(i);
+        return -1;
     }
     Fl_Image *voiceArtwork(const CatalogVoice &v) {
         if (v.packId.empty()) return nullptr;
@@ -1519,7 +1786,8 @@ struct App {
         if (auto *sc = dynamic_cast<StyledChoice *>(voiceChoice)) sc->iconImage(voiceChoiceIcon_);
         voiceChoice->redraw();
         browser_->selected(index);
-        const std::string origin = v.packId.empty() ? "Voracle" : packNames[v.packId];
+        if (bankView_) bankView_->selected(bankIndexOf(v.id));
+        const std::string origin = fromBank(v) ? tr("Voice bank") : v.packId.empty() ? "Voracle" : packNames[v.packId];
         hero_->show(browser_->voices[std::size_t(index)],
                     origin + " \xC2\xB7 " + (v.pitch > 0 ? "+" : "") + std::to_string(v.pitch) + tr(" semitones"));
         if (status) status->redraw();  // drawn over the hero
@@ -2044,9 +2312,8 @@ struct App {
         chooser.options(Fl_Native_File_Chooser::NO_OPTIONS);
         const int shown = chooser.show();
         if (shown < 0) {
-            fl_message_title(tr("Import failed").c_str());
             const char *err = chooser.errmsg();
-            fl_message("%s", err && *err ? err : tr("Could not open the file chooser.").c_str());
+            dialog(tr("Import failed"), err && *err ? err : tr("Could not open the file chooser."));
             return;
         }
         if (shown != 0) return;  // cancelled
@@ -2059,13 +2326,11 @@ struct App {
             PackStore store(packsRoot(), [this](const char *m) { return tr(m); });
             auto pack = store.importZip(path);
             fl_cursor(FL_CURSOR_DEFAULT);
-            fl_message_title(tr("Pack imported").c_str());
-            fl_message("%s", trFmt("%1 v%2", {pack.name, pack.version}).c_str());
+            dialog(tr("Pack imported"), trFmt("%1 v%2", {pack.name, pack.version}));
             restartSelf();
         } catch (const std::exception &e) {
             fl_cursor(FL_CURSOR_DEFAULT);
-            fl_message_title(tr("Import failed").c_str());
-            fl_message("%s", e.what());
+            dialog(tr("Import failed"), e.what());
         }
     }
     void restartSelf() {
@@ -2150,10 +2415,8 @@ struct App {
 
     void confirmDeletePack(const PackInfo &pack) {
         // Question dialog with the Qt title and localized Yes/No.
-        fl_message_title(tr("Delete pack").c_str());
-        if (fl_choice(trFmt("Delete \"%1\"? Built-in voices are not affected.",
-                            {pack.name}).c_str(),
-                      tr("No").c_str(), tr("Yes").c_str(), nullptr) != 1)
+        if (!dialog(tr("Delete pack"), trFmt("Delete \"%1\"? Built-in voices are not affected.", {pack.name}),
+                    tr("Yes")))
             return;
         PackStore store(packsRoot(), [this](const char *m) { return tr(m); });
         bool removed = store.remove(pack.packId);
@@ -2162,8 +2425,7 @@ struct App {
             removed = legacy.remove(pack.packId);
         }
         if (!removed) {
-            fl_message_title(tr("Delete failed").c_str());
-            fl_message("%s", tr("Could not delete this pack.").c_str());
+            dialog(tr("Delete failed"), tr("Could not delete this pack."));
             return;
         }
         if (settings->selectedVoiceId().rfind(pack.packId + ":", 0) == 0)
@@ -2383,6 +2645,9 @@ int main(int argc, char **argv) {
                 // Legacy root unreadable: canonical catalog still stands.
             }
         }
+        app.bank_ = std::make_unique<voracle::fltk::CloudBank>(
+            std::filesystem::path(app.packsRoot()).replace_filename("voice-bank").string(), app.dir + "/models");
+        for (const auto &voice : app.bank_->installed()) app.catalogData.voices.push_back(app.bankCatalogVoice(voice));
         for (const auto &pack : app.catalogData.packs) app.packNames[pack.packId] = pack.name;
         for (const auto &pack : app.catalogData.packs)
             if (!pack.iconPath.empty()) app.packIconPaths[pack.packId] = pack.iconPath;
@@ -2397,6 +2662,7 @@ int main(int argc, char **argv) {
     {
         const struct { md::Icon icon; std::string name; } items[] = {
             {md::Icon::Mic, app.tr("Voices")},
+            {md::Icon::Globe, app.tr("Voice bank")},
             {md::Icon::Ambience, app.tr("Ambiences")},
             {md::Icon::Packs, app.tr("Packs")},
             {md::Icon::Tune, app.tr("Settings")},
@@ -2446,17 +2712,7 @@ int main(int argc, char **argv) {
                      app.tr("Favorites"), app.tr("Imported")},
                     app.tr("No voice found"), app.tr("Favorite (F or right-click)")};
     {
-        const std::string favorites = "," + settings.stringValue("favoriteVoices", "") + ",";
-        for (const auto &v : app.catalogData.voices) {
-            md::VoiceCard card;
-            card.id = v.id;
-            card.label = v.label;
-            card.pitch = v.pitch;
-            card.imported = !v.packId.empty();
-            card.favorite = favorites.find("," + v.id + ",") != std::string::npos;
-            card.icon = app.voiceArtwork(v);
-            browser->voices.push_back(card);
-        }
+        for (const auto &v : app.catalogData.voices) browser->voices.push_back(app.voiceCard(v));
     }
     browser->onSelect = [&app](int i) { app.selectVoice(i); };
     browser->onFavorite = [&app](int i) { app.toggleFavorite(i); };
@@ -2481,6 +2737,50 @@ int main(int argc, char **argv) {
         auto *stretch = new Fl_Box(fx + app.S(60), app.S(80), fieldW - app.S(80), pageH - app.S(100));
         voicesPage->insert(*stretch, 0);
         voicesPage->resizable(stretch);
+    }
+
+    // Voice bank: same grid, fed by CloudBank once the page is opened.
+    {
+        auto *page = new Fl_Group(railW, 0, centreW, pageH);
+        page->end();
+        page->box(FL_FLAT_BOX);
+        page->color(palette::bg());
+        app.pages_[App::kBank] = page;
+        centre->add(page);
+        auto *view = new md::VoicesView(railW, app.S(70), centreW, pageH - app.S(70));
+        app.bankView_ = view;
+        view->bank = true;
+        view->str = {{app.tr("All"), app.tr("Women"), app.tr("Men"), app.tr("Deep"), app.tr("Bright"),
+                      app.tr("Installed")},
+                     app.tr("Loading voices..."), "", app.tr("Download"), app.tr("Delete")};
+        view->onListen = [&app](int i) { app.bank_->preview(app.bankVoices_[std::size_t(i)].id); };
+        view->onBadge = [&app](int i) {
+            const std::string &id = app.bankVoices_[std::size_t(i)].id;
+            if (app.bank_->voiceState(id) == voracle::fltk::CloudBank::Voice::Ready) app.removeBankVoice(i);
+            else app.bank_->install(id);
+        };
+        view->onSelect = [&app](int i) {
+            const int index = app.catalogIndex(app.bankVoices_[std::size_t(i)].id);
+            if (index >= 0) app.selectVoice(index);
+        };
+        view->relayout();
+        const int fieldH = app.S(42), fx = railW + app.S(20), fy = app.S(16);
+        const int fieldW = centreW - app.S(40) - fieldH - app.S(8);
+        auto *search = new md::SearchField(fx, fy, fieldW, fieldH, app.tr("Search voices"));
+        app.accessible(search->input, app.tr("Search voices"));
+        search->input->callback([](Fl_Widget *w, void *d) {
+            static_cast<App *>(d)->bankView_->query(static_cast<Fl_Input *>(w)->value());
+        }, &app);
+        page->add(search);
+        auto *all = new md::IconButton(fx + fieldW + app.S(8), fy, fieldH, fieldH, md::Icon::Download, md::kSurface,
+                                       md::kContainer);
+        app.accessible(all, app.tr("Download all"));
+        all->callback([](Fl_Widget *, void *d) { static_cast<App *>(d)->installShown(); }, &app);
+        page->add(all);
+        page->add(view);
+        auto *stretch = new Fl_Box(fx + app.S(60), app.S(80), fieldW - app.S(80), pageH - app.S(100));
+        page->insert(*stretch, 0);
+        page->resizable(stretch);
     }
 
     // Scrolling page scaffold: fixed-width content, centred when wider.
@@ -2841,68 +3141,10 @@ int main(int argc, char **argv) {
         int selectedIndex = -1, defaultIndex = 0;
         for (std::size_t i = 0; i < app.catalogData.voices.size(); ++i) {
             const auto &v = app.catalogData.voices[i];
-            std::string display = v.label;
-            if (!v.packId.empty()) {
-                auto it = app.packNames.find(v.packId);
-                display = app.trFmt("%1 · %2", {it != app.packNames.end() ? it->second : v.packId,
-                                                v.label});
-            }
-            app.voiceChoice->add(display.c_str());
-            // add() does not copy the label: own it for the menu lifetime.
-            // Items are patched in a second pass below: mutating a menu item's
-            // label type while Fl_Menu_::add() inserts the next item
-            // corrupts its internal array growth (segfault in the
-            // array_insert memcpy).
-            app.voiceLabelStorage_.push_back(strdup(display.c_str()));
             if (v.id == selected) selectedIndex = int(i);
             if (v.id == app.catalogData.defaultVoice.id) defaultIndex = int(i);
         }
-        for (std::size_t i = 0; i < app.catalogData.voices.size(); ++i) {
-            const auto &v = app.catalogData.voices[i];
-            if (int(i) >= app.voiceChoice->size()) break;
-            auto *item = const_cast<Fl_Menu_Item *>(app.voiceChoice->menu() + int(i));
-            char *owned = app.voiceLabelStorage_[i];
-            item->label(owned);
-            const std::string iconPath =
-                !v.iconPath.empty() ? v.iconPath
-                                    : (v.packId.empty()
-                                           ? std::string()
-                                           : app.packIconPaths[v.packId]);
-            if (Fl_Image *img = app.comboIcon(v, iconPath)) {
-                // Qt popup rows: icon at inset 11, text at inset 45
-                // (16px icon + 18px gap). FLTK measures multi-labels
-                // from image sizes, so transparent 1px-tall spacer
-                // images provide the left inset and the icon/text gap.
-                if (!app.iconSpacerL_) {
-                    const int lw = std::max(1, app.S(7));
-                    const int gw = std::max(1, app.S(18));
-                    app.iconSpacerLData_ = new unsigned char[std::size_t(lw) * 4]();
-                    app.iconSpacerGData_ = new unsigned char[std::size_t(gw) * 4]();
-                    app.iconSpacerL_ = new Fl_RGB_Image(app.iconSpacerLData_, lw, 1, 4);
-                    app.iconSpacerG_ = new Fl_RGB_Image(app.iconSpacerGData_, gw, 1, 4);
-                }
-                auto *gap = new Fl_Multi_Label();
-                gap->typea = FL_IMAGE_LABEL;
-                gap->labela = reinterpret_cast<const char *>(app.iconSpacerG_);
-                gap->typeb = FL_NORMAL_LABEL;
-                gap->labelb = owned;
-                auto *mid = new Fl_Multi_Label();
-                mid->typea = FL_IMAGE_LABEL;
-                mid->labela = reinterpret_cast<const char *>(img);
-                mid->typeb = FL_MULTI_LABEL;
-                mid->labelb = reinterpret_cast<const char *>(gap);
-                auto *ml = new Fl_Multi_Label();
-                ml->typea = FL_IMAGE_LABEL;
-                ml->labela = reinterpret_cast<const char *>(app.iconSpacerL_);
-                ml->typeb = FL_MULTI_LABEL;
-                ml->labelb = reinterpret_cast<const char *>(mid);
-                app.voiceMultiLabels_.push_back(gap);
-                app.voiceMultiLabels_.push_back(mid);
-                app.voiceMultiLabels_.push_back(ml);
-                item->multi_label(ml);
-            }
-        }
-        styleMenuItems(app.voiceChoice);
+        app.rebuildVoiceMenu();
         initialVoice = selectedIndex < 0 ? defaultIndex : selectedIndex;
         app.voiceChoice->callback(
             [](Fl_Widget *w, void *d) {
@@ -3046,6 +3288,7 @@ int main(int argc, char **argv) {
             self->handleControllerEvents();
             self->applyPendingEnumeration();
             self->syncBrowser();
+            self->syncBank();
 #if defined(_WIN32)
             voracle::uia::pollFocus();
             if (self->deviceNotifications.client) {
@@ -3091,17 +3334,8 @@ int main(int argc, char **argv) {
         char *fltkArgv[] = {argc > 0 ? argv[0] : const_cast<char *>("voracle-desktop"), nullptr};
         win->show(1, fltkArgv);
     }
+    App::darkCaption(win);
 #if defined(_WIN32)
-    if (HWND hwnd = fl_win32_xid(win)) {
-        // Blend the native caption into the app (keeps snap layouts and
-        // system buttons). Unsupported attributes are ignored by Windows 10.
-        const auto bgr = [](md::Rgb c) { return COLORREF(RGB(c >> 16 & 255, c >> 8 & 255, c & 255)); };
-        const BOOL dark = TRUE;
-        const COLORREF caption = bgr(md::kSurfaceLow), captionText = bgr(md::kMuted);
-        ::DwmSetWindowAttribute(hwnd, 20 /* USE_IMMERSIVE_DARK_MODE */, &dark, sizeof(dark));
-        ::DwmSetWindowAttribute(hwnd, 35 /* CAPTION_COLOR */, &caption, sizeof(caption));
-        ::DwmSetWindowAttribute(hwnd, 36 /* TEXT_COLOR */, &captionText, sizeof(captionText));
-    }
     app.deviceNotifications.start();
 #endif
 #if defined(_WIN32)
@@ -3115,7 +3349,7 @@ int main(int argc, char **argv) {
     }
 #endif
     if (const char *startPage = std::getenv("VORACLE_START_PAGE")) {
-        const char *names[] = {"voices", "ambience", "packs", "settings"};
+        const char *names[] = {"voices", "bank", "ambience", "packs", "settings"};
         for (int i = 0; i < App::kPageCount; ++i)
             if (std::string(startPage) == names[i]) app.showPage(i);
     }

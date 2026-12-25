@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>En direct</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Banque de voix</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Femmes</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Hommes</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Installées</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Télécharger</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Tout télécharger</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>Télécharger %1 voix (%2 Mo) ?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Téléchargement : %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 voix, installées : %2</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Chargement des voix...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Banque de voix injoignable. Rouvre cette page pour réessayer.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Oui</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>Non</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

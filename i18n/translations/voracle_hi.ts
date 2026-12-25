@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>लाइव</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>आवाज़ बैंक</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>महिलाएँ</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>पुरुष</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>इंस्टॉल की गई</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>डाउनलोड करें</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>सभी डाउनलोड करें</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>%1 आवाज़ें (%2 MB) डाउनलोड करें?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>डाउनलोड हो रहा है: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 आवाज़ें, %2 इंस्टॉल</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>आवाज़ें लोड हो रही हैं...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>आवाज़ बैंक तक नहीं पहुँच सके। फिर से कोशिश करने के लिए यह पेज दोबारा खोलें।</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>हाँ</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>नहीं</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

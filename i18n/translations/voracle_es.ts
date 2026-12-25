@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>En vivo</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Banco de voces</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Mujeres</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Hombres</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Instaladas</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Descargar</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Descargar todo</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>¿Descargar %1 voces (%2 MB)?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Descargando: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 voces, instaladas: %2</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Cargando voces...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>No se pudo acceder al banco de voces. Vuelve a abrir esta página para reintentar.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Sí</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>No</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

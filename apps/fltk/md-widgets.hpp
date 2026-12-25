@@ -274,13 +274,22 @@ struct VoiceCard {
     bool imported = false;
     bool favorite = false;
     Fl_Image *icon = nullptr;  // pack artwork, null for drawn portraits
+    // Voice bank only.
+    enum State { Remote, Busy, Ready, Failed } state = Ready;
+    bool female = false;
+    std::string keywords;  // extra words the search accepts
 };
 
+// Also displays the online voice bank (`bank`): a click plays a sample, the
+// badge downloads the voice, and an installed voice is selected like any other.
 class VoicesView : public Fl_Widget {
 public:
+    bool bank = false;
+    std::function<void(int)> onListen, onBadge;
     struct Strings {
         std::string filters[6];  // in Filter order
         std::string empty, favoriteHint;
+        std::string download, remove;  // bank badge hints
     } str;
     std::vector<VoiceCard> voices;
     std::function<void(int)> onSelect, onFavorite;
@@ -310,6 +319,33 @@ public:
         voices[std::size_t(index)].favorite = on;
         if (filter_ == kFavorites) relayout();
         else damageVoice(index);
+    }
+    void playing(int index) {
+        if (index == playing_) return;
+        damageVoice(playing_);
+        playing_ = index;
+        damageVoice(playing_);
+    }
+    void state(int index, VoiceCard::State s) {
+        auto &v = voices[std::size_t(index)];
+        if (v.state == s) return;
+        v.state = s;
+        if (filter_ == kImported) relayout();
+        else damageVoice(index);
+    }
+    // Shown voices that are not installed yet.
+    std::vector<int> missing() const {
+        std::vector<int> out;
+        for (int i : shown_)
+            if (voices[std::size_t(i)].state == VoiceCard::Remote || voices[std::size_t(i)].state == VoiceCard::Failed)
+                out.push_back(i);
+        return out;
+    }
+    // One line on the right of the filters.
+    void note(const std::string &s) {
+        if (s == note_) return;
+        note_ = s;
+        redraw();
     }
     void running(bool on) {
         if (on == running_) return;
@@ -358,6 +394,12 @@ public:
             if (on || hot) roundRect(x() + r.x, cy, r.w, r.h, dp(8), on ? kContainerHigh : kContainer);
             text(str.filters[i], x() + r.x, cy, r.w, r.h, FL_ALIGN_CENTER, on ? kText : kMuted, dp(13), on);
         }
+        if (!note_.empty()) {
+            const Rect &last = chips_[kFilterCount - 1];
+            const int nx = last.x + last.w + dp(12);
+            text(elide(note_, dp(12), false, w() - nx - dp(20)), x() + nx, y() + last.y - scroll_, w() - nx - dp(20),
+                 last.h, FL_ALIGN_RIGHT, kMuted, dp(12));
+        }
         for (std::size_t slot = 0; slot < shown_.size(); ++slot) drawCard(int(slot));
         if (shown_.empty())
             text(str.empty, x(), y() + gridTop_ + dp(60), w(), dp(30), FL_ALIGN_CENTER, kMuted, dp(14));
@@ -379,7 +421,17 @@ private:
         return px >= r.x && py >= r.y && px < r.x + r.w && py < r.y + r.h;
     }
     bool matches(const VoiceCard &v) const {
-        if (!query_.empty() && foldForSearch(v.label).find(query_) == std::string::npos) return false;
+        if (!query_.empty() && foldForSearch(v.label).find(query_) == std::string::npos &&
+            (v.keywords.empty() || foldForSearch(v.keywords).find(query_) == std::string::npos))
+            return false;
+        if (bank) switch (filter_) {  // All, Women, Men, Deep, Bright, Installed
+            case 1: return v.female;
+            case 2: return !v.female;
+            case 3: return v.pitch <= -2;
+            case 4: return v.pitch >= 6;
+            case 5: return v.state == VoiceCard::Ready;
+            default: return true;
+        }
         switch (filter_) {
             case kDeep: return v.pitch <= -2;
             case kNatural: return v.pitch > -2 && v.pitch < 3;
@@ -463,7 +515,9 @@ private:
         if (window()) window()->cursor(hand ? FL_CURSOR_HAND : FL_CURSOR_DEFAULT);
         if (t.kind == Hit::Heart) {
             const Rect r = badge(t.index);
-            Fl_Tooltip::enter_area(this, r.x, r.y - scroll_, r.w, r.h, str.favoriteHint.c_str());
+            const bool ready = voices[std::size_t(shown_[std::size_t(t.index)])].state == VoiceCard::Ready;
+            const std::string &hint = !bank ? str.favoriteHint : (ready ? str.remove : str.download);
+            Fl_Tooltip::enter_area(this, r.x, r.y - scroll_, r.w, r.h, hint.c_str());
         } else {
             Fl_Tooltip::exit(this);
         }
@@ -478,9 +532,22 @@ private:
         if (index != selected_ && onSelect) onSelect(index);
     }
 
+    // Installed voices are used, the others are played.
+    void activate(int index) {
+        const bool ready = voices[std::size_t(index)].state == VoiceCard::Ready;
+        if (ready ? bool(onSelect) : bool(onListen)) (ready ? onSelect : onListen)(index);
+    }
+
     int push() {
         take_focus();
         const Target t = hitAt(Fl::event_x(), Fl::event_y());
+        if (bank && (t.kind == Hit::Voice || t.kind == Hit::Heart)) {
+            const int index = shown_[std::size_t(t.index)];
+            if (t.kind == Hit::Heart) { if (onBadge) onBadge(index); }
+            else if (Fl::event_button() == FL_RIGHT_MOUSE) { if (onListen) onListen(index); }
+            else activate(index);
+            return 1;
+        }
         if (Fl::event_button() == FL_RIGHT_MOUSE) {
             if ((t.kind == Hit::Voice || t.kind == Hit::Heart) && onFavorite)
                 onFavorite(shown_[std::size_t(t.index)]);
@@ -522,7 +589,16 @@ private:
             case FL_Down: next = slot + columns_; break;
             case FL_Page_Up: scrollTo(scroll_ - h() / 2); return 1;
             case FL_Page_Down: scrollTo(scroll_ + h() / 2); return 1;
-            case FL_Enter: if (onStart) onStart(); return 1;
+            case FL_Enter:
+                if (bank && slot >= 0) {
+                    if (voices[std::size_t(selected_)].state == VoiceCard::Ready) activate(selected_);
+                    else if (onBadge) onBadge(selected_);
+                } else if (onStart) onStart();
+                return 1;
+            case ' ':
+                if (!bank || slot < 0) return 0;
+                if (onListen) onListen(selected_);
+                return 1;
             case 'f':
                 if (slot >= 0 && onFavorite) onFavorite(selected_);
                 return slot >= 0;
@@ -531,7 +607,8 @@ private:
         if (shown_.empty()) return 0;
         if (slot < 0) next = 0;
         if (next < 0 || next >= int(shown_.size())) return 1;
-        select(shown_[std::size_t(next)]);
+        if (bank) selected(shown_[std::size_t(next)]);  // highlight only
+        else select(shown_[std::size_t(next)]);
         const Rect c = cell(next);
         if (c.y < scroll_) scrollTo(c.y);
         else if (c.y + c.h > scroll_ + h()) scrollTo(c.y + c.h - h());
@@ -560,6 +637,10 @@ private:
         if (img) img->draw(f.x, f.y);
         text(elide(v.label, dp(13), true, c.w - dp(6)), c.x, f.y + f.h + dp(9), c.w, dp(20),
              FL_ALIGN_CENTER, on || hot ? kText : kMuted, dp(13), true);
+        if (bank) {
+            drawBankBadges(v, index, slot);
+            return;
+        }
         const bool live = on && running_;
         if (!live && !hot && !v.favorite) return;
         Rect b = badge(slot);
@@ -573,7 +654,27 @@ private:
              b.y + (b.h - s) / 2, s, live && !hot ? kOnPrimary : kText);
     }
 
+    void drawBankBadges(const VoiceCard &v, int index, int slot) {
+        Rect b = badge(slot);
+        b.x += x();
+        b.y += y() - scroll_;
+        const int rim = dp(3), s = dp(14);
+        const bool hot = hover_ == Target{Hit::Heart, slot}, ready = v.state == VoiceCard::Ready;
+        const Icon glyph = ready ? Icon::Check : v.state == VoiceCard::Busy ? Icon::Dots
+                           : v.state == VoiceCard::Failed ? Icon::Retry : Icon::Download;
+        disc(b.x, b.y, b.w, kSurface);
+        disc(b.x + rim, b.y + rim, b.w - 2 * rim, ready ? kPrimary : (hot ? kGroove : kContainerHigh));
+        icon(glyph, b.x + (b.w - s) / 2, b.y + (b.h - s) / 2, s, ready ? kOnPrimary : kText);
+        if (index != playing_) return;
+        const int px = b.x - face(slot).w + b.w - dp(6);  // opposite corner
+        disc(px, b.y, b.w, kSurface);
+        disc(px + rim, b.y + rim, b.w - 2 * rim, kContainerHigh);
+        icon(Icon::Speaker, px + (b.w - s) / 2, b.y + (b.h - s) / 2, s, kText);
+    }
+
     Rect chips_[kFilterCount];
+    std::string note_;
+    int playing_ = -1;
     std::vector<int> shown_;  // indices into voices
     std::string query_;
     Target hover_;

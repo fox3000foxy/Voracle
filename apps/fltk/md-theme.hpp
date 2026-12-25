@@ -208,7 +208,7 @@ inline void roundRectBorder(int x, int y, int w, int h, int r, Rgb fill, Rgb bor
 
 // ---- icons (24x24 stroke set) -----------------------------------------------
 enum class Icon { Mic, Ambience, Packs, Tune, Plus, Bolt, Heart, HeartFilled, Noise, Stop, Shuffle,
-                  Home, Rain, Wind, Tree, Meadow, Off, Search, Speaker };
+                  Home, Rain, Wind, Tree, Meadow, Off, Search, Speaker, Globe, Download, Check, Dots, Retry };
 
 inline const char *iconPath(Icon i) {
     switch (i) {
@@ -241,6 +241,12 @@ inline const char *iconPath(Icon i) {
             return "<circle cx='16.5' cy='7' r='3'/><path d='M3 20 C7 12 11 12 14 20 M10.5 14.8 C14 11.5 18 13 21 20 M3 20 H21'/>";
         case Icon::Off: return "<circle cx='12' cy='12' r='8.5'/><path d='M6 6 L18 18'/>";
         case Icon::Search: return "<circle cx='10.8' cy='10.8' r='6.3'/><path d='M15.6 15.6 L20 20'/>";
+        case Icon::Globe:
+            return "<circle cx='12' cy='12' r='8.8'/><path d='M3.2 12 H20.8 M12 3.2 C6.8 8.4 6.8 15.6 12 20.8 C17.2 15.6 17.2 8.4 12 3.2 Z'/>";
+        case Icon::Download: return "<path d='M12 4 V15 M7 10.5 L12 15.5 L17 10.5 M5 20 H19'/>";
+        case Icon::Check: return "<path d='M5 12.8 L10 17.5 L19.5 7'/>";
+        case Icon::Dots: return "<path d='M5.5 12 H5.6 M12 12 H12.1 M18.5 12 H18.6'/>";
+        case Icon::Retry: return "<path d='M19.5 12 A7.5 7.5 0 1 1 16.8 6.2 M17.5 2.8 V6.8 H13.5'/>";
         case Icon::Speaker:
             return "<path d='M4 9.5 V14.5 H7.5 L12.5 19 V5 L7.5 9.5 Z M16 9 A4.2 4.2 0 0 1 16 15 M18.6 6.2 A8 8 0 0 1 18.6 17.8'/>";
     }

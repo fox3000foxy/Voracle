@@ -383,10 +383,10 @@ add_dependencies(voracle_fltk_ui voracle_catalogs voracle_env_assets)
 # main.cpp (entry point) and tray.cpp compile exactly once, into the
 # executable; the ui library supplies everything else. The headless
 # test binary links the library only (its own test_main provides main).
-add_executable(voracle-fltk main.cpp tray.cpp)
+add_executable(voracle-fltk main.cpp tray.cpp cloud-bank.cpp)
 if(WIN32)
  target_sources(voracle-fltk PRIVATE uia-win.cpp)
- target_link_libraries(voracle-fltk PRIVATE uiautomationcore comctl32 dwmapi)
+ target_link_libraries(voracle-fltk PRIVATE uiautomationcore comctl32 dwmapi winhttp winmm)
 endif()
 # Shipped name: identical to the Qt build's executable name in every
 # release so far (voracle-desktop / voracle-desktop.exe), so installs,

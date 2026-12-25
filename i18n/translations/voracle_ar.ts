@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>مباشر</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>بنك الأصوات</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>نساء</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>رجال</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>المثبتة</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>تنزيل</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>تنزيل الكل</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>تنزيل %1 من الأصوات (%2 ميغابايت)؟</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>جارٍ التنزيل: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>الأصوات: %1، المثبتة: %2</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>جارٍ تحميل الأصوات...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>تعذر الوصول إلى بنك الأصوات. أعد فتح هذه الصفحة للمحاولة مجددًا.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>نعم</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>لا</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

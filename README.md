@@ -9,6 +9,8 @@ Real-time, local voice conversion for Android, Windows and Linux, powered by Bea
 
 ![Voices](docs/screenshots/voices.png)
 
+![Voice bank](docs/screenshots/voice-bank.png)
+
 ![Ambiences](docs/screenshots/ambience.png)
 
 ## Download and installation
@@ -32,6 +34,12 @@ Keep the desktop models and environmental directories alongside the executable. 
 - No cloud inference service required.
 
 Browser extensions from earlier releases are legacy and are no longer maintained.
+
+## Voice bank
+
+The **Voice bank** page lists 196 extra voices to search, listen to and download one by one
+(about 1.6 MB each, plus 17 MB the first time). Installed voices join the others and work offline.
+Nothing is contacted until that page is opened. See [Voice bank](docs/voice-bank.md).
 
 ## Custom voice packs
 
@@ -58,6 +66,8 @@ See [localization](docs/localization.md) for details.
 The multispeaker model is available at [Hugging Face](https://huggingface.co/fox3000foxy/beatrice-fr-multispeaker).
 
 The Android engine incorporates the [Beatrice Kotlin port by IchiGirl](https://github.com/ichigirl/beatrice-v2-kotlin-port), licensed under MIT. See NOTICE and android/third-party/beatrice-kotlin-MIT.txt.
+
+The voice bank comes from the official [Beatrice](https://huggingface.co/fierce-cats/beatrice-trainer) base checkpoint (MIT), trained on [LibriTTS-R](https://www.openslr.org/141/) (CC BY 4.0). Names and portraits are fictional.
 
 Voracle's original code is Apache-2.0. Third-party components and model assets retain their own licenses.
 

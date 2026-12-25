@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>Live</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Stimmenbank</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Frauen</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Männer</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Installiert</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Herunterladen</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Alle herunterladen</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>%1 Stimmen (%2 MB) herunterladen?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Wird geladen: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 Stimmen, %2 installiert</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Stimmen werden geladen...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Stimmenbank nicht erreichbar. Seite erneut öffnen, um es noch einmal zu versuchen.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Ja</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>Nein</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

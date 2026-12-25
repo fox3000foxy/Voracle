@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>使用中</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>声音库</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>女声</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>男声</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>已安装</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>下载</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>全部下载</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>下载 %1 个声音（%2 MB）？</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>正在下载：%1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 个声音，已安装 %2 个</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>正在加载声音...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>无法连接声音库。请重新打开此页面重试。</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>是</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>否</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

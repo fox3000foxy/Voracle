@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>ライブ</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>ボイスバンク</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>女性</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>男性</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>インストール済み</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>ダウンロード</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>すべてダウンロード</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>%1 個のボイス（%2 MB）をダウンロードしますか？</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>ダウンロード中: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 個中 %2 個をインストール済み</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>ボイスを読み込み中...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>ボイスバンクに接続できません。このページを開き直して再試行してください。</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>はい</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>いいえ</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

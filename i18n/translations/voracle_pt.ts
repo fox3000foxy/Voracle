@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>Ao vivo</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Banco de vozes</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Mulheres</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Homens</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Instaladas</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Baixar</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Baixar tudo</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>Baixar %1 vozes (%2 MB)?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Baixando: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 vozes, instaladas: %2</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Carregando vozes...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Banco de vozes inacessível. Reabra esta página para tentar de novo.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Sim</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>Não</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

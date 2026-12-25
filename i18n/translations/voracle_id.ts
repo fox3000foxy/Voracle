@@ -371,6 +371,58 @@
             <source>Live</source>
             <translation>Aktif</translation>
         </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Bank suara</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Wanita</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Pria</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Terpasang</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Unduh</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Unduh semua</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>Unduh %1 suara (%2 MB)?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Mengunduh: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 suara, %2 terpasang</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Memuat suara...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Bank suara tidak dapat dijangkau. Buka lagi halaman ini untuk mencoba.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Ya</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>Tidak</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

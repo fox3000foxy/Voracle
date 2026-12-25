@@ -16,3 +16,10 @@ Copyright (c) 2025 IchiGirl. MIT license.
 Source: https://github.com/ichigirl/beatrice-v2-kotlin-port
 Revision: abe91cf67a6f3c3769a95ef7ccb61869e78bd31a
 See android/third-party/beatrice-kotlin-MIT.txt.
+
+Voice bank (downloaded on demand, not part of this repository):
+exported from the Beatrice 2 base checkpoint, Copyright (c) Project Beatrice
+and contributors, MIT license, https://huggingface.co/fierce-cats/beatrice-trainer.
+Training data: LibriTTS-R, CC BY 4.0, https://www.openslr.org/141/.
+Voice samples: a converted sentence from LibriSpeech, CC BY 4.0,
+https://www.openslr.org/12/.
