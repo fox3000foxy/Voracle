@@ -315,6 +315,114 @@
             <source>Applies in real time.</source>
             <translation>实时生效。</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>搜索声音</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>未找到声音</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>随机声音</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>全部</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>低沉</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>自然</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>明亮</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>收藏</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>已导入</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>收藏（F 或右键单击）</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>环境音</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>语音包</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>声音</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>使用中</translation>
+        </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>声音库</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>女声</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>男声</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>已安装</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>下载</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>全部下载</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>下载 %1 个声音（%2 MB）？</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>正在下载：%1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 个声音，已安装 %2 个</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>正在加载声音...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>无法连接声音库。请重新打开此页面重试。</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>是</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>否</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

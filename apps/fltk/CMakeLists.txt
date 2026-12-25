@@ -93,6 +93,7 @@ elseif(WIN32)
 endif()
 
 find_package(Threads REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 if(WIN32 AND VORACLE_ZLIB_SRC_DIR)
  # Isolated cross build: zlib from sources (same pattern as samplerate
  # below). Native MSVC builds use find_package(ZLIB) as before.
@@ -289,7 +290,7 @@ foreach(_opus IN LISTS _env_opus_files)
  list(APPEND VORACLE_ENV_TUS ${_tu})
  add_custom_command(OUTPUT ${_tu}
   COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/env-assets
-  COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
     --one ${_opus} ${_tu} ${_opus_name}.opus
   DEPENDS ${_opus} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
   COMMENT "embed ambience ${_opus_name}")
@@ -297,17 +298,27 @@ endforeach()
 set(VORACLE_ENV_HEADER ${CMAKE_BINARY_DIR}/env-assets/env-assets.h)
 add_custom_command(OUTPUT ${VORACLE_ENV_HEADER}
  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/env-assets
- COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
+ COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
    --header ${VORACLE_ENV_ASSETS_DIR} ${VORACLE_ENV_HEADER}
  DEPENDS ${_env_opus_files} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-environment.py
  COMMENT "embed environmental profiles")
 add_custom_target(voracle_env_assets DEPENDS ${VORACLE_ENV_HEADER} ${VORACLE_ENV_TUS})
 
+# Voice portraits (md-avatars.hpp), one TU.
+set(VORACLE_AVATAR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/avatars)
+file(GLOB _avatar_files CONFIGURE_DEPENDS ${VORACLE_AVATAR_DIR}/*.jpg)
+set(VORACLE_AVATAR_TU ${CMAKE_BINARY_DIR}/env-assets/avatars.cpp)
+add_custom_command(OUTPUT ${VORACLE_AVATAR_TU}
+ COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-avatars.py
+   ${VORACLE_AVATAR_DIR} ${VORACLE_AVATAR_TU}
+ DEPENDS ${_avatar_files} ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/embed-avatars.py
+ COMMENT "embed voice portraits")
+
 if(UNIX AND NOT APPLE)
  find_package(PkgConfig REQUIRED)
  pkg_check_modules(DBUS REQUIRED IMPORTED_TARGET dbus-1)
 endif()
-add_library(voracle_fltk_ui STATIC ${VORACLE_ENV_TUS})
+add_library(voracle_fltk_ui STATIC ${VORACLE_ENV_TUS} ${VORACLE_AVATAR_TU})
 # Interface (PUBLIC) includes/definitions: the executable compiles
 # main.cpp/tray.cpp itself (once) and needs the same FLTK/core/assets
 # view as this library; the headless test gets it too (harmless).
@@ -372,10 +383,10 @@ add_dependencies(voracle_fltk_ui voracle_catalogs voracle_env_assets)
 # main.cpp (entry point) and tray.cpp compile exactly once, into the
 # executable; the ui library supplies everything else. The headless
 # test binary links the library only (its own test_main provides main).
-add_executable(voracle-fltk main.cpp tray.cpp)
+add_executable(voracle-fltk main.cpp tray.cpp cloud-bank.cpp)
 if(WIN32)
  target_sources(voracle-fltk PRIVATE uia-win.cpp)
- target_link_libraries(voracle-fltk PRIVATE uiautomationcore comctl32)
+ target_link_libraries(voracle-fltk PRIVATE uiautomationcore comctl32 dwmapi winhttp winmm)
 endif()
 # Shipped name: identical to the Qt build's executable name in every
 # release so far (voracle-desktop / voracle-desktop.exe), so installs,

@@ -315,6 +315,114 @@
             <source>Applies in real time.</source>
             <translation>Berlaku secara real-time.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Cari suara</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Suara tidak ditemukan</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Suara acak</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Semua</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Berat</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Alami</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Tinggi</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Favorit</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Diimpor</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Favorit (F atau klik kanan)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Suasana</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Paket</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Suara</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>Aktif</translation>
+        </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Bank suara</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Wanita</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Pria</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Terpasang</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Unduh</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Unduh semua</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>Unduh %1 suara (%2 MB)?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Mengunduh: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 suara, %2 terpasang</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Memuat suara...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Bank suara tidak dapat dijangkau. Buka lagi halaman ini untuk mencoba.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Ya</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>Tidak</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

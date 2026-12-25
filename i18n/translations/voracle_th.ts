@@ -315,6 +315,114 @@
             <source>Applies in real time.</source>
             <translation>มีผลแบบเรียลไทม์</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>ค้นหาเสียง</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>ไม่พบเสียง</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>สุ่มเสียง</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>ทั้งหมด</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>ทุ้ม</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>ธรรมชาติ</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>แหลม</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>รายการโปรด</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>นำเข้าแล้ว</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>รายการโปรด (F หรือคลิกขวา)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>บรรยากาศ</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>แพ็ก</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>เสียง</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>กำลังใช้งาน</translation>
+        </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>คลังเสียง</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>ผู้หญิง</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>ผู้ชาย</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>ติดตั้งแล้ว</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>ดาวน์โหลด</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>ดาวน์โหลดทั้งหมด</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>ดาวน์โหลด %1 เสียง (%2 MB) หรือไม่?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>กำลังดาวน์โหลด: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 เสียง ติดตั้งแล้ว %2</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>กำลังโหลดเสียง...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>เข้าถึงคลังเสียงไม่ได้ เปิดหน้านี้อีกครั้งเพื่อลองใหม่</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>ใช่</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>ไม่</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

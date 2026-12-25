@@ -315,6 +315,114 @@
             <source>Applies in real time.</source>
             <translation>Gerçek zamanlı uygulanır.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Ses ara</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Ses bulunamadı</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Rastgele ses</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Tümü</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Kalın</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Doğal</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>İnce</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Favoriler</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>İçe aktarılan</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Favori (F veya sağ tık)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Ortamlar</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Paketler</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Sesler</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>Canlı</translation>
+        </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Ses bankası</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Kadın</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Erkek</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Yüklü</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>İndir</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Tümünü indir</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>%1 ses (%2 MB) indirilsin mi?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>İndiriliyor: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 ses, %2 yüklü</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Sesler yükleniyor...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Ses bankasına ulaşılamadı. Yeniden denemek için bu sayfayı tekrar açın.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Evet</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>Hayır</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

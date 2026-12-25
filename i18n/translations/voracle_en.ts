@@ -315,6 +315,114 @@
             <source>Applies in real time.</source>
             <translation>Applies in real time.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Search voices</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>No voice found</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Random voice</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>All</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Deep</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Natural</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Bright</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Favorites</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Imported</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Favorite (F or right-click)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Ambiences</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Packs</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Voices</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>Live</translation>
+        </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Voice bank</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Women</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Men</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Installed</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Download</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Download all</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>Download %1 voices (%2 MB)?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Downloading: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 voices, %2 installed</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Loading voices...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Could not reach the voice bank. Reopen this page to retry.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Yes</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>No</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

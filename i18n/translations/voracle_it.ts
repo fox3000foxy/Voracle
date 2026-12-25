@@ -315,6 +315,114 @@
             <source>Applies in real time.</source>
             <translation>Si applica in tempo reale.</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>Cerca voci</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>Nessuna voce trovata</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>Voce casuale</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>Tutte</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>Profonde</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>Naturali</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>Acute</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>Preferite</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>Importate</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>Preferita (F o clic destro)</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>Ambienti</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>Pacchetti</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>Voci</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>In diretta</translation>
+        </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>Banca voci</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>Donne</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>Uomini</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>Installate</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>Scarica</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>Scarica tutto</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>Scaricare %1 voci (%2 MB)?</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>Download in corso: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 voci, installate: %2</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>Caricamento voci...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>Banca voci non raggiungibile. Riapri questa pagina per riprovare.</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>Sì</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>No</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

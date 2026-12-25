@@ -315,6 +315,114 @@
             <source>Applies in real time.</source>
             <translation>リアルタイムに適用されます。</translation>
         </message>
+        <message>
+            <source>Search voices</source>
+            <translation>ボイスを検索</translation>
+        </message>
+        <message>
+            <source>No voice found</source>
+            <translation>ボイスが見つかりません</translation>
+        </message>
+        <message>
+            <source>Random voice</source>
+            <translation>ランダムな声</translation>
+        </message>
+        <message>
+            <source>All</source>
+            <translation>すべて</translation>
+        </message>
+        <message>
+            <source>Deep</source>
+            <translation>低め</translation>
+        </message>
+        <message>
+            <source>Natural</source>
+            <translation>自然</translation>
+        </message>
+        <message>
+            <source>Bright</source>
+            <translation>高め</translation>
+        </message>
+        <message>
+            <source>Favorites</source>
+            <translation>お気に入り</translation>
+        </message>
+        <message>
+            <source>Imported</source>
+            <translation>インポート済み</translation>
+        </message>
+        <message>
+            <source>Favorite (F or right-click)</source>
+            <translation>お気に入り（F または右クリック）</translation>
+        </message>
+        <message>
+            <source>Ambiences</source>
+            <translation>環境音</translation>
+        </message>
+        <message>
+            <source>Packs</source>
+            <translation>パック</translation>
+        </message>
+        <message>
+            <source>Voices</source>
+            <translation>ボイス</translation>
+        </message>
+        <message>
+            <source>Live</source>
+            <translation>ライブ</translation>
+        </message>
+        <message>
+            <source>Voice bank</source>
+            <translation>ボイスバンク</translation>
+        </message>
+        <message>
+            <source>Women</source>
+            <translation>女性</translation>
+        </message>
+        <message>
+            <source>Men</source>
+            <translation>男性</translation>
+        </message>
+        <message>
+            <source>Installed</source>
+            <translation>インストール済み</translation>
+        </message>
+        <message>
+            <source>Download</source>
+            <translation>ダウンロード</translation>
+        </message>
+        <message>
+            <source>Download all</source>
+            <translation>すべてダウンロード</translation>
+        </message>
+        <message>
+            <source>Download %1 voices (%2 MB)?</source>
+            <translation>%1 個のボイス（%2 MB）をダウンロードしますか？</translation>
+        </message>
+        <message>
+            <source>Downloading: %1</source>
+            <translation>ダウンロード中: %1</translation>
+        </message>
+        <message>
+            <source>%1 voices, %2 installed</source>
+            <translation>%1 個中 %2 個をインストール済み</translation>
+        </message>
+        <message>
+            <source>Loading voices...</source>
+            <translation>ボイスを読み込み中...</translation>
+        </message>
+        <message>
+            <source>Could not reach the voice bank. Reopen this page to retry.</source>
+            <translation>ボイスバンクに接続できません。このページを開き直して再試行してください。</translation>
+        </message>
+        <message>
+            <source>Yes</source>
+            <translation>はい</translation>
+        </message>
+        <message>
+            <source>No</source>
+            <translation>いいえ</translation>
+        </message>
     </context>
     <context>
         <name>AudioWorker</name>

@@ -4,6 +4,7 @@
 // delegates here.
 #include "pack-store.hpp"
 #include "pack-ids.hpp"
+#include "voice-bank.hpp"
 
 #include <zlib.h>
 
@@ -1108,6 +1109,98 @@ Catalog loadCatalog(const std::string &builtinJson, const std::string &packsRoot
     for (const auto &v : builtinVoices)
         if (v.id == defaultId) { catalog.defaultVoice = v; break; }
     return catalog;
+}
+
+// ------------------------------------------------------------- voice bank
+std::string sha256File(const std::string &path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return {};
+    Sha256 hash;
+    std::vector<char> buf(1 << 16);
+    while (in.read(buf.data(), std::streamsize(buf.size())) || in.gcount() > 0)
+        hash.update(reinterpret_cast<const unsigned char *>(buf.data()), std::size_t(in.gcount()));
+    return in.bad() ? std::string() : hash.hexDigest();
+}
+
+namespace {
+
+// The index comes from the network: every field is checked before use.
+bool bankInt(const Json &o, const char *key, double lo, double hi, std::int64_t &out) {
+    const Json *v = o.find(key);
+    if (!v || v->type != Json::Type::Number || !(v->number >= lo && v->number <= hi) ||
+        v->number != std::floor(v->number))
+        return false;
+    out = std::int64_t(v->number);
+    return true;
+}
+bool bankString(const Json &o, const char *key, std::string &out) {
+    const Json *v = o.find(key);
+    if (!v || v->type != Json::Type::String || v->str.empty() || v->str.size() > 64) return false;
+    for (unsigned char c : v->str)
+        if (c < 0x20 || c == 0x7f) return false;
+    out = v->str;
+    return true;
+}
+bool bankFile(const Json *o, std::int64_t maxSize, BankFile &out) {
+    if (!o || !bankString(*o, "file", out.name) || !bankInt(*o, "size", 1, double(maxSize), out.size) ||
+        !bankString(*o, "sha256", out.sha256) || out.sha256.size() != 64)
+        return false;
+    for (char c : out.sha256)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    for (char c : out.name)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.')) return false;
+    return out.name.front() != '.' && out.name.find("..") == std::string::npos;
+}
+
+}  // namespace
+
+bool parseBankIndex(const std::string &json, BankIndex &out) {
+    Json doc;
+    std::int64_t n = 0;
+    if (json.size() > 4u * 1024 * 1024 || !parseJson(json, doc) || !bankInt(doc, "schema_version", 1, 1, n))
+        return false;
+    BankIndex result;
+    const Json *shared = doc.find("shared"), *voices = doc.find("voices");
+    if (!shared || shared->type != Json::Type::Array || shared->array.size() != 3 || !voices ||
+        voices->type != Json::Type::Array || voices->array.empty() || voices->array.size() > 4096 ||
+        !bankFile(doc.find("portraits"), 64 * 1024 * 1024, result.portraits))
+        return false;
+    // Same exact sizes as imported packs: the engine trusts them.
+    const std::pair<const char *, std::int64_t> expected[] = {
+        {"phone.weights", 14541440}, {"pitch.weights", 7019116}, {"vocoder-shared-v1.weights", 17465356}};
+    for (std::size_t i = 0; i < 3; ++i) {
+        BankFile f;
+        if (!bankFile(&shared->array[i], expected[i].second, f) || f.name != expected[i].first ||
+            f.size != expected[i].second)
+            return false;
+        result.shared.push_back(f);
+    }
+    std::set<std::string> ids;
+    for (const Json &o : voices->array) {
+        BankVoice v;
+        std::string id, gender;
+        std::int64_t speaker = 0, pitch = 0;
+        const Json *portrait = o.find("portrait");
+        if (!bankString(o, "id", id) || !bankString(o, "label", v.label) || !bankString(o, "gender", gender) ||
+            !bankInt(o, "speaker", 0, 4095, speaker) || !bankInt(o, "pitch", -12, 12, pitch) ||
+            !bankFile(o.find("model"), 1573888, v.model) || v.model.size != 1573888 ||
+            v.model.name != "speaker-" + std::to_string(speaker) + ".weights" ||
+            !bankFile(o.find("preview"), 1024 * 1024, v.preview) || !portrait ||
+            !bankInt(*portrait, "offset", 0, double(result.portraits.size), v.portraitOffset) ||
+            !bankInt(*portrait, "size", 1, double(result.portraits.size), v.portraitSize) ||
+            v.portraitOffset + v.portraitSize > result.portraits.size)
+            return false;
+        for (char c : id)
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+        if (!ids.insert(id).second) return false;
+        v.id = "cloud:" + id;
+        v.female = gender == "f";
+        v.speaker = int(speaker);
+        v.pitch = int(pitch);
+        result.voices.push_back(v);
+    }
+    out = std::move(result);
+    return true;
 }
 
 }  // namespace voracle::core
