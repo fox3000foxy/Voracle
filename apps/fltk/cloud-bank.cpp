@@ -33,7 +33,7 @@ using core::BankVoice;
 
 namespace {
 
-constexpr const char *kBankUrl = "https://github.com/itsbeko/Voracle/releases/download/voice-bank-v1/";
+constexpr const char *kBankUrl = "https://github.com/fox3000foxy/Voracle/releases/download/voice-bank-v1/";
 constexpr std::int64_t kMaxIndexBytes = 4 * 1024 * 1024;
 
 // VORACLE_BANK_URL points tests and private mirrors at another bank.
