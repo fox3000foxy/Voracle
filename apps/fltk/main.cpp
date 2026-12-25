@@ -2449,6 +2449,8 @@ struct App {
     void showWindow() {
         if (window) {
             window->show();
+            // Hiding to the tray destroys the native window: restyle the new one.
+            darkCaption(window);
             window->redraw();
         }
     }
