@@ -5,6 +5,12 @@ Real-time, local voice conversion for Android, Windows and Linux, powered by Bea
 [![Release](https://img.shields.io/github/v/release/fox3000foxy/Voracle)](https://github.com/fox3000foxy/Voracle/releases/latest)
 [![License](https://img.shields.io/github/license/fox3000foxy/Voracle)](LICENSE)
 
+## Screenshots
+
+![Voices](docs/screenshots/voices.png)
+
+![Ambiences](docs/screenshots/ambience.png)
+
 ## Download and installation
 
 Download the appropriate package from [Releases](https://github.com/fox3000foxy/Voracle/releases/latest).
